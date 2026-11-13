@@ -78,6 +78,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
             {
                 Assert.That(cut.FindAll("[role=status]"), Has.Count.EqualTo(skeletons));
                 Assert.That(cut.FindAll("tbody tr"), Has.Count.EqualTo(rows));
+                Assert.That(cut.FindAll("tbody a[href^='workspace/modeling?project=']"), Has.Count.EqualTo(rows));
                 Assert.That(cut.FindAll("[role=alert]"), Has.Count.EqualTo(alerts));
                 Assert.That(cut.FindAll("#projects-search"), Has.Count.EqualTo(searchBoxes));
                 Assert.That(cut.FindComponents<BbEmpty>(), Has.Count.EqualTo(emptyStates));
@@ -145,7 +146,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
             });
 
             this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>(
-                new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, this.now)))));
+                new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, this.now, "orbital-systems")))));
         }
     }
 }

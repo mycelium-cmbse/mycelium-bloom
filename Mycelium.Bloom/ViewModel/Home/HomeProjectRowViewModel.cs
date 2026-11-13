@@ -11,11 +11,13 @@ namespace Mycelium.Bloom.ViewModel.Home
 {
     using System.Globalization;
 
+    using Mycelium.Bloom.Core.Session;
+
     using Project = SysML2.NET.PSM.DTO.Project;
 
     /// <summary>
-    /// Holds one row of the projects of the Home page: the name and description of a project of the server, and how long ago
-    /// it was created, in the same words and culture as the other project lists.
+    /// Holds one row of the projects of the Home page: the name and description of a project of the server, how long ago it
+    /// was created, in the same words and culture as the other project lists, and the workspace that opens it.
     /// </summary>
     public sealed class HomeProjectRowViewModel
     {
@@ -32,7 +34,13 @@ namespace Mycelium.Bloom.ViewModel.Home
             this.Name = project.Name;
             this.Description = project.Description;
             this.CreatedText = new DateTimeOffset(DateTime.SpecifyKind(project.Created, DateTimeKind.Utc)).Humanize(now, CultureInfo.InvariantCulture);
+            this.WorkspacePath = WorkspaceRoutes.GetProjectPath(project.Id);
         }
+
+        /// <summary>
+        /// Gets the address of the modelling workspace that opens the project.
+        /// </summary>
+        public string WorkspacePath { get; }
 
         /// <summary>
         /// Gets the name of the project.

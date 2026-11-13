@@ -89,6 +89,20 @@ namespace Mycelium.Bloom.Tests.Components.Pages
             }
         }
 
+        [TestCase("6f1d2c3a-0b4e-4c1a-9a51-6d2e8f0a1c01", "", "http://localhost/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/workspace/modeling?project=6f1d2c3a-0b4e-4c1a-9a51-6d2e8f0a1c01")]
+        [TestCase("6f1d2c3a-0b4e-4c1a-9a51-6d2e8f0a1c01", "&returnOrganization=orbital-systems", "http://localhost/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/workspace/modeling?project=6f1d2c3a-0b4e-4c1a-9a51-6d2e8f0a1c01&organization=orbital-systems")]
+        [TestCase("%2F%2Fexample.org", "", "http://localhost/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/account")]
+        public void VerifyAnOpenConnectionReturnsOnlyToTheWorkspaceOfAProject(string returnProject, string returnOrganization, string expectedUri)
+        {
+            var navigation = this.context.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo($"/?returnProject={returnProject}{returnOrganization}");
+            this.viewModel.SetupGet(model => model.IsConnected).Returns(true);
+
+            this.context.Render<ServerConnection>();
+
+            Assert.That(navigation.Uri, Is.EqualTo(expectedUri));
+        }
+
         [TestCase(true, false, true)]
         [TestCase(false, true, true)]
         [TestCase(false, false, false)]
