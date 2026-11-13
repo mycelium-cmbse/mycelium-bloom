@@ -34,6 +34,7 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
+    using Mycelium.Bloom.ViewModel.Home;
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
     using Mycelium.Bloom.ViewModel.Session;
@@ -276,13 +277,13 @@ namespace Mycelium.Bloom.Extensions
 
             /// <summary>
             /// Registers the session of the SysML2.NET REST client and the session service of the Mycelium SDK that holds it, one
-            /// per circuit so that every page of the user works against the same server, and the factory of the start page
-            /// ViewModel, which builds one ViewModel per page instance. The session assembles the server's model in an assembler
-            /// of its own, not the circuit's <see cref="IAssembler" />, because closing the session drops what it assembled and
-            /// must not drop the locally loaded libraries. The session sends its requests through the <see cref="HttpClient" />
-            /// named after it, whose timeout is the <see cref="ServerConnectionOptions.RequestTimeout" /> of the deployment's configuration,
-            /// so that the start page reports a server that does not answer instead of waiting for the hundred seconds of the
-            /// default client.
+            /// per circuit so that every page of the user works against the same server, and the factories of the start page and
+            /// Home page ViewModels, each of which builds one ViewModel per page instance. The session assembles the server's model
+            /// in an assembler of its own, not the circuit's <see cref="IAssembler" />, because closing the session drops what it
+            /// assembled and must not drop the locally loaded libraries. The session sends its requests through the
+            /// <see cref="HttpClient" /> named after it, whose timeout is the <see cref="ServerConnectionOptions.RequestTimeout" />
+            /// of the deployment's configuration, so that the start page reports a server that does not answer instead of waiting
+            /// for the hundred seconds of the default client.
             /// </summary>
             /// <param name="configuration">The application configuration that holds the session settings.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
@@ -298,6 +299,7 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<ISessionService, SessionService>();
                 services.AddScoped<Func<IConnectViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ConnectViewModel>(serviceProvider));
                 services.AddScoped<Func<IServerSessionGateViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ServerSessionGateViewModel>(serviceProvider));
+                services.AddScoped<Func<IHomeViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<HomeViewModel>(serviceProvider));
 
                 return services;
             }
