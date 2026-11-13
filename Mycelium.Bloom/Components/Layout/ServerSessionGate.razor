@@ -1,0 +1,16 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ServerSessionGate.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@using Mycelium.Bloom.ViewModel.Session
+@inherits BloomReactiveComponentBase<IServerSessionGateViewModel>
+
+@if (this.ViewModel.ShowsPages)
+{
+    @this.ChildContent
+}

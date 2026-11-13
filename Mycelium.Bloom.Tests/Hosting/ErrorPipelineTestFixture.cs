@@ -84,7 +84,7 @@ namespace Mycelium.Bloom.Tests.Hosting
                 Assert.That(document.Title, Is.EqualTo("Page unavailable | Mycelium Bloom"));
                 Assert.That(document.QuerySelector("main h1")?.TextContent, Is.EqualTo("This branch leads nowhere."));
                 Assert.That(document.QuerySelector("main p")?.TextContent, Is.EqualTo("The page may have moved or the route no longer exists."));
-                Assert.That(document.QuerySelector("section a")?.GetAttribute("href"), Is.EqualTo("/workspace/modeling"));
+                Assert.That(document.QuerySelector("section a")?.GetAttribute("href"), Is.EqualTo("workspace/modeling"));
                 Assert.That(document.QuerySelector("section button")?.TextContent.Trim(), Is.EqualTo("Go back"));
                 Assert.That(document.Body.TextContent, Does.Not.Contain("Sorry, the content").And.Not.Contain("Not Found"));
             }
@@ -116,7 +116,7 @@ namespace Mycelium.Bloom.Tests.Hosting
                 Assert.That(document.Title, Is.EqualTo("Request error | Mycelium Bloom"));
                 Assert.That(document.QuerySelector("main h1")?.TextContent, Is.EqualTo("Something failed to resolve."));
                 Assert.That(document.QuerySelector("main p")?.TextContent, Is.EqualTo("Mycelium encountered an unexpected error while processing this request."));
-                Assert.That(document.QuerySelector("section a")?.GetAttribute("href"), Is.EqualTo("/workspace/modeling"));
+                Assert.That(document.QuerySelector("section a")?.GetAttribute("href"), Is.EqualTo("workspace/modeling"));
                 Assert.That(document.QuerySelector("section button")?.TextContent.Trim(), Is.EqualTo("Reload"));
                 Assert.That(document.QuerySelector("dt")?.TextContent, Is.EqualTo("Reference ID"));
                 Assert.That(document.QuerySelector("code")?.TextContent, Is.Not.Null.And.Not.Empty);

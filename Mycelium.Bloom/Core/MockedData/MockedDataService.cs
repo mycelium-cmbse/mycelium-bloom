@@ -270,7 +270,7 @@ namespace Mycelium.Bloom.Core.MockedData
                 var membership = new OrganizationMember
                 {
                     Id = CreateId($"organization-member:{organization.Id}:{user.Email}"),
-                    Organization = organization,
+                    OwningOrganization = organization,
                     Role = role,
                     User = user
                 };
@@ -354,7 +354,7 @@ namespace Mycelium.Bloom.Core.MockedData
             var user = new User
             {
                 Id = CreateId($"user:{email}"),
-                Name = name,
+                UserName = name,
                 Email = email,
                 Status = status,
                 ExternalIdentifier = status == ActivationStatus.Pending ? null : $"idp|{email[..email.IndexOf('@')]}"
@@ -423,7 +423,7 @@ namespace Mycelium.Bloom.Core.MockedData
                 Visibility = visibility,
                 CurrentMode = mode,
                 Lifecycle = lifecycle,
-                BelongsTo = organization,
+                OwningOrganization = organization,
                 EngineeringProjectId = CreateId($"engineering-project:{name}"),
                 SharedPreferences = visibility == ProjectVisibility.Private ? [] : new Dictionary<string, string> { ["units"] = "SI", ["diagramNotation"] = "SysML v2" },
                 Policy = new FunctionalProjectPolicy
@@ -471,11 +471,11 @@ namespace Mycelium.Bloom.Core.MockedData
         /// <param name="createdOn">The creation time of the project.</param>
         private void AddProjectMembers(FunctionalProject project, int memberCount, IUser owner, DateTime createdOn)
         {
-            var organization = project.BelongsTo;
+            var organization = project.OwningOrganization;
             var projectIndex = this.projects.Count;
 
             var insiders = organization.InvolvedUser.Select(membership => membership.User).OfType<User>().Where(user => user != this.CurrentUser).ToList();
-            var outsiders = this.users.Where(user => user.IsPartOfOrganizations.All(membership => membership.Organization != organization)).ToList();
+            var outsiders = this.users.Where(user => user.IsPartOfOrganizations.All(membership => membership.OwningOrganization != organization)).ToList();
 
             var outsiderCount = project.CurrentMode == ProjectMode.Concurrent || project.Visibility == ProjectVisibility.Public ? Math.Min(2, outsiders.Count) : 0;
 
@@ -496,7 +496,7 @@ namespace Mycelium.Bloom.Core.MockedData
                 {
                     Id = CreateId($"project-member:{project.Name}:{user.Email}"),
                     User = user,
-                    IsPartOf = project,
+                    OwningProject = project,
                     Role = role,
                     Owns = SelectOwnerships(project, role, position)
                 };

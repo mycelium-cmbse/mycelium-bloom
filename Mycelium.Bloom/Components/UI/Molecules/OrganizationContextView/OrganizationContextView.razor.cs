@@ -29,7 +29,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.OrganizationContextView
         /// <summary>
         /// The route of the page shown when the organization context could not be resolved.
         /// </summary>
-        private const string ErrorPath = "/Error";
+        private const string ErrorPath = "Error";
 
         /// <summary>
         /// Owns the observation of the errors that the organization context reports after the first render.

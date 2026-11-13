@@ -46,20 +46,20 @@ namespace Mycelium.Bloom.Core.Organization
         /// <summary>
         /// Gets the route of the account dashboard.
         /// </summary>
-        public static string AccountPath { get; } = $"/{AccountSegment}";
+        public static string AccountPath { get; } = AccountSegment;
 
         /// <summary>
         /// Builds the route of a page of an organization.
         /// </summary>
         /// <param name="slug">The slug of the organization.</param>
         /// <param name="section">The page of the organization.</param>
-        /// <returns>The absolute path of the page.</returns>
+        /// <returns>The path of the page, relative to the base address.</returns>
         /// <exception cref="ArgumentException">Thrown when <paramref name="slug" /> is null, empty or whitespace.</exception>
         public static string GetOrganizationPath(string slug, OrganizationSection section)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(slug);
 
-            var organizationPath = $"/{OrganizationsSegment}/{Uri.EscapeDataString(slug)}";
+            var organizationPath = $"{OrganizationsSegment}/{Uri.EscapeDataString(slug)}";
             var segment = SectionSegments[section];
 
             return segment.Length == 0 ? organizationPath : $"{organizationPath}/{segment}";

@@ -123,7 +123,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.NavigationRail
 
         private static readonly string[] ExpectedHrefs =
         [
-            "/workspace/modeling",
+            "workspace/modeling",
             null,
             null,
             null,
@@ -137,7 +137,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.NavigationRail
             null,
             null,
             null,
-            "/workspace/dashboard",
+            "workspace/dashboard",
             null
         ];
 

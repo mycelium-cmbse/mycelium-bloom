@@ -46,14 +46,14 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             var service = this.CreateService(role);
 
             var people = await service.GetMembersAsync(this.orbitalSystems.Id, CancellationToken.None);
-            var collaborators = people.Value.Where(person => person.IsPartOfOrganizations.All(member => member.Organization != this.orbitalSystems)).ToList();
+            var collaborators = people.Value.Where(person => person.IsPartOfOrganizations.All(member => member.OwningOrganization != this.orbitalSystems)).ToList();
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(people.Value.Count - collaborators.Count, Is.EqualTo(this.orbitalSystems.InvolvedUser.Count(member => member.User.Status != ActivationStatus.Deleted)));
                 Assert.That(people.Value.Any(person => person.Status == ActivationStatus.Deleted), Is.False);
                 Assert.That(collaborators, seesCollaborators ? Is.Not.Empty : Is.Empty);
-                Assert.That(collaborators.All(person => person.IsPartOfProjects.Any(member => member.IsPartOf.BelongsTo == this.orbitalSystems && member.IsOutsideCollaborator)), Is.True);
+                Assert.That(collaborators.All(person => person.IsPartOfProjects.Any(member => member.OwningProject.OwningOrganization == this.orbitalSystems && member.IsOutsideCollaborator)), Is.True);
                 Assert.That(people.Value, Is.Unique);
             }
         }
