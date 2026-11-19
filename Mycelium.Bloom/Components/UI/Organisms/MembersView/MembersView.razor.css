@@ -14,14 +14,6 @@
     height: var(--spacing-36);
 }
 
-.mb-members-view__title {
-    margin: 0;
-    color: var(--foreground);
-    font-size: var(--text-28);
-    font-weight: var(--font-weight-heading-md);
-    line-height: var(--spacing-34);
-}
-
 .mb-members-view ::deep .mb-members-view__new {
     gap: var(--spacing-8);
     height: var(--spacing-36);
@@ -29,10 +21,6 @@
     border-radius: var(--radius-6);
     font-size: var(--text-13);
     font-weight: var(--font-weight-heading-md);
-}
-
-.mb-members-view__title:focus {
-    outline: none;
 }
 
 .mb-members-view__loading {
