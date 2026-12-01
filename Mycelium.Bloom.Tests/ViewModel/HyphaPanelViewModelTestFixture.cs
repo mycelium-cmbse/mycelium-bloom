@@ -37,6 +37,10 @@ namespace Mycelium.Bloom.Tests.ViewModel
     {
         private static readonly Guid UserId = Guid.Parse("6c0d1f43-6a8e-4b6c-9a51-3b3f2b1f9a10");
 
+        private static readonly bool[] DotsThenReasoning = [true, false];
+
+        private static readonly string[] TwoQuestionsAnswered = ["First", "Answer", "Second", "Answer"];
+
         private Mock<IHyphaClient> client;
 
         private ContextAwareService selection;
@@ -108,7 +112,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
             var reasoningWhileWritten = new List<HyphaChatItem>();
             var dots = new List<bool>();
             this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, HyphaContext _, CancellationToken token) => this.ReasonThenAnswer(token, TimeSpan.FromSeconds(6.4)));
+                .Returns((string _, HyphaContext _, CancellationToken token) => this.ReasonThenAnswer(TimeSpan.FromSeconds(6.4), token));
             this.viewModel.PropertyChanged += (_, arguments) =>
             {
                 if (arguments.PropertyName == nameof(IHyphaPanelViewModel.Items) && this.viewModel.Items.Count == 2)
@@ -132,7 +136,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                     new HyphaChatItem(HyphaChatItemKind.Reasoning, "The user wants "),
                     new HyphaChatItem(HyphaChatItemKind.Reasoning, "The user wants the dry mass.")
                 }), "The reasoning row stays open while it is written.");
-                Assert.That(dots, Is.EqualTo(new[] { true, false }), "The dots give way to the reasoning row.");
+                Assert.That(dots, Is.EqualTo(DotsThenReasoning),"The dots give way to the reasoning row.");
                 Assert.That(this.viewModel.Items, Is.EqualTo(new[]
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
@@ -174,7 +178,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
         public async Task VerifyAnAnswerStoppedWhileReasoningEndsTheReasoning()
         {
             this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(token, Reasoning("The user wants")));
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Reasoning("The user wants"), token));
 
             this.viewModel.Draft = "Give me the dry mass";
             var answer = this.viewModel.SendAsync();
@@ -281,7 +285,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
         public async Task VerifyAQuestionSentDuringAnAnswerWaitsThenSendNowStopsTheAnswerAndSendsIt()
         {
             this.client.Setup(client => client.AskAsync("First", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(token, Text("The first answer")));
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Text("The first answer"), token));
             this.client.Setup(client => client.AskAsync("Second", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
                 .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The second answer"), Finished()));
 
@@ -318,7 +322,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
         public async Task VerifyStopEndsTheAnswerAndGivesTheQueuedQuestionBack()
         {
             this.client.Setup(client => client.AskAsync("First", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(token, Text("The first answer")));
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Text("The first answer"), token));
 
             this.viewModel.Draft = "First";
             var first = this.viewModel.SendAsync();
@@ -332,7 +336,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(this.viewModel.IsAnswering, Is.False);
                 Assert.That(this.viewModel.QueuedQuestion, Is.Null);
                 Assert.That(this.viewModel.Draft, Is.EqualTo("Second"));
-                Assert.That(this.viewModel.Items.Last(), Is.EqualTo(new HyphaChatItem(HyphaChatItemKind.Answer, "The first answer")));
+                Assert.That(this.viewModel.Items[^1],Is.EqualTo(new HyphaChatItem(HyphaChatItemKind.Answer, "The first answer")));
                 this.client.Verify(client => client.AskAsync("Second", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Never);
             }
         }
@@ -377,7 +381,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(this.viewModel.Items.First(), Is.EqualTo(new HyphaChatItem(HyphaChatItemKind.Error, "Hypha cannot reach Fabric at http://localhost:5180/.")));
+                Assert.That(this.viewModel.Items[0],Is.EqualTo(new HyphaChatItem(HyphaChatItemKind.Error, "Hypha cannot reach Fabric at http://localhost:5180/.")));
                 this.client.Verify(client => client.GetHistoryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
             }
         }
@@ -403,7 +407,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(this.viewModel.Items.Select(item => item.Text), Is.EqualTo(new[] { "First", "Answer", "Second", "Answer" }));
+                Assert.That(this.viewModel.Items.Select(item => item.Text), Is.EqualTo(TwoQuestionsAnswered));
                 Assert.That(this.viewModel.IsAnswering, Is.False);
             }
         }
@@ -467,7 +471,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
             }
         }
 
-        private static async IAsyncEnumerable<HyphaUpdate> StreamUntilStopped([EnumeratorCancellation] CancellationToken token, HyphaUpdate first)
+        private static async IAsyncEnumerable<HyphaUpdate> StreamUntilStopped(HyphaUpdate first, [EnumeratorCancellation] CancellationToken token)
         {
             yield return first;
 
@@ -488,7 +492,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
             }
         }
 
-        private async IAsyncEnumerable<HyphaUpdate> ReasonThenAnswer([EnumeratorCancellation] CancellationToken token, TimeSpan reasoningTime)
+        private async IAsyncEnumerable<HyphaUpdate> ReasonThenAnswer(TimeSpan reasoningTime, [EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();
             yield return Reasoning("The user wants ");
