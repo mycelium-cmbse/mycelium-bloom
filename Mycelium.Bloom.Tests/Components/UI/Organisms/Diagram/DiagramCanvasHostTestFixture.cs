@@ -40,7 +40,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public async Task VerifyRendererDisposalReleasesNativeResourcesDuringPendingInitialization()
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
@@ -74,7 +74,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public async Task VerifyDisposeDuringScriptLoadingSkipsNativeInitialization(bool disconnected)
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             var module = context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
@@ -107,7 +107,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public async Task VerifyDisposeWaitsForPendingNativeBoundsInitialization()
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();

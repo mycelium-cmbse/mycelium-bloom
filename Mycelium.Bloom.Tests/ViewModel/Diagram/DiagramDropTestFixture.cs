@@ -12,14 +12,24 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Threading.Tasks;
 
     using Blazor.Diagrams.Core.Anchors;
     using Blazor.Diagrams.Core.Geometry;
 
+    using Bunit;
+
+    using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.Extensions.DependencyInjection;
+
+    using Moq;
+
     using Mycelium.Bloom.Components.UI.Organisms.Diagram;
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.Presentation;
+    using Mycelium.Bloom.Core.DragAndDrop;
+    using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Diagram;
@@ -38,9 +48,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using SysML2.NET.Core.POCO.Systems.Ports;
 
     [TestFixture]
-    public sealed class DiagramDropTestFixture
+    [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
+    public sealed class DiagramDropTestFixture : BunitContext
     {
         private readonly DiagramTestServices diagrams = new();
+
+        public DiagramDropTestFixture() => this.Services.AddApplicationServices();
 
         [TearDown]
         public void DisposeDiagramServices() => this.diagrams.Dispose();
@@ -210,7 +223,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyDropRetainsResizedGeometryAndCanonicalBoundaryConnections()
+        public async Task VerifyDropRetainsResizedGeometryAndCanonicalBoundaryConnections()
         {
             using var selection = new ContextAwareService();
             var package = new Package();
@@ -239,7 +252,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
             Assert.That(owner.ResizeNode(projection.Nodes[0].Occurrence.Id, 400, 300), Is.True);
 
-            var added = renderer.Pointer.DropElement(target, 340, 190);
+            using var dropZone = this.CreateDropZone(owner, renderer);
+            var added = await this.DropAsync(dropZone, target, 340, 190);
 
             using (Assert.EnterMultipleScope())
             {
@@ -270,7 +284,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             }
 
             Assert.That(placed.ResizeBy(20, 10), Is.True);
-            var repeated = renderer.Pointer.DropElement(target, 500, 200);
+            var repeated = await this.DropAsync(dropZone, target, 500, 200);
 
             using (Assert.EnterMultipleScope())
             {
@@ -287,7 +301,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyResizeGestureAndTemporaryPanGuardPlacementWithoutChangingRetainedTool()
+        public async Task VerifyResizeGestureAndTemporaryPanGuardPlacementWithoutChangingRetainedTool()
         {
             using var selection = new ContextAwareService();
             var element = new PartUsage();
@@ -300,7 +314,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var node = (DiagramNodeModel)renderer.Diagram.Nodes[0];
             renderer.Pointer.BeginResize(node, new Blazor.Diagrams.Core.Events.PointerEventArgs(100, 100, 0, 1, false, false, false, 1, 1, 1, 0, 0, 0, "mouse", true));
 
-            var duringResize = renderer.Pointer.DropElement(element, 300, 200);
+            using var dropZone = this.CreateDropZone(owner, renderer);
+            var duringResize = await this.DropAsync(dropZone, element, 300, 200);
 
             using (Assert.EnterMultipleScope())
             {
@@ -312,7 +327,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             renderer.Pointer.Cancel();
             renderer.Pointer.KeyChanged(" ", "Space", true);
 
-            var duringPan = renderer.Pointer.DropElement(element, 300, 200);
+            var duringPan = await this.DropAsync(dropZone, element, 300, 200);
             var resized = owner.ResizeNode(projection.Nodes[0].Occurrence.Id, 400, 300);
 
             using (Assert.EnterMultipleScope())
@@ -334,7 +349,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(owner.CanAddElements, Is.True);
             }
 
-            Assert.That(renderer.Pointer.DropElement(element, 300, 200), Is.True);
+            var restored = await this.DropAsync(dropZone, element, 300, 200);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(restored, Is.True);
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+            }
         }
 
         [Test]
@@ -357,8 +378,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(owner.Projection.Nodes.Select(node => node.Occurrence.Element), Is.EqualTo(new[] { source, target, target, source }));
             }
         }
-        [Test]
-        public void VerifyDropAtNativeZoomAndPanRetainsCanonicalObjectAcrossRemounts()
+        [TestCase(0, 0, 100, -50, 2)]
+        [TestCase(327.375, 94.625, -121.25, 83.875, 0.375)]
+        [TestCase(620.125, 123.375, 77.625, -32.125, 1.75)]
+        public async Task VerifyDropAtNativeZoomAndPanRetainsCanonicalObjectAcrossRemounts(double left, double top, double panX, double panY, double zoom)
         {
             using var selection = new ContextAwareService();
             var element = new PartUsage { Id = Guid.NewGuid(), DeclaredName = "motor" };
@@ -367,16 +390,18 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
             using (var renderer = this.diagrams.CreateRenderer(owner))
             {
-                renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
-                owner.SetViewport(100, -50, 2, false);
-                Assert.That(renderer.Pointer.DropElement(element, 340, 190), Is.True);
+                renderer.Diagram.SetContainer(new Rectangle(left, top, 1000.125, 700.625));
+                owner.SetViewport(panX, panY, zoom, false);
+                using var dropZone = this.CreateDropZone(owner, renderer);
+                var accepted = await this.DropAsync(dropZone, element, left + panX + 120 * zoom, top + panY + 120 * zoom);
+                Assert.That(accepted, Is.True);
                 var occurrence = owner.Projection.Nodes.Single().Occurrence;
 
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(occurrence.Element, Is.SameAs(element));
                     Assert.That(owner.GetNodeViewModel(occurrence.Id).Position, Is.EqualTo(new DiagramPoint(120, 120)));
-                    Assert.That(owner.Viewport, Is.EqualTo(new DiagramViewport(100, -50, 2, true)));
+                    Assert.That(owner.Viewport, Is.EqualTo(new DiagramViewport(panX, panY, zoom, true)));
                     Assert.That(selection.SelectedElement, Is.SameAs(selected));
                     Assert.That(element.OwnedRelationship, Is.Empty);
                     Assert.That(renderer.Diagram.Nodes[0].Position, Is.EqualTo(new Point(120, 120)));
@@ -559,6 +584,34 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
+        public void VerifyInvalidPlacementProjectionPreservesUninitializedViewportAndPresentation()
+        {
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var projection = DiagramTestFactory.Create([element]);
+            var invalid = projection with { Nodes = [projection.Nodes[0], projection.Nodes[0]] };
+            var projector = new Mock<IDiagramElementProjector>(MockBehavior.Strict);
+            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40))).Returns(invalid);
+            using var services = DiagramTestServices.CreateCollection(selection).AddSingleton(projector.Object).BuildServiceProvider();
+            using var scope = services.CreateScope();
+            using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(projection);
+            selection.SelectedElement = element;
+            owner.SetViewport(12.5, -19.75, 0.75, false);
+            var state = owner.GetNodeViewModel(projection.Nodes[0].Occurrence.Id);
+
+            Assert.That(() => owner.AddElement(element, 30, 40), Throws.ArgumentException);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(owner.Viewport, Is.EqualTo(new DiagramViewport(12.5, -19.75, 0.75, false)));
+                Assert.That(owner.GetNodeViewModel(projection.Nodes[0].Occurrence.Id), Is.SameAs(state));
+                Assert.That(selection.SelectedElement, Is.SameAs(element));
+                Assert.That(element.OwnedRelationship, Is.Empty);
+            }
+        }
+
+        [Test]
         public void VerifyUnavailableInvalidUnsupportedAndFullDropsPreserveProjection()
         {
             using var selection = new ContextAwareService();
@@ -579,28 +632,50 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyMountedDragTokensPreserveIndependentCanonicalModelsAndRejectReleasedSources()
+        public void VerifyInvalidPlacementCannotInitializeViewportOrMutatePresentation()
         {
-            var registry = new ElementDragRegistry();
-            var first = new PartUsage { Id = Guid.NewGuid() };
-            var otherModel = new PartUsage { Id = first.Id };
-            var firstToken = Guid.NewGuid();
-            var secondToken = Guid.NewGuid();
-            registry.Register(firstToken, first);
-            registry.Register(secondToken, otherModel);
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var projection = DiagramTestFactory.Create([element]);
+            var invalid = projection with { Nodes = projection.Nodes.Add(projection.Nodes[0]) };
+            var projector = new Mock<IDiagramElementProjector>(MockBehavior.Strict);
+            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40))).Returns(invalid);
+            using var provider = DiagramTestServices.CreateCollection(selection).AddSingleton(projector.Object).BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(projection);
+            var node = owner.GetNodeViewModel(projection.Nodes[0].Occurrence.Id);
+            var viewport = owner.Viewport;
+            selection.SelectedElement = element;
+
+            Assert.That(() => owner.AddElement(element, 30, 40), Throws.ArgumentException);
+
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(registry.Resolve(firstToken.ToString()), Is.SameAs(first));
-                Assert.That(registry.Resolve(secondToken.ToString()), Is.SameAs(otherModel));
-                Assert.That(new ElementDragRegistry().Resolve(firstToken.ToString()), Is.Null);
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(owner.GetNodeViewModel(projection.Nodes[0].Occurrence.Id), Is.SameAs(node));
+                Assert.That(owner.Viewport, Is.EqualTo(viewport));
+                Assert.That(owner.Viewport.IsInitialized, Is.False);
+                Assert.That(selection.SelectedElement, Is.SameAs(element));
+                Assert.That(node.IsSelected, Is.True);
+                Assert.That(element.OwnedRelationship, Is.Empty);
             }
-            registry.Remove(firstToken);
-            using (Assert.EnterMultipleScope())
+        }
+
+        private IRenderedComponent<DiagramDropZone> CreateDropZone(IDiagramViewModel owner, IDiagramRenderer renderer) =>
+            this.Render<DiagramDropZone>(parameters => parameters.Add(zone => zone.Target, owner).Add(zone => zone.Renderer, renderer)
+                .Add(zone => zone.ChildContent, _ => _ => { }));
+
+        private async Task<bool> DropAsync(IRenderedComponent<DiagramDropZone> component, IElement element, double clientX, double clientY)
+        {
+            var session = this.Services.GetRequiredService<IDragSession>();
+            var accepts = false;
+            await component.InvokeAsync(() =>
             {
-                Assert.That(registry.Resolve(firstToken.ToString()), Is.Null);
-                Assert.That(registry.Resolve("external payload"), Is.Null);
-                Assert.That(registry.Resolve(secondToken.ToString()), Is.SameAs(otherModel));
-            }
+                session.Begin(new ElementDragPayload(element));
+                accepts = component.Instance.AcceptsCurrent;
+            });
+            await component.InvokeAsync(() => component.Instance.DropAsync(new DragEventArgs { ClientX = clientX, ClientY = clientY }));
+            return accepts;
         }
     }
 }

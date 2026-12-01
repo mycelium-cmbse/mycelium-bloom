@@ -16,6 +16,12 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     /// <summary>Extends graphical slices through registered notation without changing canonical elements.</summary>
     public interface IDiagramElementProjector
     {
+        /// <summary>Checks node notation and occurrence capacity without creating presentation.</summary>
+        /// <param name="projection">The existing immutable graphical slice.</param>
+        /// <param name="element">The borrowed canonical model element.</param>
+        /// <returns>Whether the projection policy supports another occurrence.</returns>
+        bool CanAddElement(DiagramProjection projection, IElement element);
+
         /// <summary>Adds an independent occurrence and supported existing relationships at a model-space position.</summary>
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The exact canonical element dropped by the Browser.</param>

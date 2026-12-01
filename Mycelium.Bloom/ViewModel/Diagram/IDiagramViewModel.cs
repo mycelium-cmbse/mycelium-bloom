@@ -9,15 +9,15 @@
 
 namespace Mycelium.Bloom.ViewModel.Diagram
 {
-    using System.ComponentModel;
-
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
 
     using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>Exposes tab-owned diagram presentation without transferring ownership to a renderer.</summary>
-    public interface IDiagramViewModel : INotifyPropertyChanged, IDisposable
+    public interface IDiagramViewModel : IDropTarget<ElementDragPayload, DiagramPoint>, IDisposable
     {
         /// <summary>Gets this diagram's retained pointer mode.</summary>
         IDiagramToolState Tools { get; }

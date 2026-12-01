@@ -10,6 +10,7 @@
 namespace Mycelium.Bloom.ViewModel.Diagram
 {
     using System.Collections.Immutable;
+    using System.Runtime.CompilerServices;
 
     using Mycelium.Bloom.Model.Diagram;
 
@@ -24,6 +25,21 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     /// <summary>Shares canonical node, connector, relationship and annotation projection between diagram kinds.</summary>
     public abstract class DiagramProjector : IDiagramElementProjector
     {
+        /// <summary>Identifies an edge without conflating canonical endpoint features.</summary>
+        /// <param name="Element">The canonical relationship or annotation.</param>
+        /// <param name="Source">The source occurrence identity.</param>
+        /// <param name="Target">The target occurrence identity.</param>
+        /// <param name="SourceFeature">The canonical source feature.</param>
+        /// <param name="TargetFeature">The canonical target feature.</param>
+        private readonly record struct EdgeIdentity(IElement Element, Guid Source, Guid Target, IElement SourceFeature, IElement TargetFeature);
+
+        /// <summary>Preserves exact SDK references while deduplicating one projection operation.</summary>
+        private static readonly IEqualityComparer<EdgeIdentity> edgeIdentityComparer = EqualityComparer<EdgeIdentity>.Create(
+            (left, right) => ReferenceEquals(left.Element, right.Element) && left.Source == right.Source && left.Target == right.Target
+                && ReferenceEquals(left.SourceFeature, right.SourceFeature) && ReferenceEquals(left.TargetFeature, right.TargetFeature),
+            identity => HashCode.Combine(ReferenceHash(identity.Element), identity.Source, identity.Target,
+                ReferenceHash(identity.SourceFeature), ReferenceHash(identity.TargetFeature)));
+
         /// <summary>The registered node policies in deterministic fallback order.</summary>
         private readonly IDiagramNodeFactory[] factories;
 
@@ -57,7 +73,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             var relationships = source.OfType<IRelationship>().Concat(source.SelectMany(element => element.OwnedRelationship))
                 .Distinct<IRelationship>(ReferenceEqualityComparer.Instance);
             omitted = this.ProjectConnectors(omitted, source, lookup, edges);
-            omitted = this.ProjectRelationships(omitted, relationships, source, lookup, edges);
+            var representedConnectors = new HashSet<IElement>(edges.Select(edge => edge.Element), ReferenceEqualityComparer.Instance);
+            omitted = this.ProjectRelationships(omitted, relationships, source, lookup, edges, representedConnectors);
             omitted = this.ProjectAnnotations(omitted, source.OfType<IComment>(), lookup, edges);
 
             return edges.ToImmutable();
@@ -112,7 +129,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 {
                     if (notation is not null && lookup.TryGetValue(comment, out var from) && lookup.TryGetValue(target, out var to))
                     {
-                        edges.Add(new(Guid.NewGuid(), comment, from, to, notation, notation.Label));
+                        edges.Add(new(Guid.NewGuid(), comment, from, to, notation, notation.Label, SourceFeature: comment, TargetFeature: target));
                     }
                     else
                     {
@@ -130,13 +147,14 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="source">The canonical source slice or source occurrence adapter.</param>
         /// <param name="lookup">The mapping from canonical object references to graphical occurrence identities.</param>
         /// <param name="edges">The builder receiving supported edge presentations.</param>
+        /// <param name="representedConnectors">The canonical connectors already represented by their usage edges.</param>
         /// <returns>Whether content remains omitted after relationship projection.</returns>
         private bool ProjectRelationships(bool omitted, IEnumerable<IRelationship> relationships, IElement[] source, Dictionary<IElement, Guid> lookup,
-            ImmutableArray<DiagramEdgePresentation>.Builder edges)
+            ImmutableArray<DiagramEdgePresentation>.Builder edges, HashSet<IElement> representedConnectors)
         {
             foreach (var relationship in relationships)
             {
-                omitted |= this.ProjectRelationship(relationship, source, lookup, edges);
+                omitted |= this.ProjectRelationship(relationship, source, lookup, edges, representedConnectors);
             }
 
             return omitted;
@@ -147,9 +165,10 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="source">The explicit requested slice.</param>
         /// <param name="lookup">The mapping from canonical references to occurrence identities.</param>
         /// <param name="edges">Receives the supported relationship presentation.</param>
+        /// <param name="representedConnectors">The canonical connectors already represented by their usage edges.</param>
         /// <returns>Whether this relationship has requested content that cannot be represented.</returns>
         private bool ProjectRelationship(IRelationship relationship, IElement[] source, Dictionary<IElement, Guid> lookup,
-            ImmutableArray<DiagramEdgePresentation>.Builder edges)
+            ImmutableArray<DiagramEdgePresentation>.Builder edges, HashSet<IElement> representedConnectors)
         {
             if (relationship is IConnector)
             {
@@ -172,7 +191,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
             if (notation is null)
             {
-                return HasOmittedRelationshipContent(relationship, source, edges);
+                return HasOmittedRelationshipContent(relationship, source, representedConnectors);
             }
 
             var sources = relationship is IMembership membership ? new IElement[] { membership.membershipOwningNamespace } : relationship.Source.ToArray();
@@ -204,16 +223,16 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <summary>Reports requested content that has no supported standalone relationship notation.</summary>
         /// <param name="relationship">The canonical relationship without a supported edge kind.</param>
         /// <param name="source">The explicit requested slice.</param>
-        /// <param name="edges">The already represented connector and relationship presentations.</param>
+        /// <param name="representedConnectors">The canonical connectors already represented by their usage edges.</param>
         /// <returns>Whether the relationship has unrepresented requested content.</returns>
-        private static bool HasOmittedRelationshipContent(IRelationship relationship, IElement[] source, ImmutableArray<DiagramEdgePresentation>.Builder edges)
+        private static bool HasOmittedRelationshipContent(IRelationship relationship, IElement[] source, HashSet<IElement> representedConnectors)
         {
             if (relationship is IOwningMembership ownedMember)
             {
                 // Namespace ownership has distinct BNF notation; a displayed node is not an ownership edge.
                 // A connector, however, is represented by its usage edge rather than a separate node.
                 return ownedMember.MemberElement is not IConnector
-                    || !edges.Any(edge => ReferenceEquals(edge.Element, ownedMember.MemberElement));
+                    || !representedConnectors.Contains(ownedMember.MemberElement);
             }
 
             return relationship is not IDefinition and not IConnector && source.Any(element => ReferenceEquals(element, relationship));
@@ -276,6 +295,13 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             return new DiagramEndLabel(end.DeclaredName, ElementPresentation.GetMultiplicity(end), end.IsOrdered ? "{ordered}" : null);
         }
 
+        /// <summary>Checks node support and the occurrence limit without allocating presentation.</summary>
+        /// <param name="projection">The retained immutable slice.</param>
+        /// <param name="element">The borrowed canonical object.</param>
+        /// <returns>Whether the element supports another graphical occurrence.</returns>
+        public bool CanAddElement(DiagramProjection projection, IElement element) => element is not null
+            && element is not (IRelationship and not IDefinition) and not IConnector && projection.Nodes.Length < this.Layout.MaximumElements;
+
         /// <summary>Adds graphical notation using the existing SDK-type policies and canonical relationship projection.</summary>
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The canonical object borrowed from the Browser.</param>
@@ -283,8 +309,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <returns>The extended projection, or null for unsupported elements or a full view.</returns>
         public virtual DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position)
         {
-            if (element is null || element is IRelationship and not IDefinition || element is IConnector
-                || !double.IsFinite(position.X) || !double.IsFinite(position.Y) || projection.Nodes.Length >= this.Layout.MaximumElements)
+            if (!this.CanAddElement(projection, element) || !double.IsFinite(position.X) || !double.IsFinite(position.Y))
             {
                 return null;
             }
@@ -295,24 +320,95 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             var source = this.RelationshipSources(projection, nodes);
             var omitted = projection.HasOmittedContent;
             var edges = projection.Edges.ToBuilder();
+            var lookup = CreateAllOccurrenceLookup(nodes);
+            var addedEndpoints = lookup.Where(pair => pair.Value.Any(occurrence => occurrence.Id == node.Occurrence.Id))
+                .Select(pair => pair.Key).ToHashSet<IElement>(ReferenceEqualityComparer.Instance);
+            var identities = new HashSet<EdgeIdentity>(projection.Edges.Select(edge => new EdgeIdentity(edge.Element, edge.Source, edge.Target,
+                edge.SourceFeature, edge.TargetFeature)), edgeIdentityComparer);
+            var elementsByOccurrence = nodes.ToDictionary(candidate => candidate.Occurrence.Id, candidate => candidate.Occurrence.Element);
 
-            foreach (var existingNode in projection.Nodes)
+            foreach (var edge in this.ProjectEdges(source, nodes, ref omitted))
             {
-                var candidates = projection.Nodes.Remove(existingNode).Insert(0, existingNode).Insert(0, node);
-                var projected = this.ProjectEdges(source, candidates, ref omitted);
+                var sourceElement = edge.SourceFeature ?? elementsByOccurrence[edge.Source];
+                var targetElement = edge.TargetFeature ?? elementsByOccurrence[edge.Target];
+                var sources = lookup[sourceElement];
+                var targets = lookup[targetElement];
 
-                foreach (var edge in projected)
+                if (addedEndpoints.Contains(sourceElement))
                 {
-                    if ((edge.Source == node.Occurrence.Id || edge.Target == node.Occurrence.Id)
-                        && !edges.Any(existing => ReferenceEquals(existing.Element, edge.Element) && existing.Source == edge.Source && existing.Target == edge.Target))
+                    foreach (var target in targets)
                     {
-                        edges.Add(edge);
+                        AddOccurrenceEdge(edge, node.Occurrence, target, identities, edges);
+                    }
+                }
+
+                if (addedEndpoints.Contains(targetElement))
+                {
+                    foreach (var sourceOccurrence in sources.Where(occurrence => occurrence.Id != node.Occurrence.Id))
+                    {
+                        AddOccurrenceEdge(edge, sourceOccurrence, node.Occurrence, identities, edges);
                     }
                 }
             }
 
             return projection with { Nodes = nodes, Edges = edges.ToImmutable(), HasOmittedContent = omitted };
         }
+
+        /// <summary>Adds one previously unrepresented relationship occurrence without rebuilding retained edges.</summary>
+        /// <param name="edge">The existing canonical relationship notation.</param>
+        /// <param name="from">The represented source occurrence.</param>
+        /// <param name="to">The represented target occurrence.</param>
+        /// <param name="identities">The operation-local index of relationship, occurrence and feature identities.</param>
+        /// <param name="edges">The retained presentations and newly required edges.</param>
+        private static void AddOccurrenceEdge(DiagramEdgePresentation edge, DiagramOccurrence from, DiagramOccurrence to,
+            HashSet<EdgeIdentity> identities, ImmutableArray<DiagramEdgePresentation>.Builder edges)
+        {
+            if (identities.Add(new EdgeIdentity(edge.Element, from.Id, to.Id, edge.SourceFeature, edge.TargetFeature)))
+            {
+                edges.Add(edge with { Id = Guid.NewGuid(), Source = from.Id, Target = to.Id });
+            }
+        }
+
+        /// <summary>Maps each canonical endpoint to all applicable occurrences, preserving standalone precedence.</summary>
+        /// <param name="nodes">The graphical nodes and their canonical boundary features.</param>
+        /// <returns>The operation-local occurrence lookup; no semantic state is retained.</returns>
+        private static Dictionary<IElement, List<DiagramOccurrence>> CreateAllOccurrenceLookup(ImmutableArray<DiagramNodePresentation> nodes)
+        {
+            var lookup = new Dictionary<IElement, List<DiagramOccurrence>>(ReferenceEqualityComparer.Instance);
+            var standalone = new HashSet<IElement>(nodes.Select(node => node.Occurrence.Element), ReferenceEqualityComparer.Instance);
+
+            foreach (var occurrence in nodes.Select(node => node.Occurrence))
+            {
+                Add(occurrence.Element, occurrence);
+            }
+
+            foreach (var shell in nodes.OfType<DiagramShellPresentation>())
+            {
+                foreach (var feature in shell.Boundary.Select(boundary => boundary.Element).Distinct<IElement>(ReferenceEqualityComparer.Instance)
+                    .Where(element => !standalone.Contains(element)))
+                {
+                    Add(feature, shell.Occurrence);
+                }
+            }
+
+            return lookup;
+
+            void Add(IElement element, DiagramOccurrence occurrence)
+            {
+                if (!lookup.TryGetValue(element, out var occurrences))
+                {
+                    occurrences = [];
+                    lookup.Add(element, occurrences);
+                }
+
+                occurrences.Add(occurrence);
+            }
+        }
+
+        /// <summary>Hashes a borrowed reference without invoking SDK value-identity behavior.</summary>
+        /// <param name="element">The canonical reference, or null for an implicit endpoint.</param>
+        /// <returns>The runtime reference hash, or zero for null.</returns>
+        private static int ReferenceHash(IElement element) => element is null ? 0 : RuntimeHelpers.GetHashCode(element);
 
         /// <summary>Finds supported existing relationships within the represented elements' canonical ownership graphs.</summary>
         /// <param name="projection">The retained canonical relationship references.</param>
@@ -324,15 +420,17 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             var represented = new HashSet<IElement>(nodes.Select(node => node.Occurrence.Element)
                 .Concat(nodes.OfType<DiagramShellPresentation>().SelectMany(node => node.Boundary.Select(boundary => boundary.Element))), ReferenceEqualityComparer.Instance);
             source.UnionWith(nodes.Select(node => node.Occurrence.Element));
+            var visitedRelationships = new HashSet<IRelationship>(ReferenceEqualityComparer.Instance);
 
             foreach (var element in OwnedElements(nodes.Select(node => node.Occurrence.Element)))
             {
-                if (element is IConnector connector && this.HasRepresentedEndpoints(connector, represented))
+                if (element is IConnector connector && visitedRelationships.Add(connector) && this.HasRepresentedEndpoints(connector, represented))
                 {
                     source.Add(connector);
                 }
 
-                foreach (var relationship in element.OwnedRelationship.Where(relationship => this.HasRepresentedEndpoints(relationship, represented)))
+                foreach (var relationship in element.OwnedRelationship.Where(relationship => visitedRelationships.Add(relationship)
+                    && this.HasRepresentedEndpoints(relationship, represented)))
                 {
                     source.Add(relationship);
                 }
@@ -362,7 +460,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <returns>The reference-distinct canonical ownership closure.</returns>
         private static IEnumerable<IElement> OwnedElements(IEnumerable<IElement> elements)
         {
-            var pending = new Stack<IElement>(elements.Select(OwnershipRoot).Distinct<IElement>(ReferenceEqualityComparer.Instance));
+            var pending = new Stack<IElement>(elements.Distinct<IElement>(ReferenceEqualityComparer.Instance).Select(OwnershipRoot)
+                .Distinct<IElement>(ReferenceEqualityComparer.Instance));
             var visited = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
 
             while (pending.TryPop(out var element))

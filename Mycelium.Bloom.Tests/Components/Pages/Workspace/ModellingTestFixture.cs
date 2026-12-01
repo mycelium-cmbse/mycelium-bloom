@@ -188,6 +188,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
 
         public ModellingTestFixture()
         {
+            this.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(this);
         }
 
@@ -1745,7 +1746,6 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var environment = new Mock<IHostEnvironment>(MockBehavior.Strict);
             environment.SetupGet(value => value.EnvironmentName).Returns(development ? Environments.Development : Environments.Production);
             this.Services.AddSingleton(environment.Object);
-            this.Services.AddDiagramServices();
             this.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.Services.AddScoped<System.Func<IDetailsPanelViewModel>>(provider =>
                 () => ActivatorUtilities.CreateInstance<DetailsPanelViewModel>(provider));

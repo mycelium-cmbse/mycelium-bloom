@@ -55,7 +55,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public void SetUp()
         {
             this.context = new BunitContext();
-            this.context.Services.AddDiagramServices();
+            this.context.Services.AddApplicationServices();
             this.context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.context.SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true));
             this.viewModel = new Mock<IDiagramViewModel>();
@@ -96,7 +96,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
 
             try
             {
-                componentContext.Services.AddDiagramServices();
+                componentContext.Services.AddApplicationServices();
                 componentContext.Services.AddSingleton(factory.Object);
                 componentContext.SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true));
                 componentContext.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();

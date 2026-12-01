@@ -15,6 +15,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
     using Mycelium.SDK;
@@ -153,9 +154,22 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="projection">The new immutable projection.</param>
         public void UpdateProjection(DiagramProjection projection)
         {
+            this.UpdateProjection(projection, false);
+        }
+
+        /// <summary>Validates presentation before optionally retaining the viewport against automatic fitting.</summary>
+        /// <param name="projection">The incoming immutable graphical snapshot.</param>
+        /// <param name="retainViewport">Whether the accepted operation preserves the current navigation exactly.</param>
+        private void UpdateProjection(DiagramProjection projection, bool retainViewport)
+        {
             ObjectDisposedException.ThrowIf(this.disposed, this);
             ArgumentNullException.ThrowIfNull(projection);
             DiagramProjectionValidator.Validate(projection);
+
+            if (retainViewport)
+            {
+                this.Viewport = this.Viewport with { IsInitialized = true };
+            }
 
             if (Equals(this.Projection, projection))
             {
@@ -221,6 +235,19 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             return true;
         }
 
+        /// <summary>Checks live capability and node-projection policy without altering presentation.</summary>
+        /// <param name="payload">The canonical element offered by the circuit's source.</param>
+        /// <returns>Whether this diagram currently supports another occurrence of the payload.</returns>
+        public bool CanAccept(ElementDragPayload payload) => this.CanAddElements && payload is not null
+            && this.elementProjector.CanAddElement(this.Projection, payload.Element);
+
+        /// <summary>Accepts a typed element drop through the existing guarded placement operation.</summary>
+        /// <param name="payload">The borrowed canonical object.</param>
+        /// <param name="location">The finite native model-space release location.</param>
+        /// <returns>Whether this diagram accepted the graphical addition.</returns>
+        public bool Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
+            && this.AddElement(payload.Element, location.X, location.Y);
+
         /// <summary>Adds graphical presentation while preserving selection, viewport and canonical objects.</summary>
         /// <param name="element">The canonical object borrowed from the browser.</param>
         /// <param name="x">The finite horizontal model-space position.</param>
@@ -240,9 +267,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 return false;
             }
 
-            DiagramProjectionValidator.Validate(projection);
-            this.SetViewport(this.Viewport.PanX, this.Viewport.PanY, this.Viewport.Zoom);
-            this.UpdateProjection(projection);
+            this.UpdateProjection(projection, true);
             return true;
         }
 
@@ -352,6 +377,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             }
 
             this.disposed = true;
+            this.RaisePropertyChanged(nameof(this.CanAddElements));
             this.selectionSubscription.Dispose();
             this.resizePermissionSubscription.Dispose();
             this.ApplyResizePermission();

@@ -23,6 +23,7 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.Components.UI.Organisms.Diagram.Tools;
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model.Diagram;
@@ -117,6 +118,7 @@ namespace Mycelium.Bloom.Extensions
                 ArgumentNullException.ThrowIfNull(services);
 
                 services.AddDiagramServices();
+                services.AddScoped<IDragSession, DragSession>();
 
                 services.AddScoped<IAssembler, Assembler>();
                 services.AddScoped<IDeSerializer, DeSerializer>();
@@ -153,8 +155,6 @@ namespace Mycelium.Bloom.Extensions
                 services.TryAddEnumerable(ServiceDescriptor.Singleton<IDiagramNodeFactory, CommentDiagramNodeFactory>());
                 services.TryAddEnumerable(ServiceDescriptor.Singleton<IDiagramNodeFactory, ShellDiagramNodeFactory>());
                 services.TryAddSingleton<IDiagramLayout, GridDiagramLayout>();
-
-                services.TryAddScoped<Mycelium.Bloom.Core.Presentation.IElementDragRegistry, Mycelium.Bloom.Core.Presentation.ElementDragRegistry>();
 
                 var defaultEdgeFactories = DiagramEdgeFactories.CreateDefault();
 
