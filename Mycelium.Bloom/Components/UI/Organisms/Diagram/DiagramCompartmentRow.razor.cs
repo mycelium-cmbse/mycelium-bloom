@@ -16,9 +16,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
     using Mycelium.Bloom.ViewModel.Diagram;
 
-    /// <summary>Captures semantic row input without starting movement of its enclosing node.</summary>
+    /// <summary>Captures row input for canonical selection or native movement of its enclosing node.</summary>
     public partial class DiagramCompartmentRow : SelectableDiagramWidgetBase<DiagramCompartmentRowViewModel>
     {
+        /// <summary>Gets or sets the immutable formatted text from the current authoritative compartment.</summary>
+        [Parameter, EditorRequired]
+        public string Text { get; set; }
+
         /// <summary>Gets or sets the mounted native parent occurrence.</summary>
         [CascadingParameter]
         private DiagramNodeModel Node { get; set; }

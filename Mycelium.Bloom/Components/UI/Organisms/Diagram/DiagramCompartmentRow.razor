@@ -12,6 +12,6 @@
 <div class="diagram-row" @onpointerdown="this.BeginSelection" @onpointerdown:stopPropagation="true">
     @this.SelectableSurface("button",
         [new("type", "button"), new("class", this.BuildRootCssClass("diagram-row-select")),
-            new("aria-label", this.ViewModel.Presentation.Text), new("aria-pressed", this.ViewModel.IsSelected.ToString().ToLowerInvariant()),
-            new("data-element-id", this.ViewModel.Element.ElementId)], @<text>@this.ViewModel.Presentation.Text</text>)
+            new("aria-label", this.Text), new("aria-pressed", this.ViewModel.IsSelected.ToString().ToLowerInvariant()),
+            new("data-element-id", this.ViewModel.Element.ElementId)], @<text>@this.Text</text>)
 </div>

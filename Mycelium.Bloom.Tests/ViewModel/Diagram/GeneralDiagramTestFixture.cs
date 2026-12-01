@@ -832,7 +832,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             using var details = new DetailsPanelViewModel(selection);
             var node = owner.GetNodeViewModel(shell.Occurrence.Id);
-            var row = node.CompartmentRows[0][0];
+            var row = node.Compartments[0].Rows[0].Selection;
 
             row.Select();
 
@@ -843,7 +843,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(details.Presentation.Element, Is.SameAs(attribute));
                 Assert.That(row.IsSelected, Is.True);
                 Assert.That(node.IsSelected, Is.False);
-                Assert.That(row.Presentation.Text, Is.EqualTo(DiagramNotation.Declaration(attribute, true)));
+                Assert.That(node.Compartments[0].Rows[0].Presentation.Text, Is.EqualTo(DiagramNotation.Declaration(attribute, true)));
                 Assert.That(attribute.OwnedRelationship, Is.EqualTo(relationships));
                 Assert.That(owner.Projection, Is.SameAs(projection));
             }
@@ -862,7 +862,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             Assert.That(initialized, Is.True);
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             var shell = projection.Nodes.OfType<DiagramShellPresentation>().Single(node => node.Occurrence.Element.ElementId == "example-part");
-            var row = owner.GetNodeViewModel(shell.Occurrence.Id).CompartmentRows[0][0];
+            var row = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
 
             row.Select();
             browser.FocusElement(selection.SelectedElement);
@@ -885,8 +885,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var repeated = shell with { Occurrence = shell.Occurrence with { Id = Guid.NewGuid(), X = 400 } };
             using var selection = new ContextAwareService();
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell, repeated], []), selection);
-            var first = owner.GetNodeViewModel(shell.Occurrence.Id).CompartmentRows[0][0];
-            var second = owner.GetNodeViewModel(repeated.Occurrence.Id).CompartmentRows[0][0];
+            var first = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
+            var second = owner.GetNodeViewModel(repeated.Occurrence.Id).Compartments[0].Rows[0].Selection;
 
             selection.SelectedElement = new AttributeUsage { Id = attribute.Id, ElementId = attribute.ElementId };
 
@@ -918,19 +918,20 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             DiagramCompartmentRowViewModel row;
             using (var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell], []), selection))
             {
-                row = owner.GetNodeViewModel(shell.Occurrence.Id).CompartmentRows[0][0];
+                row = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
                 row.Select();
                 var updated = shell with { Compartments = [new("attributes", [new("value = 2", attribute), new("additional text")])] };
 
                 owner.UpdateProjection(new DiagramProjection([updated], []));
-                var current = owner.GetNodeViewModel(shell.Occurrence.Id).CompartmentRows[0];
+                var current = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows;
+                Assert.That(current, Has.Length.EqualTo(2));
 
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(current[0], Is.SameAs(row));
+                    Assert.That(current[0].Selection, Is.SameAs(row));
                     Assert.That(current[0].Presentation.Text, Is.EqualTo("value = 2"));
-                    Assert.That(current[0].IsSelected, Is.True);
-                    Assert.That(current[1], Is.Null);
+                    Assert.That(current[0].Selection.IsSelected, Is.True);
+                    Assert.That(current[1].Presentation.Text, Is.EqualTo("additional text"));
                 }
 
                 owner.UpdateProjection(new DiagramProjection([shell with { Compartments = [] }], []));
@@ -941,7 +942,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 {
                     Assert.That(selection.SelectedElement, Is.SameAs(part));
                     Assert.That(row.IsSelected, Is.False);
-                    Assert.That(owner.GetNodeViewModel(shell.Occurrence.Id).CompartmentRows, Is.Empty);
+                    Assert.That(owner.GetNodeViewModel(shell.Occurrence.Id).Compartments, Is.Empty);
                 }
             }
 

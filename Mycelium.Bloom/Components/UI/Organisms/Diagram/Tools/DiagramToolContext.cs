@@ -19,5 +19,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram.Tools
     /// <param name="Diagram">The native diagram used for hit models and viewport operations.</param>
     /// <param name="Owner">The mounted diagram's tab-owned presentation authority.</param>
     /// <param name="FindElement">Resolves the tab-owned element presentation represented by a native hit.</param>
-    public sealed record DiagramToolContext(NativeDiagram Diagram, IDiagramViewModel Owner, Func<Model, DiagramElementViewModel> FindElement);
+    /// <param name="IsSelectionDeferred">Reads whether the dispatcher is still distinguishing a row click from native movement.</param>
+    public sealed record DiagramToolContext(NativeDiagram Diagram, IDiagramViewModel Owner, Func<Model, DiagramElementViewModel> FindElement,
+        Func<bool> IsSelectionDeferred = null);
 }

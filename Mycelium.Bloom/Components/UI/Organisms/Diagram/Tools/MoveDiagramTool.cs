@@ -72,6 +72,11 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram.Tools
         /// <param name="args">The starting pointer event.</param>
         public void PointerDown(Model model, PointerEventArgs args)
         {
+            if (context.IsSelectionDeferred is { } deferSelection && deferSelection())
+            {
+                return;
+            }
+
             if (model is null)
             {
                 this.background.PointerDown(null, args);

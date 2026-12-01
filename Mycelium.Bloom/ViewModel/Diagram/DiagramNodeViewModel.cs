@@ -65,8 +65,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             private set => this.RaiseAndSetIfChanged(ref this.boundaryFeatures, value);
         }
 
-        /// <summary>Gets row state in compartment order, with null entries for nonselectable text.</summary>
-        public ImmutableArray<ImmutableArray<DiagramCompartmentRowViewModel>> CompartmentRows
+        /// <summary>Gets the authoritative compartment contents, including all plain and selectable rows.</summary>
+        public ImmutableArray<DiagramCompartmentViewModel> Compartments
         {
             get;
             private set => this.RaiseAndSetIfChanged(ref field, value);
@@ -140,7 +140,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 this.BoundaryFeatures = updated;
             }
 
-            this.UpdateCompartmentRows(value is DiagramShellPresentation content ? content.Compartments : []);
+            this.UpdateCompartments(value is DiagramShellPresentation content ? content.Compartments : []);
 
             if (this.Presentation is { } previous && !(previous.Occurrence.X, previous.Occurrence.Y).Equals((value.Occurrence.X, value.Occurrence.Y)))
             {
@@ -156,38 +156,40 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             this.SetResizePermitted(this.resizePermitted);
         }
 
-        /// <summary>Retains row state only while its compartment position and canonical reference remain represented.</summary>
+        /// <summary>Reconciles canonical row state across reordering before publishing coherent compartment contents.</summary>
         /// <param name="compartments">The current immutable compartment presentations.</param>
-        private void UpdateCompartmentRows(ImmutableArray<DiagramCompartmentPresentation> compartments)
+        private void UpdateCompartments(ImmutableArray<DiagramCompartmentPresentation> compartments)
         {
-            var states = ImmutableArray.CreateBuilder<ImmutableArray<DiagramCompartmentRowViewModel>>(compartments.Length);
+            var previous = this.Compartments.SelectMany(compartment => compartment.Rows).Select(row => row.Selection).OfType<DiagramCompartmentRowViewModel>().ToList();
+            var states = ImmutableArray.CreateBuilder<DiagramCompartmentViewModel>(compartments.Length);
 
-            for (var compartmentIndex = 0; compartmentIndex < compartments.Length; compartmentIndex++)
+            foreach (var compartment in compartments)
             {
-                var previous = compartmentIndex < this.CompartmentRows.Length ? this.CompartmentRows[compartmentIndex] : [];
-                var presentations = compartments[compartmentIndex].Rows;
-                var rows = ImmutableArray.CreateBuilder<DiagramCompartmentRowViewModel>(presentations.Length);
+                var rows = ImmutableArray.CreateBuilder<DiagramCompartmentViewModel.Row>(compartment.Rows.Length);
 
-                for (var rowIndex = 0; rowIndex < presentations.Length; rowIndex++)
+                foreach (var row in compartment.Rows)
                 {
-                    var row = presentations[rowIndex];
                     DiagramCompartmentRowViewModel state = null;
 
                     if (row.Element is not null)
                     {
-                        state = rowIndex < previous.Length && ReferenceEquals(previous[rowIndex]?.Element, row.Element)
-                            ? previous[rowIndex]
-                            : new DiagramCompartmentRowViewModel(row, this.Owner);
-                        state.Update(row);
+                        state = previous.FirstOrDefault(candidate => ReferenceEquals(candidate.Element, row.Element))
+                            ?? new DiagramCompartmentRowViewModel(row, this.Owner);
+                        previous.Remove(state);
                     }
 
-                    rows.Add(state);
+                    rows.Add(new DiagramCompartmentViewModel.Row(row, state));
                 }
 
-                states.Add(rows.MoveToImmutable());
+                states.Add(new DiagramCompartmentViewModel(compartment.Title, rows.MoveToImmutable(), compartment.IsTruncated, compartment.GraphicalView));
             }
 
-            this.CompartmentRows = states.MoveToImmutable();
+            this.Compartments = states.MoveToImmutable();
+
+            foreach (var retired in previous)
+            {
+                retired.SetSelected(false);
+            }
         }
     }
 }
