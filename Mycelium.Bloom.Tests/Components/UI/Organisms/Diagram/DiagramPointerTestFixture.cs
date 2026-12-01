@@ -47,6 +47,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
     [TestFixture]
     public sealed class DiagramPointerTestFixture
     {
+        private static readonly string[] CompletePointerGesture = ["down", "move", "up"];
+
         private readonly DiagramTestServices diagrams = new();
 
         [TearDown]
@@ -333,18 +335,198 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             var catalogue = DiagramTestServices.CreateCatalogue(definition);
             var layout = new DiagramToolLayout([new(definition.Id), new(DiagramToolDefaults.Pan)], definition.Id, DiagramToolDefaults.Pan);
             using var owner = this.diagrams.CreateViewModel(GeneralViewExample.Create(DiagramTestFactory.CreateProjector()), selection, catalogue, layout);
-            var provider = new Mock<IDiagramToolRuntimeProvider>(MockBehavior.Strict);
-            provider.Setup(value => value.Create(It.IsAny<DiagramToolPlacement>(), It.IsAny<DiagramToolContext>()))
-                .Returns((DiagramToolPlacement _, DiagramToolContext context) => new MoveDiagramTool(context));
-            using var renderer = this.diagrams.CreateRenderer(owner, provider.Object);
+            using var renderer = this.CreateIndependentSelectionRenderer(owner, out var runtime);
             var node = renderer.Diagram.Nodes.OfType<DiagramNodeModel>().Single(value => value.Presentation.Occurrence.Element.ElementId == "example-part");
             var row = node.ViewModel.Compartments[0].Rows[0].Selection;
+            var position = node.ViewModel.Position;
 
             renderer.Pointer.BeginSelection(node, row, Pointer(100, 100));
-            Assert.That(selection.SelectedElement, Is.Null);
+
+            if (allowsSelection)
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(runtime.Inputs, Is.Empty);
+                    Assert.That(selection.SelectedElement, Is.Null);
+                    Assert.That(renderer.Pointer.Cursor, Is.EqualTo("crosshair"));
+                }
+            }
+
+            renderer.Diagram.TriggerPointerMove(null, Pointer(102, 102));
+
+            if (allowsSelection)
+            {
+                Assert.That(runtime.Inputs, Is.Empty);
+            }
+
             renderer.Diagram.TriggerPointerUp(node, Pointer(100, 100));
 
-            Assert.That(selection.SelectedElement, allowsSelection ? Is.SameAs(row.Element) : Is.Null);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(selection.SelectedElement, allowsSelection ? Is.SameAs(row.Element) : Is.Null);
+                Assert.That(node.ViewModel.Position, Is.EqualTo(position));
+                Assert.That(runtime.Inputs, allowsSelection ? Is.Empty : Has.Count.EqualTo(3));
+                Assert.That(renderer.Pointer.IsInteracting, Is.False);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VerifyIndependentSelectionToolReceivesQualifiedParentPressOnce(bool releaseWithoutMove)
+        {
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(GeneralViewExample.Create(DiagramTestFactory.CreateProjector()), selection);
+            using var renderer = this.CreateIndependentSelectionRenderer(owner, out var runtime);
+            renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
+            owner.ChangeZoom(100);
+            var node = renderer.Diagram.Nodes.OfType<DiagramNodeModel>().Single(value => value.Presentation.Occurrence.Element.ElementId == "example-part");
+            var row = node.ViewModel.Compartments[0].Rows[0].Selection;
+            var position = node.ViewModel.Position;
+            var start = Pointer(100, 100);
+            var finish = Pointer(160, 140);
+            renderer.Pointer.BeginSelection(node, row, start);
+            renderer.Diagram.TriggerPointerMove(null, Pointer(102, 102));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(runtime.Inputs, Is.Empty);
+                Assert.That(selection.SelectedElement, Is.Null);
+                Assert.That(node.ViewModel.Position, Is.EqualTo(position));
+            }
+
+            if (!releaseWithoutMove)
+            {
+                renderer.Diagram.TriggerPointerMove(null, finish);
+                Assert.That(renderer.Pointer.Cursor, Is.EqualTo("grabbing"));
+            }
+
+            renderer.Diagram.TriggerPointerUp(node, finish);
+
+            Assert.That(runtime.Inputs, Has.Count.EqualTo(3));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(runtime.Inputs.Select(input => input.Kind), Is.EqualTo(CompletePointerGesture));
+                Assert.That(runtime.Inputs[0].Model, Is.SameAs(node));
+                Assert.That(runtime.Inputs[0].Args, Is.SameAs(start));
+                Assert.That(runtime.Inputs[2].Args, Is.SameAs(finish));
+                Assert.That(selection.SelectedElement, Is.SameAs(node.ViewModel.Element));
+                Assert.That(node.ViewModel.Position, Is.EqualTo(new DiagramPoint(position.X + 60, position.Y + 40)));
+                Assert.That(row.IsSelected, Is.False);
+                Assert.That(node.Selected, Is.False);
+                Assert.That(renderer.Pointer.IsInteracting, Is.False);
+            }
+        }
+
+        [TestCase("escape")]
+        [TestCase("pointer")]
+        [TestCase("wrong-pointer")]
+        [TestCase("projection")]
+        [TestCase("dispose")]
+        [TestCase("policy")]
+        [TestCase("read-only")]
+        [TestCase("release-only-readonly")]
+        [TestCase("locked")]
+        [TestCase("immovable")]
+        [TestCase("nonfinite")]
+        [TestCase("tool")]
+        public void VerifyIndependentPendingGestureCannotLeakRuntimeInput(string interruption)
+        {
+            using var selection = new ContextAwareService();
+            var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
+
+            if (interruption == "immovable")
+            {
+                projection = projection with
+                {
+                    Nodes = projection.Nodes.Select(node => node.Occurrence.Element.ElementId == "example-part"
+                        ? node with { Occurrence = node.Occurrence with { IsMovable = false } } : node).ToImmutableArray()
+                };
+            }
+
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            owner.IsReadOnly = interruption is "read-only" or "release-only-readonly";
+            using var renderer = this.CreateIndependentSelectionRenderer(owner, out var runtime);
+            renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
+            var node = renderer.Diagram.Nodes.OfType<DiagramNodeModel>().Single(value => value.Presentation.Occurrence.Element.ElementId == "example-part");
+            var row = node.ViewModel.Compartments[0].Rows[0].Selection;
+            var position = node.ViewModel.Position;
+            renderer.Pointer.BeginSelection(node, row, Pointer(100, 100));
+
+            switch (interruption)
+            {
+                case "escape":
+                    renderer.Pointer.KeyChanged("Escape", "Escape", true);
+                    break;
+                case "pointer":
+                    renderer.Pointer.CancelPointer(1);
+                    break;
+                case "wrong-pointer":
+                    renderer.Diagram.TriggerPointerMove(null, Pointer(120, 130, pointerId: 2));
+                    break;
+                case "projection":
+                    owner.UpdateProjection(new DiagramProjection([], []));
+                    break;
+                case "dispose":
+                    renderer.Dispose();
+                    break;
+                case "policy":
+                    owner.IsReadOnly = true;
+                    break;
+                case "locked":
+                    node.Locked = true;
+                    break;
+                case "nonfinite":
+                    renderer.Diagram.TriggerPointerMove(null, Pointer(double.NaN, 130));
+                    break;
+                case "tool":
+                    owner.Tools.TryActivate(DiagramToolDefaults.Pan);
+                    break;
+            }
+
+            if (interruption != "release-only-readonly")
+            {
+                renderer.Diagram.TriggerPointerMove(null, Pointer(160, 140));
+            }
+
+            renderer.Diagram.TriggerPointerUp(node, Pointer(160, 140));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(runtime.Inputs, Is.Empty);
+                Assert.That(runtime.Cancellations, Has.All.Null);
+                Assert.That(selection.SelectedElement, Is.Null);
+                Assert.That(row.IsSelected, Is.False);
+                Assert.That(node.ViewModel.Position, Is.EqualTo(position));
+                Assert.That(renderer.Pointer.IsInteracting, Is.False);
+            }
+        }
+
+        [Test]
+        public void VerifyIndependentHoverAndCleanupRemainAvailableWithoutPointerPress()
+        {
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(GeneralViewExample.Create(DiagramTestFactory.CreateProjector()), selection);
+            using var renderer = this.CreateIndependentSelectionRenderer(owner, out var runtime);
+            var node = renderer.Diagram.Nodes.OfType<DiagramNodeModel>().Single(value => value.Presentation.Occurrence.Element.ElementId == "example-part");
+            renderer.Diagram.TriggerPointerMove(null, Pointer(90, 90, buttons: 0));
+            renderer.Pointer.Cancel();
+            Assert.That(runtime.Inputs, Has.Count.EqualTo(1));
+            renderer.Pointer.BeginSelection(node, node.ViewModel.Compartments[0].Rows[0].Selection, Pointer(100, 100));
+            renderer.Diagram.TriggerPointerMove(null, Pointer(102, 102));
+            renderer.Pointer.KeyChanged("Escape", "Escape", true);
+            renderer.Diagram.TriggerPointerMove(null, Pointer(160, 140));
+            renderer.Diagram.TriggerPointerUp(node, Pointer(160, 140));
+            Assert.That(runtime.Inputs, Has.Count.EqualTo(1));
+            renderer.Diagram.TriggerPointerMove(null, Pointer(160, 140, buttons: 0));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(runtime.Inputs, Has.Count.EqualTo(2));
+                Assert.That(runtime.Inputs.Select(input => input.Kind), Has.All.EqualTo("move"));
+                Assert.That(runtime.Cancellations, Has.All.Null);
+                Assert.That(selection.SelectedElement, Is.Null);
+            }
         }
 
         [Test]
@@ -846,6 +1028,18 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             }
         }
 
+        private IDiagramRenderer CreateIndependentSelectionRenderer(IDiagramViewModel owner, out ImmediateSelectionTool runtime)
+        {
+            ImmediateSelectionTool created = null;
+            var provider = new Mock<IDiagramToolRuntimeProvider>(MockBehavior.Strict);
+            provider.Setup(value => value.Create(It.IsAny<DiagramToolPlacement>(), It.IsAny<DiagramToolContext>()))
+                .Returns((DiagramToolPlacement _, DiagramToolContext context) => created = new ImmediateSelectionTool(context));
+            var renderer = this.diagrams.CreateRenderer(owner, provider.Object);
+            Assert.That(created, Is.Not.Null);
+            runtime = created;
+            return renderer;
+        }
+
         private static IEnumerable<Type> ReferencedTypes(Type type) => type.IsGenericType
             ? type.GetGenericArguments().SelectMany(ReferencedTypes).Prepend(type)
             : [type];
@@ -862,6 +1056,58 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             public DiagramElementViewModel ViewModel { get; } = viewModel;
         }
 
+        private sealed class ImmediateSelectionTool(DiagramToolContext context) : IDiagramTool
+        {
+            private NodeModel target;
+
+            public List<(string Kind, Model Model, PointerEventArgs Args)> Inputs { get; } = [];
+
+            public List<PointerEventArgs> Cancellations { get; } = [];
+
+            public string Cursor(bool dragging) => dragging ? "grabbing" : "crosshair";
+
+            public void PointerDown(Model model, PointerEventArgs args)
+            {
+                this.Inputs.Add(("down", model, args));
+
+                if (context.FindElement(model) is { } element)
+                {
+                    context.Owner.Select(element.Element);
+                }
+
+                if (model is NodeModel node && context.Owner.CanMoveNodes)
+                {
+                    this.target = node;
+                    context.Diagram.SelectModel(node, true);
+                }
+            }
+
+            public void PointerMove(Model model, PointerEventArgs args) => this.Inputs.Add(("move", model, args));
+
+            public void PointerUp(Model model, PointerEventArgs args)
+            {
+                this.Inputs.Add(("up", model, args));
+                this.ReleaseTarget();
+            }
+
+            public void Cancel(PointerEventArgs pointerStart)
+            {
+                this.Cancellations.Add(pointerStart);
+                this.ReleaseTarget();
+            }
+
+            public void Dispose() => this.ReleaseTarget();
+
+            private void ReleaseTarget()
+            {
+                if (this.target is { } node)
+                {
+                    this.target = null;
+                    context.Diagram.UnselectModel(node);
+                }
+            }
+        }
+
         private sealed class RecordingTool(List<string> events) : IDiagramTool
         {
             public string Cursor(bool dragging) => "crosshair";
@@ -875,7 +1121,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             public void Dispose() => events.Add("dispose");
         }
 
-        private static PointerEventArgs Pointer(double x, double y, long button = 0, long pointerId = 1) =>
-            new(x, y, button, 1, false, false, false, pointerId, 1, 1, 0, 0, 0, "mouse", true);
+        private static PointerEventArgs Pointer(double x, double y, long button = 0, long pointerId = 1, long buttons = 1) =>
+            new(x, y, button, buttons, false, false, false, pointerId, 1, 1, 0, 0, 0, "mouse", true);
     }
 }

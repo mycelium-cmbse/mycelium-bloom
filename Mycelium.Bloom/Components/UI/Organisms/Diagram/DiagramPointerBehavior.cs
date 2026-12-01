@@ -70,7 +70,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         public event Action Changed;
 
         /// <summary>Gets the runtime cursor for the canvas.</summary>
-        public string Cursor => this.current?.Cursor(this.pointerStart is not null);
+        public string Cursor => this.current?.Cursor(this.pointerStart is not null && this.pendingRow is null);
 
         /// <summary>Gets the runtime preview for the native diagram layer.</summary>
         public RenderFragment Preview => this.current?.Preview;
@@ -88,7 +88,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             ArgumentNullException.ThrowIfNull(runtimeProvider);
             this.tools = owner.Tools;
             this.runtimeProvider = runtimeProvider;
-            this.context = new DiagramToolContext(diagram, owner, model => (model as ISelectableDiagramModel)?.ViewModel, () => this.pendingRow is not null);
+            this.context = new DiagramToolContext(diagram, owner, model => (model as ISelectableDiagramModel)?.ViewModel);
             this.toolSubscriptions.Add(this.tools.WhenAnyValue(state => state.Active).Skip(1).Subscribe(_ =>
             {
                 this.Cancel();
@@ -217,7 +217,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return;
             }
 
-            var start = this.pointerStart;
+            var start = this.pendingRow is null ? this.pointerStart : null;
             this.pointerStart = null;
             this.pendingRow = null;
             this.spaceHeld = false;
@@ -312,7 +312,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
             this.pointerStart = args;
             this.pendingRow = model is CompartmentRowModel row && args.Button == 0 && this.tools.Effective?.Tool.AllowsSelection == true ? row : null;
-            this.current?.PointerDown(model, args);
+
+            if (this.pendingRow is null)
+            {
+                this.current?.PointerDown(model, args);
+            }
+
             this.Changed?.Invoke();
         }
 
@@ -327,12 +332,17 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return;
             }
 
+            if (this.pointerStart is null && args.Buttons != 0)
+            {
+                return;
+            }
+
             var preview = this.Preview;
             var cursor = this.Cursor;
 
-            if (this.pendingRow is not null)
+            if (this.pendingRow is not null && !this.TryBeginRowDrag(args))
             {
-                this.TryBeginRowDrag(args);
+                return;
             }
 
             this.current?.PointerMove(model, args);
@@ -363,17 +373,27 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
             if (click is not null && this.ExceedsRowDragThreshold(args))
             {
-                if (this.TryBeginRowDrag(args))
+                if (!this.TryBeginRowDrag(args))
                 {
-                    this.Diagram.TriggerPointerMove(click.Node, args);
+                    return;
                 }
 
+                this.Diagram.TriggerPointerMove(click.Node, args);
                 click = null;
+
+                if (this.pointerStart is null)
+                {
+                    return;
+                }
             }
 
             this.pendingRow = null;
             this.pointerStart = null;
-            this.current?.PointerUp(model, args);
+
+            if (click is null)
+            {
+                this.current?.PointerUp(model, args);
+            }
 
             if (click is not null && this.ContainsRow(click.Node, click.ViewModel) && this.tools.Effective?.Tool.AllowsSelection == true)
             {
@@ -441,18 +461,18 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return false;
             }
 
-            this.pendingRow = null;
-
             if (!double.IsFinite(args.ClientX) || !double.IsFinite(args.ClientY) || !this.context.Owner.CanMoveNodes
                 || row.Node.Locked || !row.Node.Presentation.Occurrence.IsMovable)
             {
+                this.Cancel();
                 return false;
             }
 
             var start = this.pointerStart;
+            this.pendingRow = null;
             this.pointerStart = null;
             this.Diagram.TriggerPointerDown(row.Node, start);
-            return true;
+            return ReferenceEquals(this.pointerStart, start);
         }
 
         /// <summary>Keeps the native movable behavior unarmed during a possible row click, even when the parent is already selected.</summary>
