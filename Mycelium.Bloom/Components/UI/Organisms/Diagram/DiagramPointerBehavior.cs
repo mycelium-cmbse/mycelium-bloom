@@ -30,6 +30,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     /// <summary>Routes native input to the tool runtimes for one mounted diagram.</summary>
     public sealed class DiagramPointerBehavior : Behavior, IDiagramPointerBehavior
     {
+        /// <summary>Distinguishes a row click from a drag using four CSS pixels, independent of diagram zoom.</summary>
+        private const double RowDragThreshold = 4;
+
         /// <summary>The tool selection owned by the tab.</summary>
         private readonly IDiagramToolState tools;
 
@@ -51,6 +54,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>The starting event of the accepted pointer gesture.</summary>
         private PointerEventArgs pointerStart;
 
+        /// <summary>The current row click candidate, owned only by the accepted native gesture.</summary>
+        private CompartmentRowModel pendingRow;
+
         /// <summary>Whether the physical Space key remains held.</summary>
         private bool spaceHeld;
 
@@ -64,7 +70,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         public event Action Changed;
 
         /// <summary>Gets the runtime cursor for the canvas.</summary>
-        public string Cursor => this.current?.Cursor(this.pointerStart is not null);
+        public string Cursor => this.current?.Cursor(this.pointerStart is not null && this.pendingRow is null);
 
         /// <summary>Gets the runtime preview for the native diagram layer.</summary>
         public RenderFragment Preview => this.current?.Preview;
@@ -82,13 +88,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             ArgumentNullException.ThrowIfNull(runtimeProvider);
             this.tools = owner.Tools;
             this.runtimeProvider = runtimeProvider;
-            this.context = new DiagramToolContext(diagram, owner, model => model switch
-            {
-                DiagramNodeModel node => node.ViewModel,
-                DiagramLinkModel link => link.ViewModel,
-                IDiagramBoundaryPortModel port => port.ViewModel,
-                _ => null
-            });
+            this.context = new DiagramToolContext(diagram, owner, model => (model as ISelectableDiagramModel)?.ViewModel);
             this.toolSubscriptions.Add(this.tools.WhenAnyValue(state => state.Active).Skip(1).Subscribe(_ =>
             {
                 this.Cancel();
@@ -125,6 +125,21 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 this.pointerStart = args;
                 this.Changed?.Invoke();
             }
+        }
+
+        /// <summary>Routes a row press through native tools while deferring click selection and parent movement.</summary>
+        /// <param name="node">The mounted parent occurrence.</param>
+        /// <param name="row">The current row state owned by that occurrence.</param>
+        /// <param name="args">The primary selection or navigation pointer event.</param>
+        public void BeginSelection(DiagramNodeModel node, DiagramCompartmentRowViewModel row, PointerEventArgs args)
+        {
+            if (this.disposed || node is null || row is null || args is not { IsPrimary: true, Button: 0 or 1 }
+                || !double.IsFinite(args.ClientX) || !double.IsFinite(args.ClientY) || !this.ContainsRow(node, row))
+            {
+                return;
+            }
+
+            this.Diagram.TriggerPointerDown(new CompartmentRowModel(node, row), args);
         }
 
         /// <summary>Records a focused selection target without activating it on Space keydown.</summary>
@@ -202,8 +217,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return;
             }
 
-            var start = this.pointerStart;
+            var start = this.pendingRow is null ? this.pointerStart : null;
             this.pointerStart = null;
+            this.pendingRow = null;
             this.spaceHeld = false;
             this.spaceActivationTarget = null;
 
@@ -295,7 +311,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
 
             this.pointerStart = args;
-            this.current?.PointerDown(model, args);
+            this.pendingRow = model is CompartmentRowModel row && args.Button == 0 && this.tools.Effective?.Tool.AllowsSelection == true ? row : null;
+
+            if (this.pendingRow is null)
+            {
+                this.current?.PointerDown(model, args);
+            }
+
             this.Changed?.Invoke();
         }
 
@@ -310,8 +332,19 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return;
             }
 
+            if (this.pointerStart is null && args.Buttons != 0)
+            {
+                return;
+            }
+
             var preview = this.Preview;
             var cursor = this.Cursor;
+
+            if (this.pendingRow is not null && !this.TryBeginRowDrag(args))
+            {
+                return;
+            }
+
             this.current?.PointerMove(model, args);
 
             if (preview is not null || this.Preview is not null || cursor != this.Cursor)
@@ -336,8 +369,37 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 return;
             }
 
+            var click = this.pendingRow;
+
+            if (click is not null && this.ExceedsRowDragThreshold(args))
+            {
+                if (!this.TryBeginRowDrag(args))
+                {
+                    return;
+                }
+
+                this.Diagram.TriggerPointerMove(click.Node, args);
+                click = null;
+
+                if (this.pointerStart is null)
+                {
+                    return;
+                }
+            }
+
+            this.pendingRow = null;
             this.pointerStart = null;
-            this.current?.PointerUp(model, args);
+
+            if (click is null)
+            {
+                this.current?.PointerUp(model, args);
+            }
+
+            if (click is not null && this.ContainsRow(click.Node, click.ViewModel) && this.tools.Effective?.Tool.AllowsSelection == true)
+            {
+                click.ViewModel.Select();
+            }
+
             this.tools.Temporary = this.spaceHeld ? this.tools.Navigation : null;
             this.Changed?.Invoke();
         }
@@ -361,6 +423,71 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
 
             this.Changed?.Invoke();
+        }
+
+        /// <summary>Checks the exact mounted occurrence and current row binding before accepting input.</summary>
+        /// <param name="node">The native parent occurrence.</param>
+        /// <param name="row">The borrowed canonical row state.</param>
+        /// <returns>Whether both objects still belong to this mounted projection.</returns>
+        private bool ContainsRow(DiagramNodeModel node, DiagramCompartmentRowViewModel row) => this.Diagram.Nodes.Contains(node)
+            && node.ViewModel.Compartments.Any(compartment => compartment.Rows.Any(candidate => ReferenceEquals(candidate.Selection, row)));
+
+        /// <summary>Checks displacement in browser CSS coordinates, without applying diagram zoom or native movement calculations.</summary>
+        /// <param name="args">The latest event for the current pointer.</param>
+        /// <returns>Whether the pointer moved beyond the click threshold.</returns>
+        private bool ExceedsRowDragThreshold(PointerEventArgs args) => !double.IsFinite(args.ClientX) || !double.IsFinite(args.ClientY)
+            || Math.Pow(args.ClientX - this.pointerStart.ClientX, 2) + Math.Pow(args.ClientY - this.pointerStart.ClientY, 2) > RowDragThreshold * RowDragThreshold;
+
+        /// <summary>Hands the original press to the existing parent tool and native movable behavior once click intent is discarded.</summary>
+        /// <param name="args">The current event for the gesture.</param>
+        /// <returns>Whether normal parent movement was started.</returns>
+        private bool TryBeginRowDrag(PointerEventArgs args)
+        {
+            var row = this.pendingRow;
+
+            if (row is null)
+            {
+                return false;
+            }
+
+            if (!this.ContainsRow(row.Node, row.ViewModel) || this.tools.Effective?.Tool.AllowsSelection != true)
+            {
+                this.Cancel();
+                return false;
+            }
+
+            if (!this.ExceedsRowDragThreshold(args))
+            {
+                return false;
+            }
+
+            if (!double.IsFinite(args.ClientX) || !double.IsFinite(args.ClientY) || !this.context.Owner.CanMoveNodes
+                || row.Node.Locked || !row.Node.Presentation.Occurrence.IsMovable)
+            {
+                this.Cancel();
+                return false;
+            }
+
+            var start = this.pointerStart;
+            this.pendingRow = null;
+            this.pointerStart = null;
+            this.Diagram.TriggerPointerDown(row.Node, start);
+            return ReferenceEquals(this.pointerStart, start);
+        }
+
+        /// <summary>Keeps the native movable behavior unarmed during a possible row click, even when the parent is already selected.</summary>
+        /// <param name="node">The mounted parent to receive a confirmed drag.</param>
+        /// <param name="viewModel">The current occurrence-owned row state.</param>
+        private sealed class CompartmentRowModel(DiagramNodeModel node, DiagramCompartmentRowViewModel viewModel) : Model, ISelectableDiagramModel
+        {
+            /// <summary>Gets the exact native parent borrowed for a confirmed drag.</summary>
+            public DiagramNodeModel Node { get; } = node;
+
+            /// <summary>Gets the canonical selection presentation borrowed for this hit.</summary>
+            public DiagramCompartmentRowViewModel ViewModel { get; } = viewModel;
+
+            /// <summary>Gets the canonical selection contract without weakening the typed row presentation.</summary>
+            DiagramElementViewModel ISelectableDiagramModel.ViewModel => this.ViewModel;
         }
     }
 }
