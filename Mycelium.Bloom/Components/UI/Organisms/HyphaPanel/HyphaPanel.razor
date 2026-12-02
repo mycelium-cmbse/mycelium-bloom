@@ -7,10 +7,9 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@using Mycelium.Bloom.Core.Hypha
 @using Mycelium.Bloom.Model.Enum
 
-@inherits BloomReactiveComponentBase<Mycelium.Bloom.ViewModel.Hypha.IHyphaPanelViewModel>
+@inherits BloomReactiveInjectableComponentBase<Mycelium.Bloom.ViewModel.Hypha.IHyphaPanelViewModel>
 
 <section class="@(this.GetCssClass())" aria-labelledby="@(this.headingId)" @attributes="this.AdditionalAttributes">
     <header class="mb-hypha-panel__header">
@@ -44,7 +43,7 @@
                         <p class="mb-hypha-panel__question" data-testid="hypha-question">@item.Text</p>
                         break;
                     case HyphaChatItemKind.Answer:
-                        <div class="mb-hypha-panel__answer" data-testid="hypha-answer">@((MarkupString)HyphaMarkdown.ToSafeHtml(item.Text))</div>
+                        <div class="mb-hypha-panel__answer" data-testid="hypha-answer">@((MarkupString)item.Html)</div>
                         break;
                     case HyphaChatItemKind.Reasoning:
                         @* Folded by default; the browser keeps it open or closed across renders. *@

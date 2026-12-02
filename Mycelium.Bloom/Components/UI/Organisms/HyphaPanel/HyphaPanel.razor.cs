@@ -16,9 +16,10 @@ namespace Mycelium.Bloom.Components.UI.Organisms.HyphaPanel
     using Mycelium.Bloom.ViewModel.Hypha;
 
     /// <summary>
-    /// Shows the conversation with Hypha, the assistant of Fabric, in the right panel of the workspace.
+    /// Shows the conversation with Hypha, the assistant of Fabric, in the right panel of the workspace. The conversation is the
+    /// injected ViewModel of the circuit, which owns its lifetime.
     /// </summary>
-    public sealed partial class HyphaPanel : BloomReactiveComponentBase<IHyphaPanelViewModel>
+    public sealed partial class HyphaPanel : BloomReactiveInjectableComponentBase<IHyphaPanelViewModel>
     {
         /// <summary>
         /// The stable identifier of the panel heading.
@@ -30,12 +31,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.HyphaPanel
         /// </summary>
         [Parameter]
         public EventCallback CloseRequested { get; set; }
-
-        /// <summary>
-        /// Gets or sets the conversation of the circuit, used when no ViewModel is supplied; the circuit owns its lifetime.
-        /// </summary>
-        [Inject]
-        private IHyphaPanelViewModel CircuitViewModel { get; set; }
 
         /// <summary>
         /// Describes a reasoning row in one line, shown while its text stays folded.
@@ -57,15 +52,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.HyphaPanel
             var seconds = (int)Math.Max(1, Math.Round(duration.TotalSeconds));
 
             return $"Thought for {"second".ToQuantity(seconds)}";
-        }
-
-        /// <summary>Uses the conversation of the circuit unless a caller supplies one.</summary>
-        protected override void OnInitialized()
-        {
-            this.ViewModel ??= this.CircuitViewModel
-                               ?? throw new InvalidOperationException("No Hypha conversation is registered for this circuit.");
-
-            base.OnInitialized();
         }
 
         /// <summary>Reads the conversation back from Fabric the first time the panel opens.</summary>

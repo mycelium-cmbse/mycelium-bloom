@@ -18,7 +18,6 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
     using ErrorOr;
 
-    using Microsoft.AspNetCore.Components;
     using Microsoft.Extensions.Time.Testing;
 
     using Moq;
@@ -45,7 +44,9 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
         private ContextAwareService selection;
 
-        private TestNavigationManager navigation;
+        private Mock<IWorkspaceProjectService> workspaceProject;
+
+        private string projectId;
 
         private FakeTimeProvider timeProvider;
 
@@ -54,17 +55,19 @@ namespace Mycelium.Bloom.Tests.ViewModel
         [SetUp]
         public void SetUp()
         {
-            this.client = new Mock<IHyphaClient>();
+            this.client = new Mock<IHyphaClient>(MockBehavior.Strict);
             this.client.Setup(client => client.GetHistoryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((ErrorOr<IReadOnlyList<HyphaUpdate>>)new List<HyphaUpdate>());
             this.selection = new ContextAwareService();
-            this.navigation = new TestNavigationManager("http://localhost/workspace/modeling");
+            this.projectId = null;
+            this.workspaceProject = new Mock<IWorkspaceProjectService>(MockBehavior.Strict);
+            this.workspaceProject.SetupGet(project => project.ProjectId).Returns(() => this.projectId);
 
-            var mockedData = new Mock<IMockedDataService>();
+            var mockedData = new Mock<IMockedDataService>(MockBehavior.Strict);
             mockedData.SetupGet(data => data.CurrentUser).Returns(new User { Id = UserId, Name = "Demo Account" });
 
             this.timeProvider = new FakeTimeProvider();
-            this.viewModel = new HyphaPanelViewModel(this.client.Object, this.selection, mockedData.Object, this.navigation, this.timeProvider);
+            this.viewModel = new HyphaPanelViewModel(this.client.Object, this.selection, mockedData.Object, this.workspaceProject.Object, this.timeProvider);
         }
 
         [TearDown]
@@ -96,7 +99,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(this.viewModel.Items, Is.EqualTo(new[]
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "The dry mass is **125.8 kg**.")
+                    Answer("The dry mass is **125.8 kg**.")
                 }));
                 Assert.That(this.viewModel.IsAnswering, Is.False);
                 Assert.That(this.viewModel.IsThinking, Is.False);
@@ -104,6 +107,50 @@ namespace Mycelium.Bloom.Tests.ViewModel
             }
 
             this.client.Verify(client => client.AskAsync("Give me the dry mass", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task VerifyAnAnswerIsConvertedToHtmlOnceAndTheEarlierAnswersKeepTheirs()
+        {
+            this.SetUpAnswer(Text("The dry mass "), Text("is **125.8 kg**."), Finished());
+            this.viewModel.Draft = "Give me the dry mass";
+            await this.viewModel.SendAsync();
+            var firstAnswer = this.viewModel.Items[1];
+            var firstAnswerWhileTheSecondIsWritten = new List<HyphaChatItem>();
+            this.viewModel.PropertyChanged += (_, arguments) =>
+            {
+                if (arguments.PropertyName == nameof(IHyphaPanelViewModel.Items))
+                {
+                    firstAnswerWhileTheSecondIsWritten.Add(this.viewModel.Items[1]);
+                }
+            };
+
+            this.SetUpAnswer(Text("The power "), Text("is **227 W**."), Finished());
+            this.viewModel.Draft = "And the power?";
+            await this.viewModel.SendAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstAnswer.Html, Does.Contain("<strong>125.8 kg</strong>"));
+                Assert.That(this.viewModel.Items[3].Html, Does.Contain("<strong>227 W</strong>"));
+                Assert.That(firstAnswerWhileTheSecondIsWritten, Has.Count.GreaterThan(1));
+                Assert.That(firstAnswerWhileTheSecondIsWritten, Has.All.SameAs(firstAnswer), "Writing the second answer leaves the first row as it was.");
+            }
+        }
+
+        [Test]
+        public async Task VerifyDangerousHtmlOfAnAnswerIsRemovedFromItsRow()
+        {
+            this.SetUpAnswer(Text("Done <script>alert('x')</script><img src=x onerror=alert(1)>"), Finished());
+
+            this.viewModel.Draft = "Say hello";
+            await this.viewModel.SendAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Items[1].Html, Does.Contain("Done"));
+                Assert.That(this.viewModel.Items[1].Html, Does.Not.Contain("<script").And.Not.Contain("<img"));
+            }
         }
 
         [Test]
@@ -141,7 +188,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
                     new HyphaChatItem(HyphaChatItemKind.Reasoning, "The user wants the dry mass.", IsDone: true, Duration: TimeSpan.FromSeconds(6.4)),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "125.8 kg.")
+                    Answer("125.8 kg.")
                 }));
             }
         }
@@ -166,11 +213,11 @@ namespace Mycelium.Bloom.Tests.ViewModel
             {
                 new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
                 new HyphaChatItem(HyphaChatItemKind.Reasoning, "Find the element first.", IsDone: true, Duration: TimeSpan.Zero),
-                new HyphaChatItem(HyphaChatItemKind.Answer, "Let me look."),
+                Answer("Let me look."),
                 new HyphaChatItem(HyphaChatItemKind.ToolCall, "Find elements by name", "call-1", true),
-                new HyphaChatItem(HyphaChatItemKind.Answer, "Found it."),
+                Answer("Found it."),
                 new HyphaChatItem(HyphaChatItemKind.Reasoning, "Now the mass.", IsDone: true, Duration: TimeSpan.Zero),
-                new HyphaChatItem(HyphaChatItemKind.Answer, "125.8 kg.")
+                Answer("125.8 kg.")
             }));
         }
 
@@ -206,7 +253,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
             {
                 new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
                 new HyphaChatItem(HyphaChatItemKind.Reasoning, "The user wants the dry mass.", IsDone: true),
-                new HyphaChatItem(HyphaChatItemKind.Answer, "125.8 kg.")
+                Answer("125.8 kg.")
             }));
         }
 
@@ -253,7 +300,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
                     new HyphaChatItem(HyphaChatItemKind.ToolCall, "Sum attribute", "call-1", true),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "Reading the budget.The dry mass is 125.8 kg.")
+                    Answer("Reading the budget.The dry mass is 125.8 kg.")
                 }));
             }
         }
@@ -309,9 +356,9 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(this.viewModel.Items, Is.EqualTo(new[]
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "First"),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "The first answer"),
+                    Answer("The first answer"),
                     new HyphaChatItem(HyphaChatItemKind.Question, "Second"),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "The second answer")
+                    Answer("The second answer")
                 }));
                 Assert.That(this.viewModel.QueuedQuestion, Is.Null);
                 Assert.That(this.viewModel.IsAnswering, Is.False);
@@ -336,7 +383,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(this.viewModel.IsAnswering, Is.False);
                 Assert.That(this.viewModel.QueuedQuestion, Is.Null);
                 Assert.That(this.viewModel.Draft, Is.EqualTo("Second"));
-                Assert.That(this.viewModel.Items[^1],Is.EqualTo(new HyphaChatItem(HyphaChatItemKind.Answer, "The first answer")));
+                Assert.That(this.viewModel.Items[^1],Is.EqualTo(Answer("The first answer")));
                 this.client.Verify(client => client.AskAsync("Second", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Never);
             }
         }
@@ -363,7 +410,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 {
                     new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass"),
                     new HyphaChatItem(HyphaChatItemKind.ToolCall, "Sum attribute", "call-1", true),
-                    new HyphaChatItem(HyphaChatItemKind.Answer, "125.8 kg.")
+                    Answer("125.8 kg.")
                 }));
                 Assert.That(this.viewModel.IsLoadingHistory, Is.False);
                 this.client.Verify(client => client.GetHistoryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -441,7 +488,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
             this.viewModel.Draft = "Without selection";
             await this.viewModel.SendAsync();
             this.selection.SelectedElement = element;
-            this.navigation.NavigateTo("http://localhost/workspace/modeling?project=kestrel-1");
+            this.projectId = "kestrel-1";
             this.viewModel.Draft = "With selection";
             await this.viewModel.SendAsync();
 
@@ -456,6 +503,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         private static HyphaUpdate Text(string text) => new(HyphaUpdateKind.Text, text);
+
+        private static HyphaChatItem Answer(string markdown) => new(HyphaChatItemKind.Answer, markdown, Html: HyphaMarkdown.ToSafeHtml(markdown));
 
         private static HyphaUpdate Reasoning(string text) => new(HyphaUpdateKind.Reasoning, text);
 
@@ -507,19 +556,6 @@ namespace Mycelium.Bloom.Tests.ViewModel
         {
             this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
                 .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, updates));
-        }
-
-        private sealed class TestNavigationManager : NavigationManager
-        {
-            public TestNavigationManager(string uri)
-            {
-                this.Initialize("http://localhost/", uri);
-            }
-
-            protected override void NavigateToCore(string uri, NavigationOptions options)
-            {
-                this.Uri = this.ToAbsoluteUri(uri).ToString();
-            }
         }
     }
 }

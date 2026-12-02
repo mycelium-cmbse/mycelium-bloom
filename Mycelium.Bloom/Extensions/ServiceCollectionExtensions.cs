@@ -165,6 +165,7 @@ namespace Mycelium.Bloom.Extensions
                     serviceProvider => serviceProvider.GetRequiredService<ContextAwareService>());
                 services.AddScoped<IElementSelectionService>(
                     serviceProvider => serviceProvider.GetRequiredService<ContextAwareService>());
+                services.AddScoped<IWorkspaceProjectService, WorkspaceProjectService>();
                 services.AddScoped<Func<IProjectBrowserViewModel>>(serviceProvider =>
                     () => ActivatorUtilities.CreateInstance<ProjectBrowserViewModel>(serviceProvider));
                 services.AddScoped<Func<IDetailsPanelViewModel>>(serviceProvider =>

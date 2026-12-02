@@ -9,9 +9,7 @@
 
 namespace Mycelium.Bloom.ViewModel.Hypha
 {
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.AspNetCore.WebUtilities;
-
+    using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Core.MockedData;
     using Mycelium.Bloom.Core.Selection;
@@ -26,12 +24,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
     public sealed class HyphaPanelViewModel : ReactiveObject, IHyphaPanelViewModel
     {
         /// <summary>
-        /// The query parameter of the open project in the workspace address.
-        /// </summary>
-        public const string ProjectParameterName = "project";
-
-        /// <summary>
-        /// The project sent while the workspace shows the sample model of Bloom.
+        /// The project sent while the workspace address names none, so the workspace shows the sample model of Bloom.
         /// </summary>
         public const string SampleProjectId = "sample";
 
@@ -44,8 +37,8 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>The source of the current user until Bloom signs users in.</summary>
         private readonly IMockedDataService mockedData;
 
-        /// <summary>The address of the workspace, which carries the open project.</summary>
-        private readonly NavigationManager navigation;
+        /// <summary>The project open in the workspace.</summary>
+        private readonly IWorkspaceProjectService workspaceProject;
 
         /// <summary>The clock that times the reasoning of the model.</summary>
         private readonly TimeProvider timeProvider;
@@ -95,20 +88,21 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="client">The client of the Fabric agent.</param>
         /// <param name="selection">The selected-element authority of the workspace.</param>
         /// <param name="mockedData">The source of the current user.</param>
-        /// <param name="navigation">The address of the workspace.</param>
+        /// <param name="workspaceProject">The project open in the workspace.</param>
         /// <param name="timeProvider">The clock that times the reasoning of the model.</param>
-        public HyphaPanelViewModel(IHyphaClient client, IElementSelectionService selection, IMockedDataService mockedData, NavigationManager navigation, TimeProvider timeProvider)
+        public HyphaPanelViewModel(IHyphaClient client, IElementSelectionService selection, IMockedDataService mockedData,
+            IWorkspaceProjectService workspaceProject, TimeProvider timeProvider)
         {
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(mockedData);
-            ArgumentNullException.ThrowIfNull(navigation);
+            ArgumentNullException.ThrowIfNull(workspaceProject);
             ArgumentNullException.ThrowIfNull(timeProvider);
 
             this.client = client;
             this.selection = selection;
             this.mockedData = mockedData;
-            this.navigation = navigation;
+            this.workspaceProject = workspaceProject;
             this.timeProvider = timeProvider;
         }
 
@@ -236,6 +230,16 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         private static string GetReadableToolName(string toolName)
         {
             return string.IsNullOrWhiteSpace(toolName) ? "Fabric tool" : toolName.Humanize(LetterCasing.Sentence);
+        }
+
+        /// <summary>
+        /// Creates an answer row with its HTML, converted once here so that the panel only reads it.
+        /// </summary>
+        /// <param name="markdown">The Markdown of the answer written so far.</param>
+        /// <returns>The answer row.</returns>
+        private static HyphaChatItem CreateAnswer(string markdown)
+        {
+            return new HyphaChatItem(HyphaChatItemKind.Answer, markdown, Html: HyphaMarkdown.ToSafeHtml(markdown));
         }
 
         /// <summary>
@@ -373,13 +377,14 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         {
             if (this.currentAnswerIndex < 0)
             {
-                this.Add(new HyphaChatItem(HyphaChatItemKind.Answer, text));
+                this.Add(CreateAnswer(text));
                 this.currentAnswerIndex = this.Items.Count - 1;
                 return;
             }
 
+            // Only the row being written is converted again; the other rows keep their HTML.
             var rows = this.Items.ToArray();
-            rows[this.currentAnswerIndex] = rows[this.currentAnswerIndex] with { Text = rows[this.currentAnswerIndex].Text + text };
+            rows[this.currentAnswerIndex] = CreateAnswer(rows[this.currentAnswerIndex].Text + text);
             this.Items = rows;
         }
 
@@ -455,8 +460,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <returns>The context of the next question.</returns>
         private HyphaContext CreateContext()
         {
-            var query = QueryHelpers.ParseQuery(this.navigation.ToAbsoluteUri(this.navigation.Uri).Query);
-            var projectId = query.TryGetValue(ProjectParameterName, out var project) && !string.IsNullOrWhiteSpace(project) ? project.ToString() : SampleProjectId;
+            var projectId = this.workspaceProject.ProjectId ?? SampleProjectId;
             var user = this.mockedData.CurrentUser;
             var element = this.selection.SelectedElement;
             var selected = element is null ? null : $"{ElementPresentation.GetDisplayName(element)} ({ElementPresentation.GetKindName(element.GetType())}, id {element.Id})";

@@ -213,12 +213,11 @@
     }
 }
 
-/* With reduced motion (Windows animation effects off), Blueprint cuts every animation to 0.01 ms with !important.
-   The dots are the only sign that Hypha is working, so they keep jumping. */
+/* With reduced motion, the dots stay still; role="status" and its label still announce that Hypha is thinking. */
 @media (prefers-reduced-motion: reduce) {
     .mb-hypha-panel__dots span {
-        animation-duration: 0.9s !important;
-        animation-iteration-count: infinite !important;
+        animation: none;
+        opacity: 1;
     }
 }
 

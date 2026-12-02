@@ -784,13 +784,15 @@ namespace Mycelium.Bloom.Tests.Components.Layout
         [Test]
         public void VerifyTheHyphaButtonSwitchesTheRightPanelBetweenPropertiesAndHypha()
         {
-            var hyphaClient = new Mock<Mycelium.Bloom.Core.Hypha.IHyphaClient>();
-            hyphaClient.Setup(client => client.GetHistoryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(ErrorOr.Error.Unexpected("Hypha.Unreachable", "Hypha cannot reach Fabric."));
-            var mockedData = new Mock<Mycelium.Bloom.Core.MockedData.IMockedDataService>();
-            mockedData.SetupGet(data => data.CurrentUser).Returns(new Mycelium.SDK.POCO.User { Id = Guid.NewGuid(), Name = "Demo Account" });
-            this.Services.AddScoped<Mycelium.Bloom.ViewModel.Hypha.IHyphaPanelViewModel>(provider =>
-                new Mycelium.Bloom.ViewModel.Hypha.HyphaPanelViewModel(hyphaClient.Object, this.context, mockedData.Object, provider.GetRequiredService<NavigationManager>(), TimeProvider.System));
+            var hypha = new Mock<Mycelium.Bloom.ViewModel.Hypha.IHyphaPanelViewModel>(MockBehavior.Strict);
+            hypha.SetupGet(model => model.Items).Returns([]);
+            hypha.SetupGet(model => model.IsAnswering).Returns(false);
+            hypha.SetupGet(model => model.IsThinking).Returns(false);
+            hypha.SetupGet(model => model.QueuedQuestion).Returns((string)null);
+            hypha.SetupGet(model => model.IsLoadingHistory).Returns(false);
+            hypha.SetupProperty(model => model.Draft, string.Empty);
+            hypha.Setup(model => model.OpenAsync()).Returns(Task.CompletedTask);
+            this.Services.AddSingleton(hypha.Object);
             using var component = this.RenderLayout(CreateBody("Editor content", "Modelling"));
 
             component.Find("[data-testid='hypha-toggle']").Click();

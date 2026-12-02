@@ -19,5 +19,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
     /// <param name="ToolCallId">The identifier of the tool call, for tool call rows.</param>
     /// <param name="IsDone">Whether the tool call returned, for tool call rows, or the reasoning ended, for reasoning rows.</param>
     /// <param name="Duration">How long the model reasoned, for reasoning rows seen live; <see langword="null" /> when read back from Fabric.</param>
-    public sealed record HyphaChatItem(HyphaChatItemKind Kind, string Text, string ToolCallId = null, bool IsDone = false, TimeSpan? Duration = null);
+    /// <param name="Html">
+    /// The sanitized HTML of an answer row, converted from its Markdown each time its text changes, so that a render only reads it;
+    /// <see langword="null" /> for the other rows.
+    /// </param>
+    public sealed record HyphaChatItem(HyphaChatItemKind Kind, string Text, string ToolCallId = null, bool IsDone = false, TimeSpan? Duration = null, string Html = null);
 }
