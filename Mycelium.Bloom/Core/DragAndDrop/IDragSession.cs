@@ -23,9 +23,6 @@ namespace Mycelium.Bloom.Core.DragAndDrop
         /// <param name="payload">The typed payload borrowing its existing application references.</param>
         void Begin(DragPayload payload);
 
-        /// <summary>Clears the active payload when the owning circuit ends its session.</summary>
-        void End();
-
         /// <summary>Ends a drag only if its exact payload is still current.</summary>
         /// <param name="payload">The payload owned by the completing or cancelled source.</param>
         /// <returns>Whether this operation ended the current drag.</returns>

@@ -15,7 +15,7 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
     using Mycelium.Bloom.Model.DragAndDrop;
 
     /// <summary>Provides native drag bindings without adding an element to the caller's layout.</summary>
-    public partial class DragSource : BloomReactiveInjectableComponentBase<IDragSession>
+    public partial class DragSource : BloomComponentBase, IDisposable
     {
         /// <summary>The operation-specific payload owned by this mounted source.</summary>
         private DragPayload ownedPayload;
@@ -25,6 +25,10 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
 
         /// <summary>Prevents late browser callbacks after source disposal.</summary>
         private bool disposed;
+
+        /// <summary>Gets or sets the required circuit-owned drag session without observing its changes.</summary>
+        [Inject]
+        private IDragSession DragSession { get; set; }
 
         /// <summary>Gets or sets the caller's single source-eligibility decision.</summary>
         [Parameter]
@@ -48,13 +52,13 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
 
             this.End();
             this.ownedPayload = this.Payload with { };
-            this.ViewModel.Begin(this.ownedPayload);
+            this.DragSession.Begin(this.ownedPayload);
         }
 
         /// <summary>Completes only this source's drag, preserving a newer operation owned elsewhere.</summary>
         public void End()
         {
-            this.ViewModel.End(this.ownedPayload);
+            this.DragSession.End(this.ownedPayload);
             this.ownedPayload = null;
         }
 
@@ -72,8 +76,15 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
         }
 
         /// <summary>Releases this source's session without disposing the circuit-owned service.</summary>
-        /// <param name="disposing">Whether managed subscriptions and references are being released.</param>
-        protected override void Dispose(bool disposing)
+        public void Dispose()
+        {
+            this.Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        /// <summary>Releases managed payload references owned by this mounted source.</summary>
+        /// <param name="disposing">Whether managed references are being released.</param>
+        protected virtual void Dispose(bool disposing)
         {
             if (disposing)
             {
@@ -81,8 +92,6 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
                 this.End();
                 this.observedPayload = null;
             }
-
-            base.Dispose(disposing);
         }
     }
 }

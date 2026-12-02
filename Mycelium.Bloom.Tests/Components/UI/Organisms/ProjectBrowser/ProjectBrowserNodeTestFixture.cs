@@ -20,6 +20,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
     using Moq;
 
+    using Mycelium.Bloom.Components.UI.Common.DragAndDrop;
     using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Model.DragAndDrop;
@@ -46,6 +47,35 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
         public ProjectBrowserNodeTestFixture() => this.Services.AddApplicationServices();
 
         private static readonly string[] ExpectedVisibleFilterPathTitles = ["Root", "Branch", "Needle"];
+
+        [Test]
+        public async Task VerifyDraggingOneRowDoesNotRenderUnrelatedSources()
+        {
+            var rows = Enumerable.Range(0, 3).Select(index =>
+            {
+                var name = $"part{index}";
+                var node = new ProjectBrowserNodeViewModel(name, name,
+                    new ProjectBrowserNodeMetadata(name, null, new PartUsage { DeclaredName = name }), []);
+                return this.Render<ProjectBrowserNodeComponent>(parameters => parameters.Add(value => value.ViewModel, node));
+            }).ToArray();
+            var sources = rows.Select(row => row.FindComponent<DragSource>()).ToArray();
+            var initial = sources.Select(source => source.RenderCount).ToArray();
+
+            await sources[0].Find("button").TriggerEventAsync("ondragstart", new DragEventArgs());
+            var started = sources.Select(source => source.RenderCount).ToArray();
+            Assert.That(this.Services.GetRequiredService<IDragSession>().Current, Is.Not.Null);
+
+            await sources[0].Find("button").TriggerEventAsync("ondragend", new DragEventArgs());
+            var ended = sources.Select(source => source.RenderCount).ToArray();
+            NUnit.Framework.TestContext.Out.WriteLine($"source renders: initial={string.Join(',', initial)}; start={string.Join(',', started)}; end={string.Join(',', ended)}");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(started.Skip(1), Is.EqualTo(initial.Skip(1)));
+                Assert.That(ended.Skip(1), Is.EqualTo(initial.Skip(1)));
+                Assert.That(this.Services.GetRequiredService<IDragSession>().Current, Is.Null);
+            }
+        }
 
         [Test]
         public async Task VerifyMountedDragSourceReplacementAndDisposalReleaseCanonicalReferences()

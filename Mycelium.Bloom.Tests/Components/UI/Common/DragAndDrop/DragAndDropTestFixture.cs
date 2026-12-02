@@ -148,7 +148,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             var target = CreateTarget(() => permitted);
             var zone = this.RenderZone(target.Object);
             Assert.That(zone.Find("output").TextContent, Is.EqualTo("False"));
-            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            var payload = new ElementDragPayload(new PartUsage());
+            await zone.InvokeAsync(() => this.Session.Begin(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Find("output").TextContent, Is.EqualTo("True")));
             permitted = false;
             await zone.InvokeAsync(() => target.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs("Capability")));
@@ -156,7 +157,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             permitted = true;
             await zone.InvokeAsync(() => target.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs("Capability")));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Find("output").TextContent, Is.EqualTo("True")));
-            await zone.InvokeAsync(this.Session.End);
+            await zone.InvokeAsync(() => this.Session.End(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Find("output").TextContent, Is.EqualTo("False")));
         }
 
@@ -165,9 +166,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         {
             var target = CreateTarget(() => true);
             var zone = this.RenderZone(target.Object);
-            await Task.Run(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            var payload = new ElementDragPayload(new PartUsage());
+            await Task.Run(() => this.Session.Begin(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Find("output").TextContent, Is.EqualTo("True")));
-            await Task.Run(this.Session.End);
+            await Task.Run(() => this.Session.End(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Find("output").TextContent, Is.EqualTo("False")));
         }
 
@@ -318,7 +320,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             var secondPermitted = false;
             var second = CreateTarget(() => secondPermitted);
             var zone = this.RenderZone(first.Object);
-            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            var payload = new ElementDragPayload(new PartUsage());
+            await zone.InvokeAsync(() => this.Session.Begin(payload));
             zone.Render(parameters => parameters.Add(value => value.Target, second.Object));
             var rendered = zone.Instance.Rendered;
             secondPermitted = true;
@@ -335,7 +338,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             var instance = zone.Instance;
             await this.DisposeComponentsAsync();
             rendered = instance.Rendered;
-            this.Session.End();
+            this.Session.End(payload);
             second.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs("Capability"));
             Assert.That(instance.Rendered, Is.EqualTo(rendered));
         }

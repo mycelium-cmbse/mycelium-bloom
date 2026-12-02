@@ -669,14 +669,15 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var zone = this.CreateDropZone(owner, renderer);
             zone.Render(parameters => parameters.Add(value => value.Zoom, zoom));
             var session = this.Services.GetRequiredService<IDragSession>();
-            await zone.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+            var payload = new ElementDragPayload(new PartUsage());
+            await zone.InvokeAsync(() => session.Begin(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
 
             await zone.InvokeAsync(() => owner.IsReadOnly = true);
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
             await zone.InvokeAsync(() => owner.IsReadOnly = false);
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
-            await zone.InvokeAsync(session.End);
+            await zone.InvokeAsync(() => session.End(payload));
             await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
             Assert.That(owner.Projection.Nodes, Is.Empty);
         }

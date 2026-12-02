@@ -47,9 +47,6 @@ namespace Mycelium.Bloom.Core.DragAndDrop
             this.Current = payload;
         }
 
-        /// <summary>Releases the current payload without disposing caller-owned objects.</summary>
-        public void End() => this.Current = null;
-
         /// <summary>Releases the payload only while it belongs to the completing source.</summary>
         /// <param name="payload">The exact operation-specific payload.</param>
         /// <returns>Whether the active drag was ended.</returns>
@@ -60,7 +57,7 @@ namespace Mycelium.Bloom.Core.DragAndDrop
                 return false;
             }
 
-            this.End();
+            this.Current = null;
             return true;
         }
 
@@ -68,7 +65,7 @@ namespace Mycelium.Bloom.Core.DragAndDrop
         public void Dispose()
         {
             this.disposed = true;
-            this.End();
+            this.Current = null;
         }
     }
 }
