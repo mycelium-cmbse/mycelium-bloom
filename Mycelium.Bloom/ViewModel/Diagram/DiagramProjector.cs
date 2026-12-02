@@ -300,7 +300,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="element">The borrowed canonical object.</param>
         /// <returns>Whether the element supports another graphical occurrence.</returns>
         public bool CanAddElement(DiagramProjection projection, IElement element) => element is not null
-            && element is not (IRelationship and not IDefinition) and not IConnector && projection.Nodes.Length < this.Layout.MaximumElements;
+            and not (IRelationship and not IDefinition) and not IConnector && projection.Nodes.Length < this.Layout.MaximumElements;
 
         /// <summary>Adds graphical notation using the existing SDK-type policies and canonical relationship projection.</summary>
         /// <param name="projection">The retained immutable slice.</param>

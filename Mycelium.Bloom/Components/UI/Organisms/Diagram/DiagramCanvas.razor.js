@@ -240,7 +240,7 @@ function attachPlacementFeedback(canvas, signal) {
         }
 
         const element = canvas.querySelector(`[data-occurrence-id="${pendingHighlight}"]`);
-        if (!element || element.closest('.diagram-canvas') !== canvas) {
+        if (element?.closest('.diagram-canvas') !== canvas) {
             return;
         }
 

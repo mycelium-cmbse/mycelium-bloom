@@ -1608,6 +1608,16 @@ test("accepted placement highlights only the requested occurrence and waits for 
     assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
 });
 
+test("placement highlight rejects an occurrence owned by a nested diagram", async () => {
+    const fixture = await createPlacementFeedback();
+    fixture.handle.highlightPlacement('placed');
+    fixture.canvas.innerHTML = '<div class="diagram-canvas"><div data-occurrence-id="placed"></div></div>';
+    await Promise.resolve();
+    const placed = fixture.canvas.querySelector('[data-occurrence-id="placed"]');
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    fixture.handle.dispose();
+});
+
 test("reduced motion retains placement feedback without decorative arrival animation", async () => {
     const fixture = await createPlacementFeedback();
     window.matchMedia = () => ({ matches: true });
