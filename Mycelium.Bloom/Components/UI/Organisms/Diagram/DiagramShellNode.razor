@@ -18,17 +18,17 @@
         }
     </NestedView>
     <Compartments>
-        @foreach (var compartment in this.Presentation.Compartments)
+        @foreach (var compartment in this.ViewModel.Compartments)
         {
             @if (compartment.GraphicalView is { } graphical)
             {
-                <DiagramCompartment Presentation="compartment">
+                <DiagramCompartment ViewModel="compartment">
                     <GraphicalView><DiagramCanvas ViewModel="this.ViewModel.GetNestedView(graphical)" IsNested="true" /></GraphicalView>
                 </DiagramCompartment>
             }
             else
             {
-                <DiagramCompartment Presentation="compartment" />
+                <DiagramCompartment ViewModel="compartment" />
             }
         }
     </Compartments>

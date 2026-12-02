@@ -16,10 +16,20 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     /// <summary>Projects canonical model slices independently of workspace composition.</summary>
     public interface IGeneralViewProjector : IDiagramElementProjector
     {
-        /// <summary>Projects a canonical root and its direct members.</summary>
-        /// <param name="root">The selected canonical root, or null.</param>
+        /// <summary>Projects the loaded model's canonical owned subtree and explicit member references within the configured limit.</summary>
+        /// <param name="root">The loaded canonical model root, or null.</param>
         /// <returns>The bounded read-only projection.</returns>
         DiagramProjection CreateForRoot(IElement root);
+
+        /// <summary>Creates a compact initial overview of the loaded model, prioritizing packages and definitions.</summary>
+        /// <param name="root">The loaded canonical model root, or null.</param>
+        /// <returns>The simplified canonical projection with its initial balanced layout.</returns>
+        DiagramProjection CreateOverviewForRoot(IElement root);
+
+        /// <summary>Creates the bounded expanded model preview with wider initial spacing.</summary>
+        /// <param name="root">The loaded canonical model root, or null.</param>
+        /// <returns>The expanded canonical projection with its initial balanced layout.</returns>
+        DiagramProjection CreateFullForRoot(IElement root);
 
         /// <summary>Projects an explicit bounded canonical slice.</summary>
         /// <param name="elements">The canonical elements requested by the caller.</param>

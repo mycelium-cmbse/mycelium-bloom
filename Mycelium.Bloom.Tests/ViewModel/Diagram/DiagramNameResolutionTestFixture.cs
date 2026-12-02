@@ -46,7 +46,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(projection.Nodes.Length, Is.GreaterThan(2).And.LessThanOrEqualTo(new Mycelium.Bloom.Model.Diagram.DiagramLayoutOptions().MaximumElements));
                 Assert.That(presentation.Name.Declaration, Is.EqualTo("Notation unavailable (incomplete model)"));
                 Assert.That(package.OwnedRelationship, Is.EqualTo(relationships));
                 Assert.That(package.owningNamespace, Is.SameAs(model));

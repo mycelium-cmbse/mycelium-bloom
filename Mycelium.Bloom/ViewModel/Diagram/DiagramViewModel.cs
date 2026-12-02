@@ -188,6 +188,11 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 {
                     this.RegisterSelectionTarget(boundary);
                 }
+
+                foreach (var row in node.Compartments.SelectMany(compartment => compartment.Rows).Select(row => row.Selection).OfType<DiagramCompartmentRowViewModel>())
+                {
+                    this.RegisterSelectionTarget(row);
+                }
             }
 
             foreach (var edge in this.edgeStates.Values)

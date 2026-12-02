@@ -14,6 +14,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     using Microsoft.JSInterop;
 
     using Mycelium.Bloom.Components.UI.Common;
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.ViewModel.Diagram;
 
@@ -29,6 +30,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets the presentation styles supplied by layout and the mounted tool.</summary>
         private string CanvasStyle => $"--diagram-boundary-label-maximum-width:{DiagramLayoutMetrics.BoundaryLabelMaximumWidth}px;--diagram-tool-cursor:{this.renderer?.Pointer.Cursor}";
 
+        /// <summary>Explains the effective navigation tool without changing the ViewModel's placement policy.</summary>
+        private string ElementDropHint => this.ViewModel.CanMoveNodes && this.ViewModel.Tools.Effective is { } effective
+            && !effective.Tool.AllowsElementDrop && ReferenceEquals(effective, this.ViewModel.Tools.Navigation)
+                ? "Pan mode: switch to Move or release Space to place elements."
+                : null;
+
         /// <summary>The exact ViewModel borrowed by the adapter.</summary>
         private IDiagramViewModel observed;
 
@@ -37,6 +44,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
         /// <summary>Guards component-local work after unmount.</summary>
         private bool disposed;
+
+        /// <summary>The accepted occurrence awaiting this mount's next rendered DOM update.</summary>
+        private Guid? pendingPlacementFeedback;
+
+        /// <summary>Invalidates asynchronous measurements when focus or mount ownership changes.</summary>
+        private long focusRevision;
 
         /// <summary>Gets or sets whether the view is hosted inside another graphical occurrence.</summary>
         [Parameter]
@@ -49,6 +62,10 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets or sets the registered factory for caller-owned renderer mounts.</summary>
         [Inject]
         private Func<IDiagramViewModel, IDiagramRenderer> CreateRenderer { get; set; }
+
+        /// <summary>Gets or sets the circuit-owned cross-component placement session.</summary>
+        [Inject]
+        private IDragSession DragSession { get; set; }
 
         /// <summary>Loads native script support before parameter binding can create a native canvas.</summary>
         /// <returns>Completion of interactive script initialization.</returns>
@@ -79,6 +96,29 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             this.BindRenderer();
         }
 
+        /// <summary>Confirms accepted placement after the new occurrence has been rendered.</summary>
+        /// <param name="firstRender">Whether this is the initial interactive render.</param>
+        /// <returns>Completion of mount-owned visual feedback.</returns>
+        protected override async Task OnAfterRenderAsync(bool firstRender)
+        {
+            await base.OnAfterRenderAsync(firstRender);
+
+            if (!this.disposed && this.pendingPlacementFeedback is { } occurrenceId && this.host is not null)
+            {
+                this.pendingPlacementFeedback = null;
+                await this.host.HighlightPlacementAsync(occurrenceId);
+            }
+        }
+
+        /// <summary>Retains the newly appended occurrence identity for presentation feedback only.</summary>
+        private void ElementPlaced()
+        {
+            if (!this.disposed)
+            {
+                this.pendingPlacementFeedback = this.ViewModel.Projection.Nodes[^1].Occurrence.Id;
+            }
+        }
+
         /// <summary>Releases the adapter and base observation without disposing caller-owned state.</summary>
         /// <param name="disposing">Whether managed resources are being released.</param>
         protected override void Dispose(bool disposing)
@@ -107,6 +147,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Detaches this component before disposing its mounted runtimes.</summary>
         private void ReleaseRenderer()
         {
+            this.focusRevision++;
+            this.pendingPlacementFeedback = null;
+
             if (this.renderer is not null)
             {
                 this.renderer.Pointer.Changed -= this.ToolPresentationChanged;
@@ -156,10 +199,39 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
         }
 
+        /// <summary>Reveals owned browser focus through the current native viewport after revalidating asynchronous work.</summary>
+        /// <returns>Completion of bounded browser geometry checks.</returns>
+        private async Task FocusIn()
+        {
+            var revision = ++this.focusRevision;
+            var currentRenderer = this.renderer;
+            var currentHost = this.host;
+            var owner = this.ViewModel;
+            var viewport = owner.Viewport;
+            var projection = owner.Projection;
+
+            bool IsCurrent() => !this.disposed && revision == this.focusRevision && ReferenceEquals(currentRenderer, this.renderer)
+                && ReferenceEquals(currentHost, this.host) && ReferenceEquals(owner, this.ViewModel) && ReferenceEquals(viewport, owner.Viewport)
+                && ReferenceEquals(projection, owner.Projection) && currentRenderer?.Pointer.IsInteracting == false && this.DragSession.Current is null;
+
+            if (currentHost is null || !IsCurrent())
+            {
+                return;
+            }
+
+            var measurement = await currentHost.MeasureFocusAsync();
+
+            if (measurement is not null && IsCurrent() && await currentHost.IsFocusCurrentAsync(measurement.Version) && IsCurrent())
+            {
+                currentRenderer.RevealFocus(measurement);
+            }
+        }
+
         /// <summary>Cancels temporary navigation when focus leaves the mounted canvas.</summary>
         /// <returns>Completion of the browser focus check and cleanup.</returns>
         private async Task FocusOut()
         {
+            this.focusRevision++;
             var pointer = this.renderer?.Pointer;
             var canvas = this.host;
 

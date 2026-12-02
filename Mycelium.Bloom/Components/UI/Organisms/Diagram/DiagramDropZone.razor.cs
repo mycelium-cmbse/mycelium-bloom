@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 {
+    using System.Globalization;
+
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
 
@@ -26,6 +28,22 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets or sets the existing canvas markup that binds native drop events.</summary>
         [Parameter, EditorRequired]
         public RenderFragment<DiagramDropZone> ChildContent { get; set; }
+
+        /// <summary>Gets or sets the authoritative viewport scale supplied by the diagram owner.</summary>
+        [Parameter]
+        public double Zoom { get; set; } = 1;
+
+        /// <summary>Gets or sets the target owner's explanatory navigation hint; it never grants permission.</summary>
+        [Parameter]
+        public string RejectionHint { get; set; }
+
+        /// <summary>Gets feedback only for a current internal element drag that this target cannot accept.</summary>
+        public string CurrentDropHint => this.ViewModel.Current is ElementDragPayload && !this.AcceptsCurrent ? this.RejectionHint : null;
+
+        /// <summary>Gets the shared initial occurrence rectangle only while the current payload is accepted.</summary>
+        public string PreviewStyle => this.AcceptsCurrent && double.IsFinite(this.Zoom) && this.Zoom > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"width:{DiagramLayoutMetrics.DefaultNodeWidth * this.Zoom}px;height:{DiagramLayoutMetrics.DefaultNodeHeight * this.Zoom}px")
+            : null;
 
         /// <summary>Prevents a native gesture from sharing mutation ownership with placement.</summary>
         /// <param name="payload">The current canonical element payload.</param>

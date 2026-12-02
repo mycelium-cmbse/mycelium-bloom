@@ -228,6 +228,39 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyDropFeedbackRequiresSuccessfulTargetAcceptance(bool accepted)
+        {
+            var target = CreateTarget(() => true);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(accepted);
+            var feedback = 0;
+            var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.DropAccepted, () => feedback++));
+            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(feedback, Is.EqualTo(accepted ? 1 : 0));
+                Assert.That(this.Session.Current, Is.Null);
+                target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Once);
+            }
+        }
+
+        [Test]
+        public async Task VerifyUnexpectedFeedbackFailureRemainsObservableAndEndsTheSession()
+        {
+            var target = CreateTarget(() => true);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(true);
+            var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.DropAccepted, () => throw new InvalidOperationException("feedback failed")));
+            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs())),
+                Throws.InvalidOperationException.With.Message.EqualTo("feedback failed"));
+            Assert.That(this.Session.Current, Is.Null);
+        }
+
         [TestCase("capability")]
         [TestCase("replacement")]
         [TestCase("disposal")]

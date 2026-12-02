@@ -44,6 +44,10 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
         [Parameter, EditorRequired]
         public IDropTarget<TPayload, TLocation> Target { get; set; }
 
+        /// <summary>Gets or sets optional presentation feedback invoked only after the target accepts placement.</summary>
+        [Parameter]
+        public EventCallback DropAccepted { get; set; }
+
         /// <summary>Gets current derived acceptance; no independent browser permission state is stored.</summary>
         public bool AcceptsCurrent => !this.disposed && this.ViewModel.Current is TPayload payload && this.CanAccept(payload);
 
@@ -71,9 +75,9 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
                 var location = await this.ResolveLocation(args);
 
                 if (!this.disposed && ReferenceEquals(session, this.ViewModel) && ReferenceEquals(target, this.Target)
-                    && ReferenceEquals(payload, session.Current) && this.CanAccept(payload))
+                    && ReferenceEquals(payload, session.Current) && this.CanAccept(payload) && target.Accept(payload, location))
                 {
-                    target.Accept(payload, location);
+                    await this.DropAccepted.InvokeAsync();
                 }
             }
             finally

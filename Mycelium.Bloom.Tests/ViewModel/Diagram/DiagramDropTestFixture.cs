@@ -19,6 +19,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
     using Bunit;
 
+    using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
     using Microsoft.Extensions.DependencyInjection;
 
@@ -609,6 +610,75 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(selection.SelectedElement, Is.SameAs(element));
                 Assert.That(element.OwnedRelationship, Is.Empty);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyPanHintExplainsInternalDragsWithoutAuthorizingPlacement(bool temporary)
+        {
+            using var selection = new ContextAwareService();
+            var projection = new DiagramProjection([], []);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            this.SetRendererInfo(new RendererInfo("Static", false));
+            using var canvas = this.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
+            var session = this.Services.GetRequiredService<IDragSession>();
+            await canvas.InvokeAsync(() =>
+            {
+                if (temporary)
+                {
+                    owner.Tools.Temporary = owner.Tools.Navigation;
+                }
+                else
+                {
+                    owner.Tools.TryActivate(DiagramToolDefaults.Pan);
+                }
+            });
+            Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty);
+            await canvas.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.Find(".diagram-drop-hint").TextContent, Does.Contain("Pan mode")));
+
+            await canvas.Find(".general-diagram-canvas").TriggerEventAsync("ondrop", new DragEventArgs());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(session.Current, Is.Null);
+                Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty);
+            }
+
+            await canvas.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+            await canvas.InvokeAsync(() => owner.IsReadOnly = true);
+            Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty);
+            await canvas.InvokeAsync(() => owner.IsReadOnly = false);
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-hint"), Has.Count.EqualTo(1)));
+            await canvas.InvokeAsync(() =>
+            {
+                owner.Tools.Temporary = null;
+                owner.Tools.TryActivate(DiagramToolDefaults.Move);
+            });
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty));
+        }
+
+        [TestCase(0.5, "width:120px;height:80px")]
+        [TestCase(1.25, "width:300px;height:200px")]
+        public async Task VerifyPlacementPreviewUsesViewportScaleAndReactiveAcceptance(double zoom, string expected)
+        {
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
+            using var renderer = this.diagrams.CreateRenderer(owner);
+            using var zone = this.CreateDropZone(owner, renderer);
+            zone.Render(parameters => parameters.Add(value => value.Zoom, zoom));
+            var session = this.Services.GetRequiredService<IDragSession>();
+            await zone.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
+
+            await zone.InvokeAsync(() => owner.IsReadOnly = true);
+            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
+            await zone.InvokeAsync(() => owner.IsReadOnly = false);
+            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
+            await zone.InvokeAsync(session.End);
+            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
+            Assert.That(owner.Projection.Nodes, Is.Empty);
         }
 
         [Test]

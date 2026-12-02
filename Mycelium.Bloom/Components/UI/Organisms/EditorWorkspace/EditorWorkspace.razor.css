@@ -467,11 +467,31 @@
         background-color 150ms cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
+.mb-editor-workspace__splitter:focus {
+    outline: none;
+}
+
 .mb-editor-workspace__splitter:hover .mb-editor-workspace__splitter-line,
 .mb-editor-workspace__splitter[data-resizing="true"] .mb-editor-workspace__splitter-line,
 .mb-editor-workspace__splitter:focus-visible .mb-editor-workspace__splitter-line {
     width: 2px;
     background: var(--primary);
+}
+
+.mb-editor-workspace__splitter:focus-visible .mb-editor-workspace__splitter-line {
+    width: 3px;
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.mb-editor-workspace__splitter[data-resizing="true"] .mb-editor-workspace__splitter-line {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+
+@media (forced-colors: active) {
+    .mb-editor-workspace__splitter:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
 }
 
 .mb-editor-workspace__split-add-host {
@@ -662,4 +682,5 @@
     .mb-editor-workspace__tab-split-drop-target--active .mb-editor-workspace__tab-split-docking-plus {
         animation: none;
     }
+
 }

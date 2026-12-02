@@ -421,8 +421,9 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 .Concat(nodes.OfType<DiagramShellPresentation>().SelectMany(node => node.Boundary.Select(boundary => boundary.Element))), ReferenceEqualityComparer.Instance);
             source.UnionWith(nodes.Select(node => node.Occurrence.Element));
             var visitedRelationships = new HashSet<IRelationship>(ReferenceEqualityComparer.Instance);
+            var roots = nodes.Select(node => node.Occurrence.Element).Distinct<IElement>(ReferenceEqualityComparer.Instance).Select(OwnershipRoot);
 
-            foreach (var element in OwnedElements(nodes.Select(node => node.Occurrence.Element)))
+            foreach (var element in OwnedElements(roots))
             {
                 if (element is IConnector connector && visitedRelationships.Add(connector) && this.HasRepresentedEndpoints(connector, represented))
                 {
@@ -456,12 +457,11 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         }
 
         /// <summary>Visits each available owned element once without following relationship endpoints or imports.</summary>
-        /// <param name="elements">The canonical elements whose ownership roots define the available graph.</param>
+        /// <param name="elements">The canonical roots of the requested ownership subtrees.</param>
         /// <returns>The reference-distinct canonical ownership closure.</returns>
-        private static IEnumerable<IElement> OwnedElements(IEnumerable<IElement> elements)
+        protected static IEnumerable<IElement> OwnedElements(IEnumerable<IElement> elements)
         {
-            var pending = new Stack<IElement>(elements.Distinct<IElement>(ReferenceEqualityComparer.Instance).Select(OwnershipRoot)
-                .Distinct<IElement>(ReferenceEqualityComparer.Instance));
+            var pending = new Stack<IElement>(elements.Distinct<IElement>(ReferenceEqualityComparer.Instance));
             var visited = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
 
             while (pending.TryPop(out var element))

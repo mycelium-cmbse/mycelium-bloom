@@ -12,9 +12,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     using Mycelium.Bloom.ViewModel.Diagram;
 
     /// <summary>Maps a native boundary hit to its tab-owned presentation.</summary>
-    public interface IDiagramBoundaryPortModel
+    public interface IDiagramBoundaryPortModel : ISelectableDiagramModel
     {
         /// <summary>Gets the semantic selection target represented by this port.</summary>
-        DiagramBoundaryViewModel ViewModel { get; }
+        new DiagramBoundaryViewModel ViewModel { get; }
     }
 }
