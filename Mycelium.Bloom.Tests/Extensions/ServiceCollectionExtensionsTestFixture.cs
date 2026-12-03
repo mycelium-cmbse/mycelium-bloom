@@ -109,6 +109,20 @@ namespace Mycelium.Bloom.Tests.Extensions
         }
 
         [Test]
+        public void VerifyAddApplicationServicesRegistersTheOpenProjectOncePerCircuit()
+        {
+            var services = new ServiceCollection();
+            services.AddApplicationServices();
+            var workspaceProject = services.Single(descriptor => descriptor.ServiceType == typeof(IWorkspaceProjectService));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workspaceProject.Lifetime, Is.EqualTo(ServiceLifetime.Scoped));
+                Assert.That(workspaceProject.ImplementationType, Is.EqualTo(typeof(WorkspaceProjectService)));
+            }
+        }
+
+        [Test]
         public void VerifyAddApplicationServicesRegistersCallerOwnedNavigationFactory()
         {
             var services = new ServiceCollection();
