@@ -69,6 +69,38 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyRepeatedSourceOperationsPreservePayloadTypeAndBorrowedReferences(bool usesElementPayload)
+        {
+            var element = new PartUsage();
+            DragPayload payload = usesElementPayload ? new ElementDragPayload(element) : new OtherPayload("panel");
+            var source = this.RenderSource(payload);
+            await source.Find("button").TriggerEventAsync("ondragstart", new DragEventArgs());
+            var first = this.Session.Current;
+            await source.Find("button").TriggerEventAsync("ondragstart", new DragEventArgs());
+            var second = this.Session.Current;
+            var endedObsolete = this.Session.End(first);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first, Is.EqualTo(payload).And.Not.SameAs(payload));
+                Assert.That(second, Is.EqualTo(payload).And.Not.SameAs(payload).And.Not.SameAs(first));
+                Assert.That(first, Is.TypeOf(payload.GetType()));
+                Assert.That(second, Is.TypeOf(payload.GetType()));
+                Assert.That(endedObsolete, Is.False);
+                Assert.That(this.Session.Current, Is.SameAs(second));
+            }
+
+            if (usesElementPayload)
+            {
+                Assert.That(((ElementDragPayload)second).Element, Is.SameAs(element));
+            }
+
+            await source.Find("button").TriggerEventAsync("ondragend", new DragEventArgs());
+            Assert.That(this.Session.Current, Is.Null);
+        }
+
         [Test]
         public void VerifyProductionRegistrationIsRequiredAndCircuitScoped()
         {

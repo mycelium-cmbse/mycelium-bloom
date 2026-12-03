@@ -51,7 +51,7 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
             }
 
             this.End();
-            this.ownedPayload = this.Payload with { };
+            this.ownedPayload = this.Payload.CreateOperationPayload();
             this.DragSession.Begin(this.ownedPayload);
         }
 
