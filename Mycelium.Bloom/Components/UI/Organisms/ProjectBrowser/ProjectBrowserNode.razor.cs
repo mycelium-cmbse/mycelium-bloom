@@ -255,5 +255,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
                 .ToString()
                 .ToLowerInvariant();
         }
+
     }
 }

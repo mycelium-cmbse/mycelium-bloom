@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     using System.Collections.Immutable;
 
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.Enum;
 
     using SysML2.NET.Core.POCO.Kernel.Connectors;
     using SysML2.NET.Core.POCO.Root.Elements;
@@ -21,6 +22,9 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     /// <summary>Projects a General View's explicit canonical slice using shared notation and layout policies.</summary>
     public class GeneralViewProjector : DiagramProjector, IGeneralViewProjector
     {
+        /// <summary>The initial overview budget; users may place additional existing elements normally.</summary>
+        private const int OverviewNodeLimit = 12;
+
         /// <summary>Creates a General View projector over the registered notation and layout strategies.</summary>
         /// <param name="factories">The registered node policies.</param>
         /// <param name="edgeFactories">The optional registered relationship policies.</param>
@@ -30,16 +34,58 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         {
         }
 
-        /// <summary>Projects the selected canonical root and its direct members.</summary>
-        /// <param name="root">The selected element, or null when the workspace has no available model.</param>
+        /// <summary>Projects the canonical model's owned subtree and its explicit member references within the configured limit.</summary>
+        /// <param name="root">The loaded model root, or null when the workspace has no available model.</param>
         /// <returns>The bounded read-only slice; unavailable roots yield an empty view.</returns>
         public virtual DiagramProjection CreateForRoot(IElement root)
         {
-            var elements = root is null ? Array.Empty<IElement>()
-                : new[] { root }.Concat(root.OwnedRelationship.OfType<IMembership>()
-                    .Select(member => member.MemberElement).Where(element => element is not null));
+            var owned = root is null ? Enumerable.Empty<IElement>() : OwnedElements([root]);
+            var elements = owned.SelectMany(element => element.OwnedRelationship.OfType<IMembership>()
+                .Select(member => member.MemberElement).Where(member => member is not null).Prepend(element));
 
             return this.CreateCore(elements, null, false, root);
+        }
+
+        /// <summary>Creates a compact loaded-model overview, prioritizing the root, packages and definitions.</summary>
+        /// <param name="root">The canonical loaded-model root, or null.</param>
+        /// <returns>A bounded initial overview containing only relationships between its represented occurrences.</returns>
+        public virtual DiagramProjection CreateOverviewForRoot(IElement root)
+        {
+            var full = this.CreateForRoot(root);
+            var nodes = full.Nodes.OrderByDescending(node => node switch
+                {
+                    _ when ReferenceEquals(node.Occurrence.Element, root) => 2,
+                    DiagramPackagePresentation or DiagramShellPresentation { Kind: DiagramNodeKind.Definition } => 1,
+                    _ => 0
+                })
+                .Take(OverviewNodeLimit).ToImmutableArray();
+            var occurrences = nodes.Select(node => node.Occurrence.Id).ToHashSet();
+            var edges = full.Edges.Where(edge => occurrences.Contains(edge.Source) && occurrences.Contains(edge.Target)).ToImmutableArray();
+            return this.ArrangeInitial(full with { Nodes = nodes, Edges = edges, HasOmittedContent = full.HasOmittedContent || nodes.Length < full.Nodes.Length },
+                new DiagramPoint(360, 270));
+        }
+
+        /// <summary>Creates the expanded model preview with a balanced grid and wider relationship gutters.</summary>
+        /// <param name="root">The canonical loaded-model root, or null.</param>
+        /// <returns>The full bounded projection with initial presentation positions suited to exploration.</returns>
+        public virtual DiagramProjection CreateFullForRoot(IElement root) => this.ArrangeInitial(this.CreateForRoot(root), new DiagramPoint(440, 320));
+
+        /// <summary>Balances only initial positions; retained tab geometry and relationship identities remain untouched.</summary>
+        /// <param name="projection">The newly created projection.</param>
+        /// <param name="spacing">The initial horizontal and vertical gutters including node dimensions.</param>
+        /// <returns>The same projection with an approximately square initial extent.</returns>
+        private DiagramProjection ArrangeInitial(DiagramProjection projection, DiagramPoint spacing)
+        {
+            if (projection.Nodes.IsEmpty)
+            {
+                return projection;
+            }
+
+            spacing = new DiagramPoint(projection.Nodes.Max(node => node.Occurrence.Width) + spacing.X - DiagramLayoutMetrics.DefaultNodeWidth,
+                projection.Nodes.Max(node => node.Occurrence.Height) + spacing.Y - DiagramLayoutMetrics.DefaultNodeHeight);
+            var columns = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(projection.Nodes.Length * spacing.Y / spacing.X)));
+            var layout = new GridDiagramLayout(new DiagramLayoutOptions { MaximumElements = this.Layout.MaximumElements, Columns = columns, Spacing = spacing });
+            return projection with { Nodes = layout.Arrange(projection.Nodes) };
         }
 
         /// <summary>Projects a bounded explicit model slice without mutating canonical elements.</summary>

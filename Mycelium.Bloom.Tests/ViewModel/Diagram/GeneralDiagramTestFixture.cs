@@ -197,7 +197,144 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 // Namespace ownership itself is not drawn, even when all member nodes are present.
                 Assert.That(projection.HasOmittedContent, Is.True);
                 Assert.That(projection.Edges, Is.Empty);
-                Assert.That(projection.Nodes, Has.Length.EqualTo(includeNestedMember ? 3 : 2));
+                Assert.That(projection.Nodes, Has.Length.EqualTo(3));
+            }
+        }
+
+        [Test]
+        public void VerifyRootProjectionIncludesNestedCanonicalElementsWithoutExpandingExternalMemberReferences()
+        {
+            var root = new Package { DeclaredName = "Model" };
+            var child = new Package { DeclaredName = "Subsystem" };
+            var nested = new PartUsage { DeclaredName = "Nested part" };
+            var external = new Package { DeclaredName = "External" };
+            var referenced = new PartUsage { DeclaredName = "Referenced part" };
+            var externalChild = new PartUsage { DeclaredName = "Not in this model" };
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, child);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(child, nested);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(external, referenced);
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(referenced, externalChild);
+            BrowserAcceptanceModelTestFactory.AddRelationship(child, new Membership { MemberName = "alias", MemberElement = referenced });
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, new Membership { MemberName = "duplicate", MemberElement = nested });
+            var rootRelationships = root.OwnedRelationship.ToArray();
+            var childRelationships = child.OwnedRelationship.ToArray();
+
+            var projection = DiagramTestFactory.CreateForRoot(root);
+            var elements = projection.Nodes.Select(node => node.Occurrence.Element).ToArray();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(elements, Has.Length.EqualTo(4));
+                Assert.That(elements, Does.Contain(root).And.Contain(child).And.Contain(nested).And.Contain(referenced));
+                Assert.That(elements, Does.Not.Contain(external).And.Not.Contain(externalChild));
+                Assert.That(projection.Nodes.Single(node => ReferenceEquals(node.Occurrence.Element, nested)).Occurrence.Element, Is.SameAs(nested));
+                Assert.That(root.OwnedRelationship, Is.EqualTo(rootRelationships));
+                Assert.That(child.OwnedRelationship, Is.EqualTo(childRelationships));
+                Assert.That(referenced.owner, Is.SameAs(external));
+            }
+        }
+
+        [Test]
+        public void VerifyNestedRootProjectionRetainsConfiguredElementLimit()
+        {
+            var root = new Package();
+            var child = new Package();
+            var nested = new PartUsage();
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, child);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(child, nested);
+            var projector = new GeneralViewProjector([new PackageDiagramNodeFactory(), new ShellDiagramNodeFactory()],
+                layout: new GridDiagramLayout(new DiagramLayoutOptions { MaximumElements = 2 }));
+
+            var projection = projector.CreateForRoot(root);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(projection.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(projection.Nodes[1].Occurrence.Element, Is.SameAs(child));
+                Assert.That(projection.HasOmittedContent, Is.True);
+            }
+        }
+
+        [Test]
+        public void VerifyOverviewPrioritizesModelStructureAndRetainsOnlyRepresentedRelationships()
+        {
+            var root = new Package { DeclaredName = "Model" };
+            var usages = Enumerable.Range(0, 20).Select(index => new PartUsage { DeclaredName = $"part{index}" }).ToArray();
+            foreach (var usage in usages)
+            {
+                BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
+            }
+
+            var definition = new PartDefinition { DeclaredName = "System" };
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, definition);
+            var visible = new Dependency();
+            visible.Client.Add(definition);
+            visible.Supplier.Add(root);
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, visible);
+            var hidden = new Dependency();
+            hidden.Client.Add(definition);
+            hidden.Supplier.Add(usages[^1]);
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, hidden);
+            var relationships = root.OwnedRelationship.ToArray();
+            var projector = DiagramTestFactory.CreateProjector();
+
+            var overview = projector.CreateOverviewForRoot(root);
+            var full = projector.CreateFullForRoot(root);
+            var occurrences = overview.Nodes.Select(node => node.Occurrence.Id).ToHashSet();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(overview.Nodes, Has.Length.EqualTo(12));
+                Assert.That(overview.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(overview.Nodes[1].Occurrence.Element, Is.SameAs(definition));
+                Assert.That(overview.Edges.Select(edge => edge.Element), Does.Contain(visible).And.Not.Contain(hidden));
+                Assert.That(overview.Edges.All(edge => occurrences.Contains(edge.Source) && occurrences.Contains(edge.Target)), Is.True);
+                Assert.That(overview.HasOmittedContent, Is.True);
+                Assert.That(full.Nodes, Has.Length.EqualTo(22));
+                Assert.That(full.Edges.Select(edge => edge.Element), Does.Contain(visible).And.Contain(hidden));
+                Assert.That(root.OwnedRelationship, Is.EqualTo(relationships));
+                Assert.That(usages[^1].owner, Is.SameAs(root));
+            }
+        }
+
+        [Test]
+        public void VerifyFullPreviewUsesBalancedSpacedInitialExtentWithoutChangingCanonicalReferences()
+        {
+            var root = new Package();
+            var usages = Enumerable.Range(0, 25).Select(_ => new PartUsage()).ToArray();
+            foreach (var usage in usages)
+            {
+                BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
+            }
+
+            var projection = DiagramTestFactory.CreateProjector().CreateFullForRoot(root);
+            var width = projection.Nodes.Max(node => node.Occurrence.X + node.Occurrence.Width) - projection.Nodes.Min(node => node.Occurrence.X);
+            var height = projection.Nodes.Max(node => node.Occurrence.Y + node.Occurrence.Height) - projection.Nodes.Min(node => node.Occurrence.Y);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(projection.Nodes, Has.Length.EqualTo(26));
+                Assert.That(width / height, Is.InRange(0.65, 1.8));
+                Assert.That(projection.Nodes[1].Occurrence.X - projection.Nodes[0].Occurrence.X,
+                    Is.GreaterThan(projection.Nodes[0].Occurrence.Width + 120));
+                Assert.That(projection.Nodes.Select(node => node.Occurrence.Element), Does.Contain(root));
+                Assert.That(projection.Nodes.Select(node => node.Occurrence.Element).Skip(1), Is.EquivalentTo(usages));
+            }
+        }
+
+        [Test]
+        public void VerifyOverviewAndFullPreviewHandleUnavailableModel()
+        {
+            var projector = DiagramTestFactory.CreateProjector();
+            var overview = projector.CreateOverviewForRoot(null);
+            var full = projector.CreateFullForRoot(null);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(overview.Nodes, Is.Empty);
+                Assert.That(overview.Edges, Is.Empty);
+                Assert.That(full.Nodes, Is.Empty);
+                Assert.That(full.Edges, Is.Empty);
             }
         }
 

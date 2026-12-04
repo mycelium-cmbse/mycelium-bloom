@@ -31,7 +31,9 @@ namespace Mycelium.Bloom.Tests.Components.Routing
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.Core.Presentation;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
@@ -74,6 +76,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
         /// </summary>
         public WorkspaceRoutingTestFixture()
         {
+            this.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(this);
 
             this.context = new ContextAwareService();

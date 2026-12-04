@@ -15,13 +15,16 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
     using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
+
+    using ReactiveUI;
+
+    using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>
     /// Composes the routed engineering editor and owns its feature-specific ViewModels.
@@ -88,10 +91,6 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         /// The number assigned to the next generic placeholder tab.
         /// </summary>
         private int nextPlaceholderTabNumber;
-
-        /// <summary>Gets or sets the circuit-owned canonical selection authority.</summary>
-        [Inject]
-        private IElementSelectionService ElementSelection { get; set; }
 
         /// <summary>Gets or sets the registered editor actions and caller-owned factories.</summary>
         [Inject]
@@ -439,7 +438,51 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
                         group.Id,
                         DefaultEditorGroupWeights[index]))
                     .ToDictionary(pair => pair.Key, pair => pair.Value);
+
+                this.OpenInitialGeneralView(groups[2]);
             }
+        }
+
+        /// <summary>Replaces the untouched third-panel placeholder after its Browser's canonical model is ready.</summary>
+        /// <param name="group">The fresh workspace's third panel.</param>
+        private void OpenInitialGeneralView(EditorGroupViewModel group)
+        {
+            var source = this.projectBrowserViewModels.First();
+            var browser = source.Value;
+            var placeholder = group.ActiveTab;
+            var descriptor = this.DiagramEditors.FindView("general-view");
+
+            if (descriptor is null)
+            {
+                return;
+            }
+
+            this.subscriptions.Add(browser.WhenAnyValue(value => value.IsLoaded).Where(loaded => loaded).Take(1)
+                .SelectMany(_ => Observable.FromAsync(() => this.InvokeAsync(() =>
+                {
+                    if (this.isDisposed || !this.projectBrowserViewModels.TryGetValue(source.Key, out var currentBrowser)
+                        || !ReferenceEquals(currentBrowser, browser) || !this.WorkspaceEditorViewModel.Groups.Contains(group)
+                        || group.Tabs.Count != 1 || !ReferenceEquals(group.ActiveTab, placeholder)
+                        || browser.RootNodes.FirstOrDefault()?.SourceElement is not { } root)
+                    {
+                        return;
+                    }
+
+                    var focused = this.WorkspaceEditorViewModel.FocusedGroup;
+
+                    if (this.OpenDiagram(group.Id, descriptor, root))
+                    {
+                        _ = this.WorkspaceEditorViewModel.CloseTab(group.Id, placeholder.Id);
+
+                        if (focused is not null)
+                        {
+                            _ = this.WorkspaceEditorViewModel.FocusGroup(focused.Id);
+                        }
+
+                        this.StateHasChanged();
+                    }
+                })))
+                .Subscribe(_ => { }, exception => this.Logger.LogError(exception, "The initial General View could not be opened.")));
         }
 
         /// <summary>
@@ -549,10 +592,11 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         /// <summary>Opens a registered diagram kind with tab-owned presentation and component dispatch.</summary>
         /// <param name="groupId">The target editor group.</param>
         /// <param name="descriptor">The registered editor kind.</param>
-        private void OpenDiagram(Guid groupId, DiagramEditorDescriptor descriptor)
+        /// <param name="root">The explicit canonical model root, or null to use the loaded Browser model.</param>
+        /// <returns>Whether ownership was transferred to a new diagram tab.</returns>
+        private bool OpenDiagram(Guid groupId, DiagramEditorDescriptor descriptor, IElement root = null)
         {
-            var root = this.ElementSelection.SelectedElement
-                ?? this.projectBrowserViewModels.Values.SelectMany(browser => browser.RootNodes).FirstOrDefault()?.SourceElement;
+            root ??= this.projectBrowserViewModels.Values.SelectMany(browser => browser.RootNodes).FirstOrDefault()?.SourceElement;
             var viewModel = descriptor.CreateViewModel(root);
             var ownershipTransferred = false;
 
@@ -563,6 +607,8 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
                     this.diagrams.Add(tab.Id, new DiagramEditorSession(descriptor, viewModel));
                     ownershipTransferred = true;
                 }
+
+                return ownershipTransferred;
             }
             finally
             {
@@ -577,7 +623,7 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         /// <param name="groupId">The target editor group.</param>
         private void OpenPlaceholderTab(Guid groupId)
         {
-            var title = $"Editor {this.nextPlaceholderTabNumber}";
+            var title = $"Panel {this.nextPlaceholderTabNumber}";
 
             if (this.WorkspaceEditorViewModel.TryOpenTab(
                     groupId,
@@ -672,11 +718,11 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
             {
                 if (groups[index].Id == groupId)
                 {
-                    return $"Add tab to Editor group {index + 1}";
+                    return $"Add tab to Panel {index + 1}";
                 }
             }
 
-            return "Add tab to editor group";
+            return "Add tab to panel";
         }
 
         /// <summary>

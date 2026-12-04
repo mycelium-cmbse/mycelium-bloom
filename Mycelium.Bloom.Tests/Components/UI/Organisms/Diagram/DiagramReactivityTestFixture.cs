@@ -74,7 +74,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public void SetUp()
         {
             this.context = new BunitContext();
-            this.context.Services.AddDiagramServices();
+            this.context.Services.AddApplicationServices();
             this.context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.context.SetRendererInfo(new RendererInfo("Server", true));
             this.ownedViews = [];

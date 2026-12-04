@@ -9,15 +9,15 @@
 
 namespace Mycelium.Bloom.ViewModel.Diagram
 {
-    using System.ComponentModel;
-
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
 
     using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>Exposes tab-owned diagram presentation without transferring ownership to a renderer.</summary>
-    public interface IDiagramViewModel : INotifyPropertyChanged, IDisposable
+    public interface IDiagramViewModel : IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>, IDisposable
     {
         /// <summary>Gets this diagram's retained pointer mode.</summary>
         IDiagramToolState Tools { get; }
@@ -35,6 +35,19 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="y">The finite vertical model-space coordinate.</param>
         /// <returns>Whether movement was accepted.</returns>
         bool MoveNode(Guid occurrenceId, double x, double y);
+
+        /// <summary>Adds a new occurrence of an existing canonical object without changing its semantic model.</summary>
+        /// <param name="element">The borrowed Browser element.</param>
+        /// <param name="x">The finite horizontal model-space position.</param>
+        /// <param name="y">The finite vertical model-space position.</param>
+        /// <returns>The exact accepted graphical occurrence identity, or a rejected result.</returns>
+        DiagramPlacementResult AddElement(IElement element, double x, double y);
+
+        /// <summary>Gets whether the current tool and editing policy permit element placement.</summary>
+        bool CanAddElements { get; }
+
+        /// <summary>Gets the authoritative explanation when placement policy rejects elements.</summary>
+        string ElementDropRejectionReason { get; }
 
         /// <summary>Updates permitted occurrence dimensions without changing canonical data.</summary>
         /// <param name="occurrenceId">The view-local occurrence identity.</param>

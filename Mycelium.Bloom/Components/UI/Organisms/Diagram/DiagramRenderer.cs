@@ -26,6 +26,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     /// <summary>Adapts VM-owned presentation to disposable native models and reports native gestures back to the VM.</summary>
     public sealed class DiagramRenderer : IDiagramRenderer
     {
+        /// <summary>Avoids focus-pan jitter from fractional client-pixel rounding.</summary>
+        private const double FocusVisibilityTolerance = 0.5;
+
         /// <summary>The tab-owned presentation borrowed by this mount.</summary>
         private readonly IDiagramViewModel owner;
 
@@ -100,6 +103,62 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             this.Diagram.Nodes.Clear();
             this.Diagram.UnregisterBehavior<DragMovablesBehavior>();
             this.Diagram.UnregisterBehavior<ZoomBehavior>();
+        }
+
+        /// <summary>Applies the minimum client-pixel translation through the existing native viewport.</summary>
+        /// <param name="measurement">The current focused element and owning canvas geometry.</param>
+        public void RevealFocus(DiagramFocusMeasurement measurement)
+        {
+            if (this.disposed || measurement is null || this.Pointer.IsInteracting || this.Diagram.Container is null
+                || !double.IsFinite(measurement.CanvasLayoutWidth) || !double.IsFinite(measurement.CanvasLayoutHeight)
+                || measurement.CanvasLayoutWidth <= 0 || measurement.CanvasLayoutHeight <= 0)
+            {
+                return;
+            }
+
+            var x = RevealOffset(measurement.TargetLeft, measurement.TargetWidth, measurement.CanvasLeft, measurement.CanvasWidth)
+                * measurement.CanvasLayoutWidth / measurement.CanvasWidth;
+            var y = RevealOffset(measurement.TargetTop, measurement.TargetHeight, measurement.CanvasTop, measurement.CanvasHeight)
+                * measurement.CanvasLayoutHeight / measurement.CanvasHeight;
+
+            if (double.IsFinite(x) && double.IsFinite(y) && (x != 0 || y != 0))
+            {
+                this.Diagram.UpdatePan(x, y);
+            }
+        }
+
+        /// <summary>Aligns the clipped edge while leaving an oversized target spanning the viewport unchanged.</summary>
+        /// <param name="start">The target's client origin.</param>
+        /// <param name="size">The target's client extent.</param>
+        /// <param name="origin">The visible client origin.</param>
+        /// <param name="available">The visible client extent.</param>
+        /// <returns>The minimum translation, or NaN for invalid geometry.</returns>
+        private static double RevealOffset(double start, double size, double origin, double available)
+        {
+            if (!double.IsFinite(start) || !double.IsFinite(size) || !double.IsFinite(origin) || !double.IsFinite(available) || size < 0 || available <= 0)
+            {
+                return double.NaN;
+            }
+
+            var leading = origin - start;
+            var trailing = origin + available - start - size;
+
+            if (size <= available)
+            {
+                if (leading > FocusVisibilityTolerance)
+                {
+                    return leading;
+                }
+
+                return trailing < -FocusVisibilityTolerance ? trailing : 0;
+            }
+
+            if (trailing > FocusVisibilityTolerance)
+            {
+                return trailing;
+            }
+
+            return leading < -FocusVisibilityTolerance ? leading : 0;
         }
 
         /// <summary>Creates renderer models from occurrence identities already validated by the ViewModel.</summary>
