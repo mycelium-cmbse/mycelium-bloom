@@ -42,9 +42,9 @@
                         </CascadingValue>
                     </CascadingValue>
                 }
-                @if (dropZone.PreviewStyle is { } previewStyle)
+                @if (dropZone.PreviewSize is { } previewSize)
                 {
-                    <div class="diagram-drop-preview" style="@previewStyle" aria-hidden="true"></div>
+                    <div class="diagram-drop-preview" style="@DiagramCanvas.PreviewStyle(previewSize)" aria-hidden="true"></div>
                 }
                 @if (dropZone.CurrentDropHint is { } hint)
                 {

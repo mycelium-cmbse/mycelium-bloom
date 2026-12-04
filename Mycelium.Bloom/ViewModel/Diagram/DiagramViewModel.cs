@@ -270,8 +270,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="payload">The borrowed canonical object.</param>
         /// <param name="location">The finite native model-space release location.</param>
         /// <returns>The exact accepted graphical occurrence identity, or a rejected result.</returns>
-        public DropResult Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
-            ? this.AddElement(payload.Element, location.X, location.Y) : new DropResult(false);
+        public DiagramPlacementResult Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
+            ? this.AddElement(payload.Element, location.X, location.Y) : new DiagramPlacementResult(false, Guid.Empty);
 
         /// <summary>Adds graphical presentation while preserving selection, viewport and canonical objects.</summary>
         /// <param name="element">The canonical object borrowed from the browser.</param>

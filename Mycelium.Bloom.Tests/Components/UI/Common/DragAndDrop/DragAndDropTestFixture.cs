@@ -275,22 +275,6 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         }
 
         [Test]
-        public void VerifyPresentationRequiresOnlyReactiveAcceptance()
-        {
-            var target = new Mock<IDropTarget<ElementDragPayload>>(MockBehavior.Strict);
-            var payload = new ElementDragPayload(new PartUsage());
-            target.Setup(value => value.CanAccept(payload)).Returns(true);
-            using var viewModel = new TestDropZoneViewModel(this.Session, target.Object);
-            viewModel.SetNativeAvailability(true);
-            this.Session.Begin(payload);
-
-            Assert.That(viewModel.AcceptsCurrent, Is.True);
-
-            this.Session.End(payload);
-            Assert.That(viewModel.AcceptsCurrent, Is.False);
-        }
-
-        [Test]
         public async Task VerifyLateDropCannotClearNewerEqualPayload()
         {
             var payload = new ElementDragPayload(new PartUsage());
@@ -309,6 +293,77 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             {
                 Assert.That(this.Session.Current, Is.SameAs(newer));
                 target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Never);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task VerifyFailedNativeResolutionCompletesOnlyItsCapturedOperation(bool cancel, bool replacePayload)
+        {
+            var payload = new ElementDragPayload(new PartUsage());
+            var newer = payload with { };
+            var target = CreateTarget(() => true);
+            var zone = this.RenderZone(target.Object);
+            zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await zone.InvokeAsync(() => this.Session.Begin(payload));
+            var drop = zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
+            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.LocationRequests, Is.EqualTo(1)));
+
+            if (replacePayload)
+            {
+                await zone.InvokeAsync(() => this.Session.Begin(newer));
+            }
+
+            if (cancel)
+            {
+                zone.Instance.Location.SetCanceled();
+                await Assert.ThatAsync(() => drop, Throws.InstanceOf<OperationCanceledException>());
+            }
+            else
+            {
+                zone.Instance.Location.SetException(new InvalidOperationException("location failed"));
+                await Assert.ThatAsync(() => drop, Throws.InvalidOperationException.With.Message.EqualTo("location failed"));
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.Session.Current, replacePayload ? Is.SameAs(newer) : Is.Null);
+                target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Never);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyNativeBoundaryHandsOffCleanupExactlyOnce(bool failResolution)
+        {
+            var payload = new ElementDragPayload(new PartUsage());
+            DragPayload current = payload;
+            var session = new Mock<IDragSession>(MockBehavior.Strict);
+            session.SetupGet(value => value.Current).Returns(() => current);
+            session.Setup(value => value.End(payload)).Callback(() => current = null).Returns(true);
+            this.Services.AddSingleton(session.Object);
+            var target = CreateTarget(() => true);
+            target.Setup(value => value.Accept(payload, It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
+            var zone = this.RenderZone(target.Object);
+
+            if (failResolution)
+            {
+                zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+                zone.Instance.Location.SetException(new InvalidOperationException("location failed"));
+                await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs())), Throws.InvalidOperationException);
+            }
+            else
+            {
+                await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                session.Verify(value => value.End(payload), Times.Once);
+                target.Verify(value => value.Accept(payload, It.IsAny<DiagramPoint>()), failResolution ? Times.Never : Times.Once);
+                Assert.That(session.Object.Current, Is.Null);
             }
         }
 
@@ -461,12 +516,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         private IRenderedComponent<DragSource> RenderSource(DragPayload payload) => this.Render<DragSource>(parameters =>
             parameters.Add(source => source.Payload, payload).Add(source => source.Draggable, true).Add(source => source.ChildContent, SourceMarkup));
 
-        private IRenderedComponent<TestDropZone> RenderZone(IDropTarget<ElementDragPayload, DiagramPoint> target) =>
+        private IRenderedComponent<TestDropZone> RenderZone(IDropTarget<ElementDragPayload, DiagramPoint, DropResult> target) =>
             this.Render<TestDropZone>(parameters => parameters.Add(zone => zone.Target, target));
 
-        private static Mock<IDropTarget<ElementDragPayload, DiagramPoint>> CreateTarget(Func<bool> permitted)
+        private static Mock<IDropTarget<ElementDragPayload, DiagramPoint, DropResult>> CreateTarget(Func<bool> permitted)
         {
-            var target = new Mock<IDropTarget<ElementDragPayload, DiagramPoint>>(MockBehavior.Strict);
+            var target = new Mock<IDropTarget<ElementDragPayload, DiagramPoint, DropResult>>(MockBehavior.Strict);
             target.Setup(value => value.CanAccept(It.IsAny<ElementDragPayload>())).Returns(() => permitted());
             return target;
         }
@@ -482,20 +537,16 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
 
         private sealed record OtherPayload(string Value) : DragPayload;
 
-        public sealed class TestDropZone : DropZoneBase<ElementDragPayload, DiagramPoint>
+        public sealed class TestDropZone :
+            DropZoneBase<ElementDragPayload, DiagramPoint, DropResult, IDropTarget<ElementDragPayload, DiagramPoint, DropResult>, TestDropZoneViewModel>
         {
             [Inject]
             private IDragSession Session { get; set; }
 
             [Parameter]
-            public IDropTarget<ElementDragPayload, DiagramPoint> Target { get; set; }
-
-            [Parameter]
             public EventCallback<DropResult> DropAccepted { get; set; }
 
-            protected override IDropTarget<ElementDragPayload, DiagramPoint> DropTarget => this.Target;
-
-            protected override DropZoneViewModel<ElementDragPayload> CreateViewModel() => new TestDropZoneViewModel(this.Session, this.Target);
+            protected override TestDropZoneViewModel CreateViewModel(IDropTarget<ElementDragPayload, DiagramPoint, DropResult> target) => new(this.Session, target);
 
             public TaskCompletionSource<DiagramPoint> Location { get; set; }
 
@@ -520,14 +571,14 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             }
         }
 
-        private sealed class TestDropZoneViewModel : DropZoneViewModel<ElementDragPayload>
+        public sealed class TestDropZoneViewModel : DropZoneViewModel<ElementDragPayload, DiagramPoint, DropResult, IDropTarget<ElementDragPayload, DiagramPoint, DropResult>>
         {
-            public TestDropZoneViewModel(IDragSession session, IDropTarget<ElementDragPayload> target) : base(session, target)
+            public TestDropZoneViewModel(IDragSession session, IDropTarget<ElementDragPayload, DiagramPoint, DropResult> target) : base(session, target)
             {
-                this.Initialize();
+
             }
 
-            protected override Presentation CreatePresentation(bool accepted) => new(accepted, null, null);
+
         }
     }
 }

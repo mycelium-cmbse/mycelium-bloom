@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 {
+    using System.Globalization;
+
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
     using Microsoft.JSInterop;
@@ -29,6 +31,11 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
         /// <summary>Gets the presentation styles supplied by layout and the mounted tool.</summary>
         private string CanvasStyle => $"--diagram-boundary-label-maximum-width:{DiagramLayoutMetrics.BoundaryLabelMaximumWidth}px;--diagram-tool-cursor:{this.renderer?.Pointer.Cursor}";
+
+        /// <summary>Formats the ViewModel's scaled preview geometry for browser presentation.</summary>
+        /// <param name="size">The current preview dimensions.</param>
+        /// <returns>Invariant pixel dimensions using the existing preview appearance.</returns>
+        private static string PreviewStyle(DiagramSize size) => string.Create(CultureInfo.InvariantCulture, $"width:{size.Width}px;height:{size.Height}px");
 
         /// <summary>The exact ViewModel borrowed by the adapter.</summary>
         private IDiagramViewModel observed;

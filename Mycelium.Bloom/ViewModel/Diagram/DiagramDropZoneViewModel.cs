@@ -9,38 +9,53 @@
 
 namespace Mycelium.Bloom.ViewModel.Diagram
 {
-    using System.Globalization;
+    using System.Reactive.Linq;
 
     using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.ViewModel.DragAndDrop;
 
-    /// <summary>Owns one diagram mount's derived placement hint and scaled preview.</summary>
-    public sealed class DiagramDropZoneViewModel : DropZoneViewModel<ElementDragPayload>
-    {
-        /// <summary>The borrowed diagram supplying its authoritative presentation state.</summary>
-        private readonly IDiagramViewModel diagram;
+    using ReactiveUI;
+    using ReactiveUI.Primitives.Concurrency;
 
-        /// <summary>Creates independent mount presentation borrowing the canonical circuit session and diagram.</summary>
+    /// <summary>Owns one diagram mount's derived rejection reason and scaled preview geometry.</summary>
+    public sealed class DiagramDropZoneViewModel : DropZoneViewModel<ElementDragPayload, DiagramPoint, DiagramPlacementResult, IDiagramViewModel>
+    {
+        /// <summary>Publishes meaningful authoritative rejection reasons.</summary>
+        private readonly ObservableAsPropertyHelper<string> currentDropHint;
+
+        /// <summary>Publishes meaningful scaled preview dimensions.</summary>
+        private readonly ObservableAsPropertyHelper<DiagramSize> previewSize;
+
+        /// <summary>Gets the optional rejection reason for the current internal drag.</summary>
+        public string CurrentDropHint => this.currentDropHint.Value;
+
+        /// <summary>Gets the scaled preview size, or null when placement is unavailable.</summary>
+        public DiagramSize PreviewSize => this.previewSize.Value;
+
+        /// <summary>Creates independent mount presentation borrowing the canonical session and diagram.</summary>
         /// <param name="session">The required circuit session.</param>
         /// <param name="target">The authoritative diagram target, whose lifetime is not transferred.</param>
         public DiagramDropZoneViewModel(IDragSession session, IDiagramViewModel target) : base(session, target)
         {
-            this.diagram = target;
-            this.Initialize();
+            this.currentDropHint = this.PresentationChanges.Select(_ => this.CurrentPayload is not null && !this.AcceptsCurrent
+                    ? this.Target.ElementDropRejectionReason : null)
+                .ToProperty(this, value => value.CurrentDropHint, scheduler: ImmediateSequencer.Instance);
+            this.Disposables.Add(this.currentDropHint);
+            this.previewSize = this.PresentationChanges.Select(_ => this.CreatePreviewSize()).DistinctUntilChanged()
+                .ToProperty(this, value => value.PreviewSize, scheduler: ImmediateSequencer.Instance);
+            this.Disposables.Add(this.previewSize);
         }
 
-        /// <summary>Projects the existing diagram geometry and optional authoritative tool hint.</summary>
-        /// <param name="accepted">Whether this mount accepts the current operation.</param>
-        /// <returns>The preview and hint for this exact diagram.</returns>
-        protected override Presentation CreatePresentation(bool accepted)
+        /// <summary>Derives current preview dimensions from acceptance and authoritative viewport scale.</summary>
+        /// <returns>The scaled node dimensions, or null for a rejected or invalid native target.</returns>
+        private DiagramSize CreatePreviewSize()
         {
-            var zoom = this.diagram.Viewport.Zoom;
-            var preview = accepted && double.IsFinite(zoom) && zoom > 0
-                ? string.Create(CultureInfo.InvariantCulture, $"width:{DiagramLayoutMetrics.DefaultNodeWidth * zoom}px;height:{DiagramLayoutMetrics.DefaultNodeHeight * zoom}px")
+            var zoom = this.Target.Viewport.Zoom;
+            return this.AcceptsCurrent && double.IsFinite(zoom) && zoom > 0
+                ? new DiagramSize(DiagramLayoutMetrics.DefaultNodeWidth * zoom, DiagramLayoutMetrics.DefaultNodeHeight * zoom)
                 : null;
-            return new Presentation(accepted, accepted ? null : this.diagram.ElementDropRejectionReason, preview);
         }
     }
 }

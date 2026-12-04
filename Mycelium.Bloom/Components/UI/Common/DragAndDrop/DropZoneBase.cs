@@ -19,26 +19,25 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
     /// <summary>Binds native drop events to one mount-owned reactive target presentation.</summary>
     /// <typeparam name="TPayload">The supported application payload.</typeparam>
     /// <typeparam name="TLocation">The target's coordinate or insertion-location type.</typeparam>
-    public abstract class DropZoneBase<TPayload, TLocation> : BloomReactiveComponentBase<DropZoneViewModel<TPayload>>
-        where TPayload : DragPayload
+    /// <typeparam name="TResult">The exact accepted operation result.</typeparam>
+    /// <typeparam name="TTarget">The borrowed typed target contract.</typeparam>
+    /// <typeparam name="TViewModel">The independently owned specialized mount presentation.</typeparam>
+    public abstract class DropZoneBase<TPayload, TLocation, TResult, TTarget, TViewModel> : BloomReactiveComponentBase<TViewModel>
+        where TPayload : DragPayload where TResult : DropResult where TTarget : class, IDropTarget<TPayload, TLocation, TResult>
+        where TViewModel : DropZoneViewModel<TPayload, TLocation, TResult, TTarget>
     {
         /// <summary>Rejects native callbacks after this component is unmounted.</summary>
         private bool disposed;
 
-        /// <summary>Gets the target supplied by the specialized component.</summary>
-        protected abstract IDropTarget<TPayload, TLocation> DropTarget { get; }
+        /// <summary>Gets or sets the target used to construct this mount's authoritative ViewModel.</summary>
+        [Parameter, EditorRequired]
+        public TTarget Target { get; set; }
 
         /// <summary>Gets whether native resources and gesture ownership permit processing at this mount.</summary>
         protected virtual bool IsNativeAvailable => true;
 
         /// <summary>Gets current acceptance from the mount's derived presentation.</summary>
         public bool AcceptsCurrent => this.ViewModel.AcceptsCurrent;
-
-        /// <summary>Gets the optional target-owned rejection feedback.</summary>
-        public string CurrentDropHint => this.ViewModel.CurrentDropHint;
-
-        /// <summary>Gets the target's derived preview styling.</summary>
-        public string PreviewStyle => this.ViewModel.PreviewStyle;
 
         /// <summary>Keeps presentation creation and disposal owned by this mount's registered factory.</summary>
         /// <param name="parameters">The native target and presentation callback parameters.</param>
@@ -65,7 +64,6 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
             }
 
             var viewModel = this.ViewModel;
-            viewModel.SetNativeAvailability(this.IsNativeAvailable);
             var payload = viewModel.CurrentPayload;
 
             if (payload is null)
@@ -73,9 +71,14 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
                 return;
             }
 
+            var executionOwnsCleanup = false;
+
             try
             {
-                if (!viewModel.CanAccept(payload))
+                var nativeAvailable = this.IsNativeAvailable;
+                viewModel.SetNativeAvailability(nativeAvailable);
+
+                if (!nativeAvailable)
                 {
                     return;
                 }
@@ -88,12 +91,8 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
                 }
 
                 viewModel.SetNativeAvailability(this.IsNativeAvailable);
-                if (!viewModel.CanAccept(payload))
-                {
-                    return;
-                }
-
-                var result = this.DropTarget.Accept(payload, location);
+                executionOwnsCleanup = true;
+                var result = viewModel.Drop(payload, location);
 
                 if (result is { IsAccepted: true } && this.IsCurrentMount(viewModel))
                 {
@@ -102,34 +101,37 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
             }
             finally
             {
-                viewModel.End(payload);
+                if (!executionOwnsCleanup)
+                {
+                    viewModel.Cancel(payload);
+                }
             }
         }
 
         /// <summary>Checks whether the captured operation still belongs to this live mount and target.</summary>
         /// <param name="viewModel">The mount owner captured before native location resolution.</param>
         /// <returns>Whether the current component and target still own that operation.</returns>
-        private bool IsCurrentMount(DropZoneViewModel<TPayload> viewModel) => !this.disposed
-            && ReferenceEquals(viewModel, this.ViewModel) && ReferenceEquals(viewModel.Target, this.DropTarget);
+        private bool IsCurrentMount(TViewModel viewModel) => !this.disposed
+            && ReferenceEquals(viewModel, this.ViewModel);
 
         /// <summary>Creates independent derived state through the specialized component's required factory.</summary>
         /// <returns>The ViewModel owned by this mount and target lifetime.</returns>
-        protected abstract DropZoneViewModel<TPayload> CreateViewModel();
+        protected abstract TViewModel CreateViewModel(TTarget target);
 
         /// <summary>Forwards the actual successful operation result to target-specific presentation.</summary>
         /// <param name="result">The accepted result returned by this operation's target.</param>
         /// <returns>Completion of the specialized presentation callback.</returns>
-        protected abstract Task NotifyAcceptedAsync(DropResult result);
+        protected abstract Task NotifyAcceptedAsync(TResult result);
 
         /// <summary>Replaces owned state when the authoritative target is replaced.</summary>
         protected override void OnParametersSet()
         {
-            ArgumentNullException.ThrowIfNull(this.DropTarget);
+            ArgumentNullException.ThrowIfNull(this.Target);
             var nativeAvailable = this.IsNativeAvailable;
 
-            if (!ReferenceEquals(this.ViewModel?.Target, this.DropTarget))
+            if (!ReferenceEquals(this.ViewModel?.Target, this.Target))
             {
-                var replacement = this.CreateViewModel();
+                var replacement = this.CreateViewModel(this.Target);
                 replacement.SetNativeAvailability(nativeAvailable);
                 var previous = this.ViewModel;
                 this.ViewModel = replacement;

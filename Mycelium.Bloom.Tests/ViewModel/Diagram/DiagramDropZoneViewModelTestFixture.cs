@@ -15,6 +15,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.DependencyInjection.Extensions;
 
+    using Moq;
+
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Extensions;
@@ -23,6 +25,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
+    using Mycelium.Bloom.ViewModel.DragAndDrop;
     using Mycelium.SDK;
 
     using SysML2.NET.Core.POCO.Systems.Parts;
@@ -37,6 +40,145 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         public void DisposeDiagramServices() => this.diagrams.Dispose();
 
         [Test]
+        public void VerifyConstructedOwnerDropsExactCanonicalOccurrencesAndRejectsLiveRestrictions()
+        {
+            using var context = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), context);
+            using var session = new DragSession();
+            using var zone = new DiagramDropZoneViewModel(session, owner);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.Target, Is.SameAs(owner));
+                Assert.That(zone.AcceptsCurrent, Is.False);
+            }
+            zone.SetNativeAvailability(true);
+            var element = new PartUsage();
+            var payload = new ElementDragPayload(element);
+            session.Begin(payload);
+            DiagramPlacementResult first = zone.Drop(payload, new DiagramPoint(30.125, 40.25));
+            var occurrence = owner.Projection.Nodes[0].Occurrence;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first.IsAccepted, Is.True);
+                Assert.That(first.OccurrenceId, Is.EqualTo(occurrence.Id));
+                Assert.That(occurrence.Element, Is.SameAs(element));
+                Assert.That(session.Current, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Null);
+            }
+
+            var repeated = payload with { };
+            session.Begin(repeated);
+            var second = zone.Drop(repeated, new DiagramPoint(60, 70));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(second.IsAccepted, Is.True);
+                Assert.That(second.OccurrenceId, Is.Not.EqualTo(first.OccurrenceId));
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(owner.Projection.Nodes[1].Occurrence.Element, Is.SameAs(element));
+            }
+
+            session.Begin(payload);
+            owner.IsReadOnly = true;
+            var rejected = zone.Drop(payload, new DiagramPoint(90, 100));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rejected, Is.Null);
+                Assert.That(session.Current, Is.Null);
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+            }
+        }
+
+        [TestCase("accepted")]
+        [TestCase("rejected")]
+        [TestCase("capability")]
+        [TestCase("native")]
+        [TestCase("disposed")]
+        [TestCase("exception")]
+        [TestCase("policy-exception")]
+        public void VerifyDropRevalidatesAndCompletesItsCapturedOperationOnce(string outcome)
+        {
+            var payload = new ElementDragPayload(new PartUsage());
+            var session = new Mock<IDragSession>(MockBehavior.Strict);
+            session.SetupGet(value => value.Current).Returns(payload);
+            session.Setup(value => value.End(payload)).Returns(true);
+            var target = new Mock<IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(MockBehavior.Strict);
+            var permitted = true;
+            var policyThrows = false;
+            target.Setup(value => value.CanAccept(payload)).Returns(() => policyThrows ? throw new InvalidOperationException("placement failed") : permitted);
+            var location = new DiagramPoint(10, 20);
+            var expected = new DiagramPlacementResult(outcome != "rejected", outcome == "rejected" ? Guid.Empty : Guid.NewGuid());
+
+            if (outcome == "exception")
+            {
+                target.Setup(value => value.Accept(payload, location)).Throws(new InvalidOperationException("placement failed"));
+            }
+            else
+            {
+                target.Setup(value => value.Accept(payload, location)).Returns(expected);
+            }
+
+            using var zone = new DropZoneViewModel<ElementDragPayload, DiagramPoint, DiagramPlacementResult,
+                IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(session.Object, target.Object);
+            zone.SetNativeAvailability(true);
+            Assert.That(zone.AcceptsCurrent, Is.True);
+
+            switch (outcome)
+            {
+                case "capability":
+                    permitted = false;
+                    break;
+                case "native":
+                    zone.SetNativeAvailability(false);
+                    break;
+                case "disposed":
+                    zone.Dispose();
+                    break;
+                case "policy-exception":
+                    policyThrows = true;
+                    break;
+            }
+
+            if (outcome is "exception" or "policy-exception")
+            {
+                Assert.That(() => zone.Drop(payload, location), Throws.InvalidOperationException.With.Message.EqualTo("placement failed"));
+            }
+            else
+            {
+                var result = zone.Drop(payload, location);
+                Assert.That(result, outcome is "capability" or "native" or "disposed" ? Is.Null : Is.SameAs(expected));
+            }
+
+            session.Verify(value => value.End(payload), Times.Once);
+            target.Verify(value => value.Accept(payload, location), outcome is "capability" or "native" or "disposed" or "policy-exception" ? Times.Never : Times.Once);
+        }
+
+        [Test]
+        public void VerifyStaleDropCannotExecuteOrCompleteANewerEqualOperation()
+        {
+            using var session = new DragSession();
+            var payload = new ElementDragPayload(new PartUsage());
+            var newer = payload with { };
+            var target = new Mock<IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(MockBehavior.Strict);
+            target.Setup(value => value.CanAccept(It.IsAny<ElementDragPayload>())).Returns(true);
+            using var zone = new DropZoneViewModel<ElementDragPayload, DiagramPoint, DiagramPlacementResult,
+                IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(session, target.Object);
+            zone.SetNativeAvailability(true);
+            session.Begin(payload);
+            session.Begin(newer);
+            var result = zone.Drop(payload, new DiagramPoint(1, 2));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.Null);
+                Assert.That(session.Current, Is.SameAs(newer));
+                target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Never);
+            }
+        }
+
+        [Test]
         public void VerifyPresentationIsCoherentAndIgnoresEquivalentSessionChanges()
         {
             using var context = new ContextAwareService();
@@ -44,8 +186,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var session = new DragSession();
             using var zone = new DiagramDropZoneViewModel(session, owner);
             zone.SetNativeAvailability(true);
-            var snapshots = new List<(bool Accepted, string Hint, string Preview)>();
-            zone.PropertyChanged += (_, _) => snapshots.Add((zone.AcceptsCurrent, zone.CurrentDropHint, zone.PreviewStyle));
+            var snapshots = new List<(bool Accepted, string Hint, DiagramSize Preview)>();
+            zone.PropertyChanged += (_, _) => snapshots.Add((zone.AcceptsCurrent, zone.CurrentDropHint, zone.PreviewSize));
             var first = new ElementDragPayload(new PartUsage());
             var second = first with { };
             session.Begin(first);
@@ -56,19 +198,19 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(zone.AcceptsCurrent, Is.True);
-                Assert.That(zone.PreviewStyle, Is.EqualTo("width:240px;height:160px"));
+                Assert.That(zone.PreviewSize, Is.EqualTo(new DiagramSize(240, 160)));
                 Assert.That(snapshots, Has.Count.EqualTo(afterStart));
                 Assert.That(obsoleteEnded, Is.False);
                 Assert.That(session.Current, Is.SameAs(second));
             }
 
             owner.SetViewport(10.25, -20.5, 0.5);
-            Assert.That(zone.PreviewStyle, Is.EqualTo("width:120px;height:80px"));
+            Assert.That(zone.PreviewSize, Is.EqualTo(new DiagramSize(120, 80)));
             zone.SetNativeAvailability(false);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(zone.AcceptsCurrent, Is.False);
-                Assert.That(zone.PreviewStyle, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Null);
             }
 
             zone.SetNativeAvailability(true);
@@ -76,8 +218,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(zone.AcceptsCurrent, Is.False);
-                Assert.That(zone.PreviewStyle, Is.Null);
-                Assert.That(snapshots, Has.All.Matches<(bool Accepted, string Hint, string Preview)>(value => value.Accepted == (value.Preview is not null)
+                Assert.That(zone.PreviewSize, Is.Null);
+                Assert.That(snapshots, Has.All.Matches<(bool Accepted, string Hint, DiagramSize Preview)>(value => value.Accepted == (value.Preview is not null)
                     && (!value.Accepted || value.Hint is null)));
             }
         }
@@ -115,7 +257,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(owner.CanAddElements, Is.False);
                 Assert.That(zone.AcceptsCurrent, Is.False);
                 Assert.That(zone.CurrentDropHint, Is.EqualTo(owner.ElementDropRejectionReason).And.Not.EqualTo(navigationHint));
-                Assert.That(zone.PreviewStyle, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Null);
             }
 
             owner.IsReadOnly = true;
@@ -152,7 +294,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(changes, Is.Zero);
                 Assert.That(zone.AcceptsCurrent, Is.False);
                 Assert.That(zone.CurrentDropHint, Is.Null);
-                Assert.That(zone.PreviewStyle, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Null);
             }
         }
 
@@ -184,7 +326,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(first, Is.Not.SameAs(second));
                 Assert.That(first.AcceptsCurrent, Is.False);
                 Assert.That(second.AcceptsCurrent, Is.True);
-                Assert.That(second.PreviewStyle, Is.EqualTo("width:120px;height:80px"));
+                Assert.That(second.PreviewSize, Is.EqualTo(new DiagramSize(120, 80)));
                 Assert.That(changes, Is.Zero);
                 Assert.That(session.Current, Is.SameAs(payload));
             }

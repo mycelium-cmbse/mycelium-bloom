@@ -84,7 +84,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(new[] { initial, afterStart, afterEnd }, Is.EqualTo(new[] { initial, initial, initial }));
                 Assert.That(zone.Instance.AcceptsCurrent, Is.False);
                 Assert.That(zone.Instance.CurrentDropHint, Is.Null);
-                Assert.That(zone.Instance.PreviewStyle, Is.Null);
+                Assert.That(zone.Instance.PreviewSize, Is.Null);
                 Assert.That(nested.Projection.Nodes, Is.Empty);
             }
         }
@@ -136,31 +136,36 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public async Task VerifyDiagramFeedbackRejectsAResultWithoutOccurrenceIdentity()
+        public void VerifyPlacementContractReturnsTypedSuccessAndRejection()
         {
             using var selection = new ContextAwareService();
-            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
-            using var renderer = this.diagrams.CreateRenderer(owner);
-            renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
-            var target = new Mock<IDiagramViewModel>(MockBehavior.Strict);
-            target.Setup(value => value.CanAccept(It.IsAny<ElementDragPayload>())).Returns(true);
-            target.SetupGet(value => value.Viewport).Returns(owner.Viewport);
-            target.SetupGet(value => value.ElementDropRejectionReason).Returns((string)null);
-            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
-            var feedback = 0;
-            using var zone = this.Render<DiagramDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
-                .Add(value => value.Renderer, renderer).Add(value => value.ChildContent, _ => _ => { })
-                .Add(value => value.DropAccepted, (Guid _) => feedback++));
-            var session = this.Services.GetRequiredService<IDragSession>();
-            await zone.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
-
-            await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs { ClientX = 30, ClientY = 40 })),
-                Throws.InvalidOperationException.With.Message.EqualTo("A diagram drop must return its placement result."));
+            using var provider = DiagramTestServices.CreateCollection(selection).BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(new DiagramProjection([], []));
+            IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult> typed = owner;
+            IDropTarget<ElementDragPayload, DiagramPoint, DropResult> covariant = typed;
+            var element = new PartUsage();
+            var payload = new ElementDragPayload(element);
+            DiagramPlacementResult accepted = typed.Accept(payload, new DiagramPoint(30, 40));
+            var occurrence = owner.Projection.Nodes[0].Occurrence;
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(session.Current, Is.Null);
-                Assert.That(feedback, Is.Zero);
+                Assert.That(covariant, Is.SameAs(typed));
+                Assert.That(accepted.IsAccepted, Is.True);
+                Assert.That(accepted.OccurrenceId, Is.EqualTo(occurrence.Id));
+                Assert.That(occurrence.Element, Is.SameAs(element));
+            }
+
+            owner.IsReadOnly = true;
+            DiagramPlacementResult rejected = typed.Accept(payload, new DiagramPoint(50, 60));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rejected.IsAccepted, Is.False);
+                Assert.That(rejected.OccurrenceId, Is.EqualTo(Guid.Empty));
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(1));
+                Assert.That(owner.Projection.Nodes[0].Occurrence, Is.SameAs(occurrence));
             }
         }
 
@@ -770,20 +775,23 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         {
             using var selection = new ContextAwareService();
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
-            using var renderer = this.diagrams.CreateRenderer(owner);
-            using var zone = this.CreateDropZone(owner, renderer);
             owner.SetViewport(owner.Viewport.PanX, owner.Viewport.PanY, zoom);
+            this.SetRendererInfo(new RendererInfo("Server", true));
+            this.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
+            this.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
+            this.JSInterop.Mode = JSRuntimeMode.Loose;
+            using var canvas = this.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
             var session = this.Services.GetRequiredService<IDragSession>();
             var payload = new ElementDragPayload(new PartUsage());
-            await zone.InvokeAsync(() => session.Begin(payload));
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
+            await canvas.InvokeAsync(() => session.Begin(payload));
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.Find(".diagram-drop-preview").GetAttribute("style"), Is.EqualTo(expected)));
 
-            await zone.InvokeAsync(() => owner.IsReadOnly = true);
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
-            await zone.InvokeAsync(() => owner.IsReadOnly = false);
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.EqualTo(expected)));
-            await zone.InvokeAsync(() => session.End(payload));
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.PreviewStyle, Is.Null));
+            await canvas.InvokeAsync(() => owner.IsReadOnly = true);
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-preview"), Is.Empty));
+            await canvas.InvokeAsync(() => owner.IsReadOnly = false);
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.Find(".diagram-drop-preview").GetAttribute("style"), Is.EqualTo(expected)));
+            await canvas.InvokeAsync(() => session.End(payload));
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-preview"), Is.Empty));
             Assert.That(owner.Projection.Nodes, Is.Empty);
         }
 

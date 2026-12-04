@@ -21,56 +21,67 @@ namespace Mycelium.Bloom.ViewModel.DragAndDrop
     using ReactiveUI;
     using ReactiveUI.Primitives.Concurrency;
 
-    /// <summary>Owns derived presentation and operation revalidation for one mounted typed target.</summary>
-    /// <typeparam name="TPayload">The supported application payload.</typeparam>
-    public abstract class DropZoneViewModel<TPayload> : DisposableViewModel where TPayload : DragPayload
+    /// <summary>Owns reactive acceptance and typed execution for one mounted application target.</summary>
+    /// <typeparam name="TPayload">The supported payload.</typeparam>
+    /// <typeparam name="TLocation">The native target location.</typeparam>
+    /// <typeparam name="TResult">The exact application result.</typeparam>
+    /// <typeparam name="TTarget">The borrowed target's presentation and operation contract.</typeparam>
+    public class DropZoneViewModel<TPayload, TLocation, TResult, TTarget> : DisposableViewModel
+        where TPayload : DragPayload where TResult : DropResult where TTarget : class, IDropTarget<TPayload, TLocation, TResult>
     {
-        /// <summary>The borrowed circuit session, never forwarded as rendering state.</summary>
+        /// <summary>The borrowed circuit session.</summary>
         private readonly IDragSession session;
 
-        /// <summary>Owns native availability supplied by this mount.</summary>
+        /// <summary>Owns this mount's native availability.</summary>
         private readonly BehaviorSubject<bool> nativeAvailability = new(false);
 
         /// <summary>Publishes meaningful acceptance changes.</summary>
-        private ObservableAsPropertyHelper<bool> acceptsCurrent;
+        private readonly ObservableAsPropertyHelper<bool> acceptsCurrent;
 
-        /// <summary>Publishes meaningful rejection-feedback changes.</summary>
-        private ObservableAsPropertyHelper<string> currentDropHint;
-
-        /// <summary>Publishes meaningful preview-presentation changes.</summary>
-        private ObservableAsPropertyHelper<string> previewStyle;
-
-        /// <summary>Rejects late work after the mount or target is replaced.</summary>
+        /// <summary>Rejects late operations after disposal.</summary>
         private bool disposed;
 
-        /// <summary>Gets the target borrowed for this mounted lifetime.</summary>
-        public IDropTarget<TPayload> Target { get; }
+        /// <summary>Gets the single authoritative target borrowed by this mount.</summary>
+        public TTarget Target { get; }
 
-        /// <summary>Gets whether the current typed operation can be accepted by this mount.</summary>
+        /// <summary>Gets whether the current operation is accepted.</summary>
         public bool AcceptsCurrent => !this.disposed && this.acceptsCurrent.Value;
 
-        /// <summary>Gets target-specific feedback for a rejected internal drag.</summary>
-        public string CurrentDropHint => this.disposed ? null : this.currentDropHint.Value;
-
-        /// <summary>Gets target-specific preview styling only when appropriate for the current drag.</summary>
-        public string PreviewStyle => this.disposed ? null : this.previewStyle.Value;
-
-        /// <summary>Gets the actual typed operation without publishing raw session changes to rendering.</summary>
+        /// <summary>Gets the captured payload without publishing raw session values to rendering.</summary>
         internal TPayload CurrentPayload => this.disposed ? null : this.session.Current as TPayload;
 
-        /// <summary>Creates mount-owned derived state over required caller-owned services.</summary>
-        /// <param name="session">The circuit-owned canonical payload session.</param>
-        /// <param name="target">The authoritative application target for this lifetime.</param>
-        protected DropZoneViewModel(IDragSession session, IDropTarget<TPayload> target)
+        /// <summary>Gets shared notifications used to derive specialized presentation coherently.</summary>
+        protected IObservable<Unit> PresentationChanges { get; }
+
+        /// <summary>Creates fully initialized acceptance and observation ownership.</summary>
+        /// <param name="session">The required circuit-owned session.</param>
+        /// <param name="target">The required borrowed typed target.</param>
+        public DropZoneViewModel(IDragSession session, TTarget target)
         {
             ArgumentNullException.ThrowIfNull(session);
             ArgumentNullException.ThrowIfNull(target);
             this.session = session;
             this.Target = target;
+            var changes = this.session.WhenAnyValue(value => value.Current).Select(_ => Unit.Default)
+                .Merge(this.Target.WhenAnyPropertyChanged().Select(_ => Unit.Default))
+                .Merge(this.nativeAvailability.Select(_ => Unit.Default)).Synchronize();
+            var publication = Observable.Create<Unit>(observer => changes.Subscribe(change =>
+            {
+                using (this.DelayChangeNotifications())
+                {
+                    observer.OnNext(change);
+                }
+            }, observer.OnError, observer.OnCompleted)).Replay(1);
+            this.PresentationChanges = publication;
+            this.acceptsCurrent = publication.Select(_ => this.CanAccept(this.CurrentPayload))
+                .ToProperty(this, value => value.AcceptsCurrent, scheduler: ImmediateSequencer.Instance);
+            this.Disposables.Add(this.acceptsCurrent);
+            this.Disposables.Add(publication.Connect());
+            this.Disposables.Add(this.nativeAvailability);
         }
 
-        /// <summary>Updates native availability without making it an independent application permission.</summary>
-        /// <param name="available">Whether this mount's native resources and gesture ownership permit a drop.</param>
+        /// <summary>Forwards native readiness without deriving application policy.</summary>
+        /// <param name="available">Whether this mount's renderer and gesture ownership permit native processing.</param>
         public void SetNativeAvailability(bool available)
         {
             if (!this.disposed && this.nativeAvailability.Value != available)
@@ -79,50 +90,33 @@ namespace Mycelium.Bloom.ViewModel.DragAndDrop
             }
         }
 
-        /// <summary>Checks live session identity, mount ownership and application policy.</summary>
-        /// <param name="payload">The exact operation captured by the native event.</param>
-        /// <returns>Whether that operation can still be accepted.</returns>
-        internal bool CanAccept(TPayload payload) => !this.disposed && payload is not null && this.nativeAvailability.Value
-            && ReferenceEquals(payload, this.session.Current) && this.Target.CanAccept(payload);
-
-        /// <summary>Completes only the captured operation, including after this mount is disposed.</summary>
-        /// <param name="payload">The operation whose native processing ended.</param>
-        internal void End(TPayload payload) => this.session.End(payload);
-
-        /// <summary>Initializes shared derived publication after the specialized constructor has established its inputs.</summary>
-        protected void Initialize()
+        /// <summary>Revalidates and performs an operation, completing only its captured session in all cases.</summary>
+        /// <param name="payload">The exact payload captured before native coordinate resolution.</param>
+        /// <param name="location">The resolved target-specific location.</param>
+        /// <returns>The typed target result, or null when no operation can be executed.</returns>
+        public TResult Drop(TPayload payload, TLocation location)
         {
-            var changes = this.session.WhenAnyValue(value => value.Current).Select(_ => Unit.Default)
-                .Merge(this.Target.WhenAnyPropertyChanged().Select(_ => Unit.Default))
-                .Merge(this.nativeAvailability.Select(_ => Unit.Default)).Synchronize()
-                .Select(_ => this.CurrentPayload is { } payload ? this.CreatePresentation(this.CanAccept(payload)) : default)
-                .DistinctUntilChanged();
-            var presentations = Observable.Create<Presentation>(observer => changes.Subscribe(presentation =>
+            try
             {
-                using (this.DelayChangeNotifications())
-                {
-                    observer.OnNext(presentation);
-                }
-            }, observer.OnError, observer.OnCompleted)).Publish();
-            this.acceptsCurrent = presentations.Select(value => value.AcceptsCurrent)
-                .ToProperty(this, value => value.AcceptsCurrent, scheduler: ImmediateSequencer.Instance);
-            this.Disposables.Add(this.acceptsCurrent);
-            this.currentDropHint = presentations.Select(value => value.Hint)
-                .ToProperty(this, value => value.CurrentDropHint, scheduler: ImmediateSequencer.Instance);
-            this.Disposables.Add(this.currentDropHint);
-            this.previewStyle = presentations.Select(value => value.PreviewStyle)
-                .ToProperty(this, value => value.PreviewStyle, scheduler: ImmediateSequencer.Instance);
-            this.Disposables.Add(this.previewStyle);
-            this.Disposables.Add(presentations.Connect());
-            this.Disposables.Add(this.nativeAvailability);
+                return this.CanAccept(payload) ? this.Target.Accept(payload, location) : null;
+            }
+            finally
+            {
+                this.Cancel(payload);
+            }
         }
 
-        /// <summary>Projects target-specific presentation from the authoritative current acceptance decision.</summary>
-        /// <param name="accepted">Whether live application and native ownership checks permit placement.</param>
-        /// <returns>The coherent presentation for this target.</returns>
-        protected abstract Presentation CreatePresentation(bool accepted);
+        /// <summary>Completes a captured operation that cannot reach drop execution.</summary>
+        /// <param name="payload">The exact operation cancelled at the native boundary.</param>
+        internal void Cancel(TPayload payload) => this.session.End(payload);
 
-        /// <summary>Releases only resources owned by this mounted presentation.</summary>
+        /// <summary>Checks current payload, native ownership, lifetime and application policy.</summary>
+        /// <param name="payload">The captured typed operation.</param>
+        /// <returns>Whether this mount can execute it now.</returns>
+        private bool CanAccept(TPayload payload) => !this.disposed && payload is not null && this.nativeAvailability.Value
+            && ReferenceEquals(payload, this.session.Current) && this.Target.CanAccept(payload);
+
+        /// <summary>Releases only this mount's owned observations.</summary>
         /// <param name="disposing">Whether managed observations are being released.</param>
         protected override void Dispose(bool disposing)
         {
@@ -135,11 +129,5 @@ namespace Mycelium.Bloom.ViewModel.DragAndDrop
             this.nativeAvailability.OnNext(false);
             base.Dispose(disposing);
         }
-
-        /// <summary>Publishes acceptance, feedback and preview as one derived snapshot.</summary>
-        /// <param name="AcceptsCurrent">Whether the current operation is accepted.</param>
-        /// <param name="Hint">The optional rejection hint.</param>
-        /// <param name="PreviewStyle">The optional target-specific preview styling.</param>
-        protected readonly record struct Presentation(bool AcceptsCurrent, string Hint, string PreviewStyle);
     }
 }

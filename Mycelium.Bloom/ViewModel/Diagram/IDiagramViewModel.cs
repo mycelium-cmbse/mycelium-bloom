@@ -17,7 +17,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>Exposes tab-owned diagram presentation without transferring ownership to a renderer.</summary>
-    public interface IDiagramViewModel : IDropTarget<ElementDragPayload, DiagramPoint>, IDisposable
+    public interface IDiagramViewModel : IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>, IDisposable
     {
         /// <summary>Gets this diagram's retained pointer mode.</summary>
         IDiagramToolState Tools { get; }

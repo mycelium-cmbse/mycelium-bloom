@@ -13,14 +13,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     using Microsoft.AspNetCore.Components.Web;
 
     using Mycelium.Bloom.Components.UI.Common.DragAndDrop;
-    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.ViewModel.Diagram;
-    using Mycelium.Bloom.ViewModel.DragAndDrop;
 
     /// <summary>Adapts a native diagram mount to the shared typed drop lifecycle without adding DOM.</summary>
-    public partial class DiagramDropZone : DropZoneBase<ElementDragPayload, DiagramPoint>
+    public partial class DiagramDropZone : DropZoneBase<ElementDragPayload, DiagramPoint, DiagramPlacementResult, IDiagramViewModel, DiagramDropZoneViewModel>
     {
         /// <summary>The native event owner currently attached to this component.</summary>
         private IDiagramRenderer observedRenderer;
@@ -28,10 +26,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets or sets the required factory for caller-owned mount presentation.</summary>
         [Inject]
         private Func<IDiagramViewModel, DiagramDropZoneViewModel> CreateDropZone { get; set; }
-
-        /// <summary>Gets or sets the authoritative diagram target borrowed by this mount.</summary>
-        [Parameter, EditorRequired]
-        public IDiagramViewModel Target { get; set; }
 
         /// <summary>Gets or sets the caller-owned current native renderer.</summary>
         [Parameter, EditorRequired]
@@ -45,23 +39,23 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         [Parameter]
         public EventCallback<Guid> DropAccepted { get; set; }
 
-        /// <summary>Gets the existing typed target without a second owner.</summary>
-        protected override IDropTarget<ElementDragPayload, DiagramPoint> DropTarget => this.Target;
+        /// <summary>Gets the diagram's derived rejection hint.</summary>
+        public string CurrentDropHint => this.ViewModel.CurrentDropHint;
+
+        /// <summary>Gets the diagram's scaled preview dimensions.</summary>
+        public DiagramSize PreviewSize => this.ViewModel.PreviewSize;
 
         /// <summary>Gets native mount availability independently of the application's placement policy.</summary>
         protected override bool IsNativeAvailable => this.Renderer is not null && !this.Renderer.Pointer.IsInteracting;
 
         /// <summary>Creates one independently disposable presentation through the registered factory.</summary>
         /// <returns>The presentation owned by this mounted target.</returns>
-        protected override DropZoneViewModel<ElementDragPayload> CreateViewModel() => this.CreateDropZone(this.Target);
+        protected override DiagramDropZoneViewModel CreateViewModel(IDiagramViewModel target) => this.CreateDropZone(target);
 
         /// <summary>Forwards the diagram's explicit successful placement identity without inspecting the projection.</summary>
         /// <param name="result">The accepted application result returned by this diagram.</param>
         /// <returns>Completion of the existing occurrence feedback callback.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when a diagram returns a result without placement identity.</exception>
-        protected override Task NotifyAcceptedAsync(DropResult result) => result is DiagramPlacementResult placement
-            ? this.DropAccepted.InvokeAsync(placement.OccurrenceId)
-            : throw new InvalidOperationException("A diagram drop must return its placement result.");
+        protected override Task NotifyAcceptedAsync(DiagramPlacementResult result) => this.DropAccepted.InvokeAsync(result.OccurrenceId);
 
         /// <summary>Forwards native gesture availability without a separate rendering subscription.</summary>
         protected override void OnParametersSet()
