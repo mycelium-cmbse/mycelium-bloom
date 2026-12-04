@@ -28,6 +28,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.Tests.Common;
+    using Mycelium.Bloom.ViewModel.DragAndDrop;
 
     using SysML2.NET.Core.POCO.Systems.Parts;
 
@@ -174,6 +175,35 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         }
 
         [Test]
+        public async Task VerifyRejectedZonesDoNotRenderForSessionChanges()
+        {
+            var accepted = this.RenderZone(CreateTarget(() => true).Object);
+            var rejected = this.RenderZone(CreateTarget(() => false).Object);
+            var initial = rejected.Instance.Rendered;
+            var payload = new ElementDragPayload(new PartUsage());
+            await accepted.InvokeAsync(() => this.Session.Begin(payload));
+            var afterStart = rejected.Instance.Rendered;
+            await accepted.InvokeAsync(() => this.Session.End(payload));
+            var afterEnd = rejected.Instance.Rendered;
+
+            Assert.That(new[] { initial, afterStart, afterEnd }, Is.EqualTo(new[] { initial, initial, initial }));
+        }
+
+        [Test]
+        public void VerifyCallerCannotShareTheMountOwnedViewModel()
+        {
+            var target = CreateTarget(() => true);
+            using var supplied = new TestDropZoneViewModel(this.Session, target.Object);
+            supplied.SetNativeAvailability(true);
+
+            Assert.That(() => this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.ViewModel, supplied)), Throws.InvalidOperationException);
+
+            this.Session.Begin(new ElementDragPayload(new PartUsage()));
+            Assert.That(supplied.AcceptsCurrent, Is.True);
+        }
+
+        [Test]
         public async Task VerifyAcceptanceFollowsSessionAndReactiveTargetWithoutDragoverCallbacks()
         {
             var permitted = true;
@@ -228,8 +258,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         {
             var payload = new ElementDragPayload(new PartUsage());
             var target = CreateTarget(() => true);
-            target.Setup(value => value.Accept(payload, new DiagramPoint(123.328125, -45.666))).Returns(true);
-            var zone = this.RenderZone(target.Object);
+            var result = new DropResult(true);
+            target.Setup(value => value.Accept(payload, new DiagramPoint(123.328125, -45.666))).Returns(result);
+            DropResult received = null;
+            var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.DropAccepted, (DropResult accepted) => received = accepted));
             await zone.InvokeAsync(() => this.Session.Begin(payload));
             await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs { ClientX = 123.328125, ClientY = -45.666 }));
 
@@ -237,7 +270,24 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             {
                 target.Verify(value => value.Accept(payload, new DiagramPoint(123.328125, -45.666)), Times.Once);
                 Assert.That(this.Session.Current, Is.Null);
+                Assert.That(received, Is.SameAs(result));
             }
+        }
+
+        [Test]
+        public void VerifyPresentationRequiresOnlyReactiveAcceptance()
+        {
+            var target = new Mock<IDropTarget<ElementDragPayload>>(MockBehavior.Strict);
+            var payload = new ElementDragPayload(new PartUsage());
+            target.Setup(value => value.CanAccept(payload)).Returns(true);
+            using var viewModel = new TestDropZoneViewModel(this.Session, target.Object);
+            viewModel.SetNativeAvailability(true);
+            this.Session.Begin(payload);
+
+            Assert.That(viewModel.AcceptsCurrent, Is.True);
+
+            this.Session.End(payload);
+            Assert.That(viewModel.AcceptsCurrent, Is.False);
         }
 
         [Test]
@@ -267,10 +317,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         public async Task VerifyDropFeedbackRequiresSuccessfulTargetAcceptance(bool accepted)
         {
             var target = CreateTarget(() => true);
-            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(accepted);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(new DropResult(accepted));
             var feedback = 0;
             var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
-                .Add(value => value.DropAccepted, () => feedback++));
+                .Add(value => value.DropAccepted, (DropResult result) => feedback++));
             await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
             await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
@@ -286,9 +336,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         public async Task VerifyUnexpectedFeedbackFailureRemainsObservableAndEndsTheSession()
         {
             var target = CreateTarget(() => true);
-            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(true);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
             var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
-                .Add(value => value.DropAccepted, () => throw new InvalidOperationException("feedback failed")));
+                .Add(value => value.DropAccepted, (DropResult result) => throw new InvalidOperationException("feedback failed")));
             await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
             await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs())),
                 Throws.InvalidOperationException.With.Message.EqualTo("feedback failed"));
@@ -329,6 +379,39 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             {
                 Assert.That(this.Session.Current, Is.Null);
                 target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Never);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyAcceptedOperationCannotNotifyAReplacedOrDisposedMount(bool replace)
+        {
+            var target = CreateTarget(() => true);
+            IRenderedComponent<TestDropZone> zone = null;
+            var feedback = 0;
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(() =>
+            {
+                if (replace)
+                {
+                    zone.Render(parameters => parameters.Add(value => value.Target, CreateTarget(() => true).Object));
+                }
+                else
+                {
+                    zone.Instance.Dispose();
+                }
+
+                return new DropResult(true);
+            });
+            zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.DropAccepted, (DropResult result) => feedback++));
+            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(feedback, Is.Zero);
+                Assert.That(this.Session.Current, Is.Null);
+                target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Once);
             }
         }
 
@@ -401,11 +484,26 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
 
         public sealed class TestDropZone : DropZoneBase<ElementDragPayload, DiagramPoint>
         {
+            [Inject]
+            private IDragSession Session { get; set; }
+
+            [Parameter]
+            public IDropTarget<ElementDragPayload, DiagramPoint> Target { get; set; }
+
+            [Parameter]
+            public EventCallback<DropResult> DropAccepted { get; set; }
+
+            protected override IDropTarget<ElementDragPayload, DiagramPoint> DropTarget => this.Target;
+
+            protected override DropZoneViewModel<ElementDragPayload> CreateViewModel() => new TestDropZoneViewModel(this.Session, this.Target);
+
             public TaskCompletionSource<DiagramPoint> Location { get; set; }
 
             public int LocationRequests { get; private set; }
 
             public int Rendered { get; private set; }
+
+            protected override Task NotifyAcceptedAsync(DropResult result) => this.DropAccepted.InvokeAsync(result);
 
             protected override ValueTask<DiagramPoint> ResolveLocation(DragEventArgs args)
             {
@@ -420,6 +518,16 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
                 builder.AddContent(1, this.AcceptsCurrent.ToString());
                 builder.CloseElement();
             }
+        }
+
+        private sealed class TestDropZoneViewModel : DropZoneViewModel<ElementDragPayload>
+        {
+            public TestDropZoneViewModel(IDragSession session, IDropTarget<ElementDragPayload> target) : base(session, target)
+            {
+                this.Initialize();
+            }
+
+            protected override Presentation CreatePresentation(bool accepted) => new(accepted, null, null);
         }
     }
 }

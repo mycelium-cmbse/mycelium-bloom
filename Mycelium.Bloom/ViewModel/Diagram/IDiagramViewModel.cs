@@ -40,11 +40,14 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="element">The borrowed Browser element.</param>
         /// <param name="x">The finite horizontal model-space position.</param>
         /// <param name="y">The finite vertical model-space position.</param>
-        /// <returns>Whether this view accepted the graphical addition.</returns>
-        bool AddElement(IElement element, double x, double y);
+        /// <returns>The exact accepted graphical occurrence identity, or a rejected result.</returns>
+        DiagramPlacementResult AddElement(IElement element, double x, double y);
 
         /// <summary>Gets whether the current tool and editing policy permit element placement.</summary>
         bool CanAddElements { get; }
+
+        /// <summary>Gets the authoritative explanation when placement policy rejects elements.</summary>
+        string ElementDropRejectionReason { get; }
 
         /// <summary>Updates permitted occurrence dimensions without changing canonical data.</summary>
         /// <param name="occurrenceId">The view-local occurrence identity.</param>

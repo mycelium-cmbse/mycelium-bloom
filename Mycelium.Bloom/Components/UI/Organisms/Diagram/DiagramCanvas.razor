@@ -26,8 +26,7 @@
         {
             <div class="diagram-view-frame">«view» @name</div>
         }
-        <DiagramDropZone Target="this.ViewModel" Renderer="this.renderer" Zoom="this.ViewModel.Viewport.Zoom"
-                         RejectionHint="@this.ElementDropHint"
+        <DiagramDropZone Target="this.ViewModel" Renderer="this.renderer"
                          DropAccepted="this.ElementPlaced" Context="dropZone" @key="this.renderer">
             <div class="general-diagram-canvas" @onkeydown="this.KeyDown" @onkeyup="this.KeyUp" @onfocusin="this.FocusIn" @onfocusout="this.FocusOut"
                  @ondrop="dropZone.DropAsync" @ondragover:preventDefault="dropZone.AcceptsCurrent"

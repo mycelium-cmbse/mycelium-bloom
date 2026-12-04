@@ -85,6 +85,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         {
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), new ContextAwareService());
             var pointer = new Mock<IDiagramPointerBehavior>(MockBehavior.Strict);
+            pointer.SetupGet(value => value.IsInteracting).Returns(false);
             pointer.SetupGet(value => value.Cursor).Returns("crosshair");
             pointer.SetupGet(value => value.Preview).Returns((Microsoft.AspNetCore.Components.RenderFragment)null);
             var renderer = new Mock<IDiagramRenderer>(MockBehavior.Strict);

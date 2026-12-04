@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 {
     using System;
     using System.Collections.Generic;
+    using System.Collections.Immutable;
     using System.Linq;
     using System.Threading.Tasks;
 
@@ -60,6 +61,110 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         public void DisposeDiagramServices() => this.diagrams.Dispose();
 
         [Test]
+        public async Task VerifyNestedReadOnlyDropZoneDoesNotRenderForSessionChanges()
+        {
+            using var selection = new ContextAwareService();
+            var projection = DiagramTestFactory.Create([new PartUsage()]);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            var nested = owner.GetNestedView(projection.Nodes[0].Occurrence.Id, new DiagramProjection([], []));
+            Assert.That(nested.IsReadOnly, Is.True);
+            this.SetRendererInfo(new RendererInfo("Static", false));
+            using var canvas = this.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, nested).Add(value => value.IsNested, true));
+            var zone = canvas.FindComponent<DiagramDropZone>();
+            var initial = zone.RenderCount;
+            var session = this.Services.GetRequiredService<IDragSession>();
+            var payload = new ElementDragPayload(new PartUsage());
+            await canvas.InvokeAsync(() => session.Begin(payload));
+            var afterStart = zone.RenderCount;
+            await canvas.InvokeAsync(() => session.End(payload));
+            var afterEnd = zone.RenderCount;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(new[] { initial, afterStart, afterEnd }, Is.EqualTo(new[] { initial, initial, initial }));
+                Assert.That(zone.Instance.AcceptsCurrent, Is.False);
+                Assert.That(zone.Instance.CurrentDropHint, Is.Null);
+                Assert.That(zone.Instance.PreviewStyle, Is.Null);
+                Assert.That(nested.Projection.Nodes, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task VerifyReorderedProjectorReturnsExactOccurrenceForRepeatedPlacementFeedback()
+        {
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var initial = DiagramTestFactory.Create([element]);
+            using var provider = DiagramTestServices.CreateCollection(selection)
+                .AddSingleton<IDiagramElementProjector>(services =>
+                    new PrependingProjector(services.GetServices<IDiagramNodeFactory>(), services.GetServices<IDiagramEdgeFactory>()))
+                .BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(initial);
+            owner.SetViewport(0, 0, 1);
+            using var renderer = this.diagrams.CreateRenderer(owner);
+            renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
+            var feedback = new List<Guid>();
+            using var zone = this.Render<DiagramDropZone>(parameters => parameters.Add(value => value.Target, owner)
+                .Add(value => value.Renderer, renderer).Add(value => value.ChildContent, _ => _ => { })
+                .Add(value => value.DropAccepted, (Guid id) => feedback.Add(id)));
+            var firstAccepted = await this.DropAsync(zone, element, 30.125, 45.25);
+            var firstOccurrence = owner.Projection.Nodes[0].Occurrence;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstAccepted, Is.True);
+                Assert.That(feedback, Is.EqualTo(new[] { firstOccurrence.Id }));
+                Assert.That(firstOccurrence.Element, Is.SameAs(element));
+                Assert.That(firstOccurrence.X, Is.EqualTo(30.125));
+                Assert.That(firstOccurrence.Y, Is.EqualTo(45.25));
+                Assert.That(owner.Projection.Nodes[^1], Is.SameAs(initial.Nodes[0]));
+            }
+
+            var secondAccepted = await this.DropAsync(zone, element, 60.25, 70.5);
+            var secondOccurrence = owner.Projection.Nodes[0].Occurrence;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(secondAccepted, Is.True);
+                Assert.That(secondOccurrence.Element, Is.SameAs(element));
+                Assert.That(secondOccurrence.Id, Is.Not.EqualTo(firstOccurrence.Id));
+                Assert.That(feedback, Is.EqualTo(new[] { firstOccurrence.Id, secondOccurrence.Id }));
+                Assert.That(owner.Projection.Nodes[1].Occurrence, Is.SameAs(firstOccurrence));
+                Assert.That(owner.Projection.Nodes[^1], Is.SameAs(initial.Nodes[0]));
+            }
+        }
+
+        [Test]
+        public async Task VerifyDiagramFeedbackRejectsAResultWithoutOccurrenceIdentity()
+        {
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
+            using var renderer = this.diagrams.CreateRenderer(owner);
+            renderer.Diagram.SetContainer(new Rectangle(0, 0, 1000, 700));
+            var target = new Mock<IDiagramViewModel>(MockBehavior.Strict);
+            target.Setup(value => value.CanAccept(It.IsAny<ElementDragPayload>())).Returns(true);
+            target.SetupGet(value => value.Viewport).Returns(owner.Viewport);
+            target.SetupGet(value => value.ElementDropRejectionReason).Returns((string)null);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
+            var feedback = 0;
+            using var zone = this.Render<DiagramDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.Renderer, renderer).Add(value => value.ChildContent, _ => _ => { })
+                .Add(value => value.DropAccepted, (Guid _) => feedback++));
+            var session = this.Services.GetRequiredService<IDragSession>();
+            await zone.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+
+            await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs { ClientX = 30, ClientY = 40 })),
+                Throws.InvalidOperationException.With.Message.EqualTo("A diagram drop must return its placement result."));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(session.Current, Is.Null);
+                Assert.That(feedback, Is.Zero);
+            }
+        }
+
+        [Test]
         public void VerifyPlacementAvailabilityFollowsLiveToolAndEditingPolicy()
         {
             using var selection = new ContextAwareService();
@@ -67,7 +172,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var observed = new List<bool>();
             using var subscription = owner.WhenAnyValue(view => view.CanAddElements).Subscribe(observed.Add);
             owner.IsReadOnly = true;
-            Assert.That(owner.AddElement(new PartUsage(), 10, 20), Is.False);
+            Assert.That(owner.AddElement(new PartUsage(), 10, 20).IsAccepted, Is.False);
             owner.IsReadOnly = false;
             owner.Tools.TryActivate(DiagramToolDefaults.Pan);
             owner.Tools.TryActivate(DiagramToolDefaults.Move);
@@ -94,7 +199,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var element = new PartUsage();
             Assert.That(owner.Tools.Active.Tool, Is.SameAs(tool));
 
-            var added = owner.AddElement(element, 30, 40);
+            var added = owner.AddElement(element, 30, 40).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -136,7 +241,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             owner.Tools.Temporary = navigation;
 
-            var denied = owner.AddElement(element, 30, 40);
+            var denied = owner.AddElement(element, 30, 40).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -157,7 +262,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(observed, Is.EqualTo((bool[])[true, false, true]));
             }
 
-            var added = owner.AddElement(element, 30, 40);
+            var added = owner.AddElement(element, 30, 40).IsAccepted;
             Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(1));
 
             using (Assert.EnterMultipleScope())
@@ -195,7 +300,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             owner.IsReadOnly = readOnly;
             selection.LifecycleState = lifecycle;
 
-            var added = owner.AddElement(element, 30, 40);
+            var added = owner.AddElement(element, 30, 40).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -210,7 +315,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             owner.Tools.Temporary = owner.Tools.Navigation;
             owner.Tools.Temporary = null;
 
-            var stillDenied = owner.AddElement(element, 30, 40);
+            var stillDenied = owner.AddElement(element, 30, 40).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -367,8 +472,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var target = new PartUsage();
             var relationship = new Redefinition { RedefiningFeature = source, RedefinedFeature = target };
             using var owner = this.diagrams.CreateViewModel(DiagramTestFactory.Create([source, target, relationship]), selection);
-            Assert.That(owner.AddElement(target, 300, 400), Is.True);
-            var added = owner.AddElement(source, 600, 400);
+            Assert.That(owner.AddElement(target, 300, 400).IsAccepted, Is.True);
+            var added = owner.AddElement(source, 600, 400).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -428,7 +533,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             owner.MoveNode(presentation.Occurrence.Id, 321, 654);
             var nested = owner.GetNestedView(presentation.Occurrence.Id, child);
             nested.SetViewport(12, 34, 0.5);
-            Assert.That(owner.AddElement(element, -80, 90), Is.True);
+            Assert.That(owner.AddElement(element, -80, 90).IsAccepted, Is.True);
 
             using (Assert.EnterMultipleScope())
             {
@@ -462,7 +567,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             }
             var owned = package.OwnedRelationship.ToArray();
             using var owner = this.diagrams.CreateViewModel(DiagramTestFactory.Create([source]), selection);
-            Assert.That(owner.AddElement(target, 300, 400), Is.True);
+            Assert.That(owner.AddElement(target, 300, 400).IsAccepted, Is.True);
             var edge = owner.Projection.Edges.Single();
 
             using (Assert.EnterMultipleScope())
@@ -474,7 +579,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(owner.Projection.HasOmittedContent, Is.False);
             }
 
-            var added = owner.AddElement(target, 600, 400);
+            var added = owner.AddElement(target, 600, 400).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -500,7 +605,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var projection = DiagramTestFactory.Create([source, target, relationship]);
             using var owner = this.diagrams.CreateViewModel(projection, selection);
 
-            var added = owner.AddElement(target, 600, 400);
+            var added = owner.AddElement(target, 600, 400).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -553,7 +658,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var siblingOwned = sibling.OwnedRelationship.ToArray();
             using var owner = this.diagrams.CreateViewModel(DiagramTestFactory.Create([source]), selection);
 
-            var added = owner.AddElement(target, 300, 400);
+            var added = owner.AddElement(target, 300, 400).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
@@ -581,7 +686,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
             owner.IsReadOnly = readOnly;
             owner.Tools.TryActivate(tool);
-            Assert.That(owner.AddElement(new PartUsage(), 30, 40), Is.EqualTo(accepted));
+            Assert.That(owner.AddElement(new PartUsage(), 30, 40).IsAccepted, Is.EqualTo(accepted));
         }
 
         [Test]
@@ -592,7 +697,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var projection = DiagramTestFactory.Create([element]);
             var invalid = projection with { Nodes = [projection.Nodes[0], projection.Nodes[0]] };
             var projector = new Mock<IDiagramElementProjector>(MockBehavior.Strict);
-            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40))).Returns(invalid);
+            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40), out It.Ref<Guid>.IsAny)).Returns(invalid);
             using var services = DiagramTestServices.CreateCollection(selection).AddSingleton(projector.Object).BuildServiceProvider();
             using var scope = services.CreateScope();
             using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(projection);
@@ -667,7 +772,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
             using var renderer = this.diagrams.CreateRenderer(owner);
             using var zone = this.CreateDropZone(owner, renderer);
-            zone.Render(parameters => parameters.Add(value => value.Zoom, zoom));
+            owner.SetViewport(owner.Viewport.PanX, owner.Viewport.PanY, zoom);
             var session = this.Services.GetRequiredService<IDragSession>();
             var payload = new ElementDragPayload(new PartUsage());
             await zone.InvokeAsync(() => session.Begin(payload));
@@ -691,15 +796,15 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(owner.AddElement(element, 1, 2), Is.False);
-                Assert.That(owner.AddElement(element, double.NaN, 2), Is.False);
-                Assert.That(owner.AddElement(null, 1, 2), Is.False);
+                Assert.That(owner.AddElement(element, 1, 2).IsAccepted, Is.False);
+                Assert.That(owner.AddElement(element, double.NaN, 2).IsAccepted, Is.False);
+                Assert.That(owner.AddElement(null, 1, 2).IsAccepted, Is.False);
                 Assert.That(owner.Projection, Is.SameAs(projection));
             }
             using var empty = this.diagrams.CreateViewModel(new DiagramProjection([], []), selection);
-            Assert.That(empty.AddElement(new ReferenceSubsetting(), 1, 2), Is.False);
+            Assert.That(empty.AddElement(new ReferenceSubsetting(), 1, 2).IsAccepted, Is.False);
             empty.Dispose();
-            Assert.That(empty.AddElement(element, 1, 2), Is.False);
+            Assert.That(empty.AddElement(element, 1, 2).IsAccepted, Is.False);
         }
 
         [Test]
@@ -710,7 +815,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var projection = DiagramTestFactory.Create([element]);
             var invalid = projection with { Nodes = projection.Nodes.Add(projection.Nodes[0]) };
             var projector = new Mock<IDiagramElementProjector>(MockBehavior.Strict);
-            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40))).Returns(invalid);
+            projector.Setup(value => value.AddElement(projection, element, new DiagramPoint(30, 40), out It.Ref<Guid>.IsAny)).Returns(invalid);
             using var provider = DiagramTestServices.CreateCollection(selection).AddSingleton(projector.Object).BuildServiceProvider();
             using var scope = provider.CreateScope();
             using var owner = scope.ServiceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(projection);
@@ -729,6 +834,22 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(selection.SelectedElement, Is.SameAs(element));
                 Assert.That(node.IsSelected, Is.True);
                 Assert.That(element.OwnedRelationship, Is.Empty);
+            }
+        }
+
+        private sealed class PrependingProjector(IEnumerable<IDiagramNodeFactory> nodes, IEnumerable<IDiagramEdgeFactory> edges) : GeneralViewProjector(nodes, edges)
+        {
+            public override DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position, out Guid occurrenceId)
+            {
+                var placed = base.AddElement(projection, element, position, out occurrenceId);
+
+                if (placed is null)
+                {
+                    return null;
+                }
+
+                var created = occurrenceId;
+                return placed with { Nodes = placed.Nodes.OrderBy(node => node.Occurrence.Id == created ? 0 : 1).ToImmutableArray() };
             }
         }
 

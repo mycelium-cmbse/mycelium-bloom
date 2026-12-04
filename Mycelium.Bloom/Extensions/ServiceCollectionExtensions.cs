@@ -119,6 +119,8 @@ namespace Mycelium.Bloom.Extensions
 
                 services.AddDiagramServices();
                 services.AddScoped<IDragSession, DragSession>();
+                services.AddScoped<Func<IDiagramViewModel, DiagramDropZoneViewModel>>(serviceProvider =>
+                    target => new DiagramDropZoneViewModel(serviceProvider.GetRequiredService<IDragSession>(), target));
 
                 services.AddScoped<IAssembler, Assembler>();
                 services.AddScoped<IDeSerializer, DeSerializer>();

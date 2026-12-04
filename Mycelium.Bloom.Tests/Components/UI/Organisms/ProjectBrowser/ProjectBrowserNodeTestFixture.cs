@@ -67,7 +67,6 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
             await sources[0].Find("button").TriggerEventAsync("ondragend", new DragEventArgs());
             var ended = sources.Select(source => source.RenderCount).ToArray();
-            NUnit.Framework.TestContext.Out.WriteLine($"source renders: initial={string.Join(',', initial)}; start={string.Join(',', started)}; end={string.Join(',', ended)}");
 
             using (Assert.EnterMultipleScope())
             {

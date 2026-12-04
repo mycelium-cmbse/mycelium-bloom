@@ -9,18 +9,30 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 {
-    using System.Globalization;
-
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
 
     using Mycelium.Bloom.Components.UI.Common.DragAndDrop;
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.DragAndDrop;
+    using Mycelium.Bloom.ViewModel.Diagram;
+    using Mycelium.Bloom.ViewModel.DragAndDrop;
 
     /// <summary>Adapts a native diagram mount to the shared typed drop lifecycle without adding DOM.</summary>
     public partial class DiagramDropZone : DropZoneBase<ElementDragPayload, DiagramPoint>
     {
+        /// <summary>The native event owner currently attached to this component.</summary>
+        private IDiagramRenderer observedRenderer;
+
+        /// <summary>Gets or sets the required factory for caller-owned mount presentation.</summary>
+        [Inject]
+        private Func<IDiagramViewModel, DiagramDropZoneViewModel> CreateDropZone { get; set; }
+
+        /// <summary>Gets or sets the authoritative diagram target borrowed by this mount.</summary>
+        [Parameter, EditorRequired]
+        public IDiagramViewModel Target { get; set; }
+
         /// <summary>Gets or sets the caller-owned current native renderer.</summary>
         [Parameter, EditorRequired]
         public IDiagramRenderer Renderer { get; set; }
@@ -29,26 +41,70 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         [Parameter, EditorRequired]
         public RenderFragment<DiagramDropZone> ChildContent { get; set; }
 
-        /// <summary>Gets or sets the authoritative viewport scale supplied by the diagram owner.</summary>
+        /// <summary>Gets or sets presentation feedback receiving only the exact accepted occurrence identity.</summary>
         [Parameter]
-        public double Zoom { get; set; } = 1;
+        public EventCallback<Guid> DropAccepted { get; set; }
 
-        /// <summary>Gets or sets the target owner's explanatory navigation hint; it never grants permission.</summary>
-        [Parameter]
-        public string RejectionHint { get; set; }
+        /// <summary>Gets the existing typed target without a second owner.</summary>
+        protected override IDropTarget<ElementDragPayload, DiagramPoint> DropTarget => this.Target;
 
-        /// <summary>Gets feedback only for a current internal element drag that this target cannot accept.</summary>
-        public string CurrentDropHint => this.ViewModel.Current is ElementDragPayload && !this.AcceptsCurrent ? this.RejectionHint : null;
+        /// <summary>Gets native mount availability independently of the application's placement policy.</summary>
+        protected override bool IsNativeAvailable => this.Renderer is not null && !this.Renderer.Pointer.IsInteracting;
 
-        /// <summary>Gets the shared initial occurrence rectangle only while the current payload is accepted.</summary>
-        public string PreviewStyle => this.AcceptsCurrent && double.IsFinite(this.Zoom) && this.Zoom > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"width:{DiagramLayoutMetrics.DefaultNodeWidth * this.Zoom}px;height:{DiagramLayoutMetrics.DefaultNodeHeight * this.Zoom}px")
-            : null;
+        /// <summary>Creates one independently disposable presentation through the registered factory.</summary>
+        /// <returns>The presentation owned by this mounted target.</returns>
+        protected override DropZoneViewModel<ElementDragPayload> CreateViewModel() => this.CreateDropZone(this.Target);
 
-        /// <summary>Prevents a native gesture from sharing mutation ownership with placement.</summary>
-        /// <param name="payload">The current canonical element payload.</param>
-        /// <returns>Whether application policy and the native mount permit placement.</returns>
-        protected override bool CanAccept(ElementDragPayload payload) => this.Renderer is not null && !this.Renderer.Pointer.IsInteracting && base.CanAccept(payload);
+        /// <summary>Forwards the diagram's explicit successful placement identity without inspecting the projection.</summary>
+        /// <param name="result">The accepted application result returned by this diagram.</param>
+        /// <returns>Completion of the existing occurrence feedback callback.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when a diagram returns a result without placement identity.</exception>
+        protected override Task NotifyAcceptedAsync(DropResult result) => result is DiagramPlacementResult placement
+            ? this.DropAccepted.InvokeAsync(placement.OccurrenceId)
+            : throw new InvalidOperationException("A diagram drop must return its placement result.");
+
+        /// <summary>Forwards native gesture availability without a separate rendering subscription.</summary>
+        protected override void OnParametersSet()
+        {
+            base.OnParametersSet();
+
+            if (!ReferenceEquals(this.observedRenderer, this.Renderer))
+            {
+                if (this.observedRenderer is not null)
+                {
+                    this.observedRenderer.Pointer.Changed -= this.NativeOwnershipChanged;
+                }
+
+                this.observedRenderer = this.Renderer;
+
+                if (this.observedRenderer is not null)
+                {
+                    this.observedRenderer.Pointer.Changed += this.NativeOwnershipChanged;
+                }
+            }
+        }
+
+        /// <summary>Reports the current native gesture boundary to the mount-owned presentation.</summary>
+        private void NativeOwnershipChanged()
+        {
+            if (this.observedRenderer is not null)
+            {
+                this.ViewModel.SetNativeAvailability(this.IsNativeAvailable);
+            }
+        }
+
+        /// <summary>Detaches native events before disposing this mounted presentation.</summary>
+        /// <param name="disposing">Whether managed observations are being released.</param>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && this.observedRenderer is not null)
+            {
+                this.observedRenderer.Pointer.Changed -= this.NativeOwnershipChanged;
+                this.observedRenderer = null;
+            }
+
+            base.Dispose(disposing);
+        }
 
         /// <summary>Uses the native diagram's client-to-model conversion at the release point.</summary>
         /// <param name="args">The unrounded native release coordinates.</param>

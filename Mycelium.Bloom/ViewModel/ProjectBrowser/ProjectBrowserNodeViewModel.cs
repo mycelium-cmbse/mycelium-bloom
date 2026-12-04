@@ -10,6 +10,7 @@
 namespace Mycelium.Bloom.ViewModel.ProjectBrowser
 {
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Model.DragAndDrop;
 
     using ReactiveUI;
 
@@ -97,6 +98,12 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         /// </summary>
         public IElement SourceElement { get; }
 
+        /// <summary>Gets the stable payload borrowing this node's canonical SDK element.</summary>
+        public ElementDragPayload DragPayload { get; }
+
+        /// <summary>Gets whether this semantic row can initiate a drag.</summary>
+        public bool IsDraggable => this.DragPayload is not null;
+
         /// <summary>
         /// Gets the resolved multiplicity annotation, when available.
         /// </summary>
@@ -145,6 +152,7 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
             this.Presentation = ElementTypePresentation.For(this.ElementType, metadata.IsModelRoot);
             this.Children = children;
             this.SourceElement = metadata.SourceElement;
+            this.DragPayload = new ElementDragPayload(this.SourceElement);
             this.OccurrenceMembership = membership ?? this.SourceElement.owningMembership;
             this.Group = ProjectBrowserElementProjection.GetGroup(this.SourceElement, membership);
             this.hiddenElements = metadata.HiddenElements;

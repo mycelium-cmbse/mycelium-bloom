@@ -11,7 +11,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 {
     using System;
     using System.Collections.Immutable;
-    using System.Diagnostics;
     using System.Linq;
 
     using Microsoft.Extensions.DependencyInjection;
@@ -43,7 +42,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(projector.CanAddElement(projection, null), Is.False);
-                Assert.That(projector.AddElement(projection, null, new DiagramPoint(10, 20)), Is.Null);
+                Assert.That(projector.AddElement(projection, null, new DiagramPoint(10, 20), out _), Is.Null);
                 Assert.That(projection.Nodes, Is.Empty);
                 Assert.That(projection.Edges, Is.Empty);
             }
@@ -84,16 +83,11 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                     : node with { Occurrence = node.Occurrence with { Id = Guid.NewGuid(), X = index * 10 } })).ToImmutableArray()
             };
             projector.EdgePasses = 0;
-            projector.EdgeMilliseconds = 0;
             factoryCalls = 0;
-            var ownershipClock = Stopwatch.StartNew();
             var ownedElements = CountingProjector.CountOwnedElements(package);
-            ownershipClock.Stop();
-            var clock = Stopwatch.StartNew();
 
-            var result = projector.AddElement(initial, target, new DiagramPoint(300.328125, 200.666));
+            var result = projector.AddElement(initial, target, new DiagramPoint(300.328125, 200.666), out _);
 
-            clock.Stop();
             Assert.That(result, Is.Not.Null);
             using (Assert.EnterMultipleScope())
             {
@@ -106,10 +100,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(result.Nodes.Take(initial.Nodes.Length), Is.EqualTo(initial.Nodes));
             }
 
-            TestContext.Out.WriteLine($"occurrences={initial.Nodes.Length}; unique={uniqueElements}; edge-passes={projector.EdgePasses}; "
-                + $"ownership-elements={ownedElements}; ownership-walk-ms={ownershipClock.Elapsed.TotalMilliseconds:F3}; "
-                + $"edge-projection-ms={projector.EdgeMilliseconds:F3}; notation-calls={factoryCalls}; new-edges={result.Edges.Length}; "
-                + $"placement-ms={clock.Elapsed.TotalMilliseconds:F3}");
         }
 
         [Test]
@@ -127,7 +117,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             BrowserAcceptanceModelTestFactory.AddRelationship(comment, new Annotation { AnnotatedElement = second });
             var initial = projector.Create([owner]);
 
-            var result = projector.AddElement(initial, comment, new DiagramPoint(20, 30));
+            var result = projector.AddElement(initial, comment, new DiagramPoint(20, 30), out _);
 
             Assert.That(result, Is.Not.Null);
             using (Assert.EnterMultipleScope())
@@ -154,7 +144,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var retained = initial.Edges.Single() with { Bends = [new DiagramPoint(100, 200)] };
             initial = initial with { Edges = [retained] };
 
-            var result = projector.AddElement(initial, first, new DiagramPoint(20, 30));
+            var result = projector.AddElement(initial, first, new DiagramPoint(20, 30), out _);
 
             Assert.That(result, Is.Not.Null);
             using (Assert.EnterMultipleScope())
@@ -197,11 +187,11 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             relationship.Supplier.Add(currentTarget);
             BrowserAcceptanceModelTestFactory.AddRelationship(relationshipPackage, relationship);
 
-            var withoutEndpoint = projector.AddElement(initial, originalTarget, new DiagramPoint(20, 30));
+            var withoutEndpoint = projector.AddElement(initial, originalTarget, new DiagramPoint(20, 30), out _);
             Assert.That(withoutEndpoint.Edges, Is.Empty);
-            var connected = projector.AddElement(withoutEndpoint, currentTarget, new DiagramPoint(40, 50));
+            var connected = projector.AddElement(withoutEndpoint, currentTarget, new DiagramPoint(40, 50), out _);
             var edge = connected.Edges.Single();
-            var repeated = projector.AddElement(connected, source, new DiagramPoint(60, 70));
+            var repeated = projector.AddElement(connected, source, new DiagramPoint(60, 70), out _);
 
             using (Assert.EnterMultipleScope())
             {
@@ -226,17 +216,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         {
             public int EdgePasses { get; set; }
 
-            public double EdgeMilliseconds { get; set; }
-
             public static int CountOwnedElements(IElement root) => OwnedElements([root]).Count();
 
             protected override ImmutableArray<DiagramEdgePresentation> ProjectEdges(IElement[] source, ImmutableArray<DiagramNodePresentation> nodes, ref bool omitted)
             {
                 this.EdgePasses++;
-                var clock = Stopwatch.StartNew();
-                var result = base.ProjectEdges(source, nodes, ref omitted);
-                this.EdgeMilliseconds += clock.Elapsed.TotalMilliseconds;
-                return result;
+                return base.ProjectEdges(source, nodes, ref omitted);
             }
         }
     }

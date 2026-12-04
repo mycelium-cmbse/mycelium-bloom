@@ -239,7 +239,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             Assert.That(this.selection.SelectedElement, Is.SameAs(attribute));
             var added = false;
 
-            await component.InvokeAsync(() => added = this.owner.AddElement(repeatSelectedParent ? first : new PartUsage(), 510.125, 310.5));
+            await component.InvokeAsync(() => added = this.owner.AddElement(repeatSelectedParent ? first : new PartUsage(), 510.125, 310.5).IsAccepted);
 
             await component.WaitForAssertionAsync(() =>
             {

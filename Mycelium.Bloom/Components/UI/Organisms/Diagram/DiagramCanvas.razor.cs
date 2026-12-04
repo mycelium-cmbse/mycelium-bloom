@@ -30,12 +30,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets the presentation styles supplied by layout and the mounted tool.</summary>
         private string CanvasStyle => $"--diagram-boundary-label-maximum-width:{DiagramLayoutMetrics.BoundaryLabelMaximumWidth}px;--diagram-tool-cursor:{this.renderer?.Pointer.Cursor}";
 
-        /// <summary>Explains the effective navigation tool without changing the ViewModel's placement policy.</summary>
-        private string ElementDropHint => this.ViewModel.CanMoveNodes && this.ViewModel.Tools.Effective is { } effective
-            && !effective.Tool.AllowsElementDrop && ReferenceEquals(effective, this.ViewModel.Tools.Navigation)
-                ? "Pan mode: switch to Move or release Space to place elements."
-                : null;
-
         /// <summary>The exact ViewModel borrowed by the adapter.</summary>
         private IDiagramViewModel observed;
 
@@ -110,12 +104,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
         }
 
-        /// <summary>Retains the newly appended occurrence identity for presentation feedback only.</summary>
-        private void ElementPlaced()
+        /// <summary>Retains the exact accepted occurrence identity for presentation feedback only.</summary>
+        /// <param name="occurrenceId">The identity returned by this placement operation.</param>
+        private void ElementPlaced(Guid occurrenceId)
         {
             if (!this.disposed)
             {
-                this.pendingPlacementFeedback = this.ViewModel.Projection.Nodes[^1].Occurrence.Id;
+                this.pendingPlacementFeedback = occurrenceId;
             }
         }
 

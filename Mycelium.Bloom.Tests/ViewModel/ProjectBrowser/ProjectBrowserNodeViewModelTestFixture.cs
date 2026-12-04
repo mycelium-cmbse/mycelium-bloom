@@ -20,6 +20,51 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
     [TestFixture]
     public sealed class ProjectBrowserNodeViewModelTestFixture
     {
+        [Test]
+        public void VerifySemanticSourceOwnsStableCanonicalDragPayload()
+        {
+            var node = ProjectBrowserNodeTestFactory.CreateNamespaceNode("source", "Source");
+            var payload = node.DragPayload;
+            node.IsExpanded = true;
+            node.IsExpanded = false;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(node.IsDraggable, Is.True);
+                Assert.That(node.DragPayload, Is.SameAs(payload));
+                Assert.That(payload.Element, Is.SameAs(node.SourceElement));
+            }
+        }
+
+        [Test]
+        public void VerifyPresentationGroupHasNoSemanticDragPayload()
+        {
+            var child = ProjectBrowserNodeTestFactory.CreateNamespaceNode("child", "Child");
+            var group = new ProjectBrowserNodeViewModel("group", "Group", [child]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(group.IsGroup, Is.True);
+                Assert.That(group.IsDraggable, Is.False);
+                Assert.That(group.DragPayload, Is.Null);
+                Assert.That(group.SourceElement, Is.Null);
+            }
+        }
+
+        [Test]
+        public void VerifyIndependentSourcesRetainCanonicalIdentityWithDistinctPayloadReferences()
+        {
+            var first = ProjectBrowserNodeTestFactory.CreateNamespaceNode("first", "First");
+            var second = new ProjectBrowserNodeViewModel("second", "Second",
+                new ProjectBrowserNodeMetadata(first.ElementId, null, first.SourceElement), []);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(second.DragPayload, Is.EqualTo(first.DragPayload).And.Not.SameAs(first.DragPayload));
+                Assert.That(second.DragPayload.Element, Is.SameAs(first.SourceElement));
+            }
+        }
+
         /// <summary>
         /// Verifies subtree lookup accepts canonical references and equivalent stable element identifiers.
         /// </summary>

@@ -26,7 +26,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The exact canonical element dropped by the Browser.</param>
         /// <param name="position">The finite model-space drop position.</param>
+        /// <param name="occurrenceId">The identity created by this placement, or an empty identity on rejection.</param>
         /// <returns>The extended slice, or null when the element or projection limit prohibits a node.</returns>
-        DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position);
+        DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position, out Guid occurrenceId);
     }
 }

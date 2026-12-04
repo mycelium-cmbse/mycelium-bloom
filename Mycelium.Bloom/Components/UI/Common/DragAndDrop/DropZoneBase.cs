@@ -9,126 +9,154 @@
 
 namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
 {
-    using System.Reactive;
-    using System.Reactive.Disposables;
-    using System.Reactive.Linq;
-
-    using DynamicData.Binding;
-
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
 
     using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Model.DragAndDrop;
+    using Mycelium.Bloom.ViewModel.DragAndDrop;
 
-    using ReactiveUI;
-
-    /// <summary>Derives native drop acceptance from circuit data and the current typed target.</summary>
+    /// <summary>Binds native drop events to one mount-owned reactive target presentation.</summary>
     /// <typeparam name="TPayload">The supported application payload.</typeparam>
     /// <typeparam name="TLocation">The target's coordinate or insertion-location type.</typeparam>
-    public abstract class DropZoneBase<TPayload, TLocation> : BloomReactiveInjectableComponentBase<IDragSession> where TPayload : DragPayload
+    public abstract class DropZoneBase<TPayload, TLocation> : BloomReactiveComponentBase<DropZoneViewModel<TPayload>>
+        where TPayload : DragPayload
     {
-        /// <summary>Owns the current source/target observations without owning those services.</summary>
-        private readonly CompositeDisposable observations = new();
-
-        /// <summary>The target currently observed by this mount.</summary>
-        private IDropTarget<TPayload, TLocation> observedTarget;
-
-        /// <summary>The circuit session currently observed by this mount.</summary>
-        private IDragSession observedSession;
-
-        /// <summary>Rejects events once this drop zone is unmounted.</summary>
+        /// <summary>Rejects native callbacks after this component is unmounted.</summary>
         private bool disposed;
 
-        /// <summary>Gets or sets the required application target, which publishes capability changes.</summary>
-        [Parameter, EditorRequired]
-        public IDropTarget<TPayload, TLocation> Target { get; set; }
+        /// <summary>Gets the target supplied by the specialized component.</summary>
+        protected abstract IDropTarget<TPayload, TLocation> DropTarget { get; }
 
-        /// <summary>Gets or sets optional presentation feedback invoked only after the target accepts placement.</summary>
-        [Parameter]
-        public EventCallback DropAccepted { get; set; }
+        /// <summary>Gets whether native resources and gesture ownership permit processing at this mount.</summary>
+        protected virtual bool IsNativeAvailable => true;
 
-        /// <summary>Gets current derived acceptance; no independent browser permission state is stored.</summary>
-        public bool AcceptsCurrent => !this.disposed && this.ViewModel.Current is TPayload payload && this.CanAccept(payload);
+        /// <summary>Gets current acceptance from the mount's derived presentation.</summary>
+        public bool AcceptsCurrent => this.ViewModel.AcceptsCurrent;
 
-        /// <summary>Resolves a native drop and revalidates its payload and target after asynchronous work.</summary>
-        /// <param name="args">The drop event retaining the actual release coordinates.</param>
-        /// <returns>Completion of target acceptance and operation-specific session cleanup.</returns>
+        /// <summary>Gets the optional target-owned rejection feedback.</summary>
+        public string CurrentDropHint => this.ViewModel.CurrentDropHint;
+
+        /// <summary>Gets the target's derived preview styling.</summary>
+        public string PreviewStyle => this.ViewModel.PreviewStyle;
+
+        /// <summary>Keeps presentation creation and disposal owned by this mount's registered factory.</summary>
+        /// <param name="parameters">The native target and presentation callback parameters.</param>
+        /// <returns>Completion of normal parameter binding.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when a caller supplies this mount's owned ViewModel.</exception>
+        public override Task SetParametersAsync(ParameterView parameters)
+        {
+            if (parameters.TryGetValue<object>(nameof(this.ViewModel), out _))
+            {
+                throw new InvalidOperationException("A drop zone owns its ViewModel; supply its target instead.");
+            }
+
+            return base.SetParametersAsync(parameters);
+        }
+
+        /// <summary>Resolves native coordinates and delegates revalidation to the captured mount owner.</summary>
+        /// <param name="args">The native release event.</param>
+        /// <returns>Completion of acceptance, feedback and operation-specific cleanup.</returns>
         public async Task DropAsync(DragEventArgs args)
         {
-            var session = this.ViewModel;
-
-            if (this.disposed || session.Current is not TPayload payload)
+            if (this.disposed)
             {
                 return;
             }
 
-            var target = this.Target;
+            var viewModel = this.ViewModel;
+            viewModel.SetNativeAvailability(this.IsNativeAvailable);
+            var payload = viewModel.CurrentPayload;
+
+            if (payload is null)
+            {
+                return;
+            }
 
             try
             {
-                if (!this.CanAccept(payload))
+                if (!viewModel.CanAccept(payload))
                 {
                     return;
                 }
 
                 var location = await this.ResolveLocation(args);
 
-                if (!this.disposed && ReferenceEquals(session, this.ViewModel) && ReferenceEquals(target, this.Target)
-                    && ReferenceEquals(payload, session.Current) && this.CanAccept(payload) && target.Accept(payload, location))
+                if (this.disposed || !ReferenceEquals(viewModel, this.ViewModel) || !ReferenceEquals(viewModel.Target, this.DropTarget))
                 {
-                    await this.DropAccepted.InvokeAsync();
+                    return;
+                }
+
+                viewModel.SetNativeAvailability(this.IsNativeAvailable);
+                if (!viewModel.CanAccept(payload))
+                {
+                    return;
+                }
+
+                var result = this.DropTarget.Accept(payload, location);
+
+                if (result is { IsAccepted: true } && !this.disposed && ReferenceEquals(viewModel, this.ViewModel) && ReferenceEquals(viewModel.Target, this.DropTarget))
+                {
+                    await this.NotifyAcceptedAsync(result);
                 }
             }
             finally
             {
-                session.End(payload);
+                viewModel.End(payload);
             }
         }
 
-        /// <summary>Rebinds the existing reactive lifecycle when the target or circuit reference changes.</summary>
+        /// <summary>Creates independent derived state through the specialized component's required factory.</summary>
+        /// <returns>The ViewModel owned by this mount and target lifetime.</returns>
+        protected abstract DropZoneViewModel<TPayload> CreateViewModel();
+
+        /// <summary>Forwards the actual successful operation result to target-specific presentation.</summary>
+        /// <param name="result">The accepted result returned by this operation's target.</param>
+        /// <returns>Completion of the specialized presentation callback.</returns>
+        protected abstract Task NotifyAcceptedAsync(DropResult result);
+
+        /// <summary>Replaces owned state when the authoritative target is replaced.</summary>
         protected override void OnParametersSet()
         {
-            base.OnParametersSet();
-            ArgumentNullException.ThrowIfNull(this.Target);
+            ArgumentNullException.ThrowIfNull(this.DropTarget);
+            var nativeAvailable = this.IsNativeAvailable;
 
-            if (ReferenceEquals(this.observedTarget, this.Target) && ReferenceEquals(this.observedSession, this.ViewModel))
+            if (!ReferenceEquals(this.ViewModel?.Target, this.DropTarget))
             {
-                return;
+                var replacement = this.CreateViewModel();
+                replacement.SetNativeAvailability(nativeAvailable);
+                var previous = this.ViewModel;
+                this.ViewModel = replacement;
+                previous?.Dispose();
+            }
+            else
+            {
+                this.ViewModel.SetNativeAvailability(nativeAvailable);
             }
 
-            this.observations.Clear();
-            this.observedTarget = this.Target;
-            this.observedSession = this.ViewModel;
-            this.observations.Add(this.ViewModel.WhenAnyPropertyChanged().Select(_ => Unit.Default)
-                .Merge(this.Target.WhenAnyPropertyChanged().Select(_ => Unit.Default))
-                .StartWith(Unit.Default).Select(_ => this.AcceptsCurrent).DistinctUntilChanged()
-                .Subscribe(_ => this.InvokeAsync(this.StateHasChanged)));
+            base.OnParametersSet();
         }
 
-        /// <summary>Checks application target policy and any native mount-ownership restriction.</summary>
-        /// <param name="payload">The current typed payload.</param>
-        /// <returns>Whether this mounted target can process the drop now.</returns>
-        protected virtual bool CanAccept(TPayload payload) => this.Target.CanAccept(payload);
-
-        /// <summary>Resolves target-specific location from the native release event.</summary>
+        /// <summary>Resolves the existing target-specific native location.</summary>
         /// <param name="args">The event containing unrounded client coordinates.</param>
-        /// <returns>The location in the target's existing coordinate model.</returns>
+        /// <returns>The location in the target's coordinate model.</returns>
         protected abstract ValueTask<TLocation> ResolveLocation(DragEventArgs args);
 
-        /// <summary>Detaches replaced-target observations and ends this mount's reactive lifetime.</summary>
-        /// <param name="disposing">Whether managed subscriptions are being released.</param>
+        /// <summary>Disposes mount-owned derived state and the framework's single rendering observation.</summary>
+        /// <param name="disposing">Whether managed resources are being released.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 this.disposed = true;
-                this.observations.Dispose();
-                this.observedTarget = null;
-                this.observedSession = null;
             }
 
             base.Dispose(disposing);
+
+            if (disposing)
+            {
+                this.ViewModel?.Dispose();
+            }
         }
     }
 }

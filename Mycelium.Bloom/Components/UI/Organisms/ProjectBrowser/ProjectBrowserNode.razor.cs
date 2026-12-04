@@ -15,7 +15,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
 
     using Mycelium.Bloom.Components.Common;
     using Mycelium.Bloom.Components.UI.Common;
-    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
 
     /// <summary>
@@ -23,12 +22,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
     /// </summary>
     public partial class ProjectBrowserNode : BloomReactiveComponentBase<ProjectBrowserNodeViewModel>
     {
-        /// <summary>The stable typed payload borrowing this row's current canonical object.</summary>
-        private ElementDragPayload dragPayload;
-
-        /// <summary>Gets the single source-eligibility decision used by rendering and drag initiation.</summary>
-        private bool IsDraggable => this.ViewModel is { IsGroup: false } && this.dragPayload is not null;
-
         /// <summary>
         /// Describes the effective node state shared by rendering and accessible labels.
         /// </summary>
@@ -263,16 +256,5 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
                 .ToLowerInvariant();
         }
 
-        /// <summary>Replaces the payload when the supplied row's canonical model reference changes.</summary>
-        protected override void OnParametersSet()
-        {
-            base.OnParametersSet();
-            var element = this.ViewModel?.SourceElement;
-
-            if (!ReferenceEquals(this.dragPayload?.Element, element))
-            {
-                this.dragPayload = element is null ? null : new ElementDragPayload(element);
-            }
-        }
     }
 }

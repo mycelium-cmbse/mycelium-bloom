@@ -21,6 +21,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     using Mycelium.SDK;
 
     using ReactiveUI;
+    using ReactiveUI.Primitives.Concurrency;
 
     using SysML2.NET.Core.POCO.Root.Elements;
 
@@ -32,6 +33,12 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
         /// <summary>Derives placement availability from editing permission and the effective tool.</summary>
         private readonly ObservableAsPropertyHelper<bool> canAddElements;
+
+        /// <summary>Derives tool-specific rejection feedback from the same placement policy.</summary>
+        private readonly ObservableAsPropertyHelper<string> elementDropRejectionReason;
+
+        /// <summary>Owns the single placement-policy publication.</summary>
+        private readonly IDisposable placementPolicySubscription;
 
         /// <summary>The circuit-owned selection authority.</summary>
         private readonly IElementSelectionService selection;
@@ -91,6 +98,9 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <summary>Gets whether this live diagram accepts browser element placement.</summary>
         public bool CanAddElements => !this.disposed && this.canAddElements.Value;
 
+        /// <summary>Gets optional tool feedback, suppressed when editing or the diagram lifetime is unavailable.</summary>
+        public string ElementDropRejectionReason => this.disposed ? null : this.elementDropRejectionReason.Value;
+
         /// <summary>Gets the current immutable graphical projection.</summary>
         public DiagramProjection Projection
         {
@@ -132,9 +142,19 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 .ToProperty(this, value => value.CanMoveNodes);
             this.Tools = createTools(this.WhenAnyValue(view => view.CanMoveNodes));
             this.Tools.ForProjection(projection);
-            this.canAddElements = this.WhenAnyValue(view => view.CanMoveNodes)
-                .CombineLatest(this.Tools.WhenAnyValue(state => state.Effective), (editable, tool) => editable && tool?.Tool.AllowsElementDrop == true)
-                .ToProperty(this, view => view.CanAddElements);
+            var policies = Observable.Create<PlacementPolicy>(observer => this.WhenAnyValue(view => view.CanMoveNodes, view => view.Tools.Effective)
+                .Synchronize().Select(_ => this.EvaluatePlacementPolicy()).DistinctUntilChanged().Subscribe(policy =>
+                {
+                    using (this.DelayChangeNotifications())
+                    {
+                        observer.OnNext(policy);
+                    }
+                }, observer.OnError, observer.OnCompleted)).Publish();
+            this.canAddElements = policies.Select(policy => policy.CanAddElements)
+                .ToProperty(this, view => view.CanAddElements, scheduler: ImmediateSequencer.Instance);
+            this.elementDropRejectionReason = policies.Select(policy => policy.RejectionReason)
+                .ToProperty(this, view => view.ElementDropRejectionReason, scheduler: ImmediateSequencer.Instance);
+            this.placementPolicySubscription = policies.Connect();
             this.selectionSubscription = this.selection.WhenAnyValue(service => service.SelectedElement).Subscribe(this.ApplySelection);
             this.resizePermissionSubscription = this.WhenAnyValue(view => view.CanMoveNodes, view => view.Tools.Active)
                 .Subscribe(_ => this.ApplyResizePermission());
@@ -249,31 +269,52 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <summary>Accepts a typed element drop through the existing guarded placement operation.</summary>
         /// <param name="payload">The borrowed canonical object.</param>
         /// <param name="location">The finite native model-space release location.</param>
-        /// <returns>Whether this diagram accepted the graphical addition.</returns>
-        public bool Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
-            && this.AddElement(payload.Element, location.X, location.Y);
+        /// <returns>The exact accepted graphical occurrence identity, or a rejected result.</returns>
+        public DropResult Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
+            ? this.AddElement(payload.Element, location.X, location.Y) : new DropResult(false);
 
         /// <summary>Adds graphical presentation while preserving selection, viewport and canonical objects.</summary>
         /// <param name="element">The canonical object borrowed from the browser.</param>
         /// <param name="x">The finite horizontal model-space position.</param>
         /// <param name="y">The finite vertical model-space position.</param>
-        /// <returns>Whether this live diagram accepted the occurrence.</returns>
-        public bool AddElement(IElement element, double x, double y)
+        /// <returns>The exact accepted occurrence identity, or a rejected result.</returns>
+        public DiagramPlacementResult AddElement(IElement element, double x, double y)
         {
             if (!this.CanAddElements || element is null || !double.IsFinite(x) || !double.IsFinite(y))
             {
-                return false;
+                return new DiagramPlacementResult(false, Guid.Empty);
             }
 
-            var projection = this.elementProjector.AddElement(this.Projection, element, new DiagramPoint(x, y));
+            var projection = this.elementProjector.AddElement(this.Projection, element, new DiagramPoint(x, y), out var occurrenceId);
 
             if (projection is null)
             {
-                return false;
+                return new DiagramPlacementResult(false, Guid.Empty);
             }
 
             this.UpdateProjection(projection, true);
-            return true;
+            return new DiagramPlacementResult(true, occurrenceId);
+        }
+
+        /// <summary>Evaluates placement availability and explanatory tool feedback together.</summary>
+        /// <returns>The coherent policy for the current editing and effective-tool state.</returns>
+        private PlacementPolicy EvaluatePlacementPolicy()
+        {
+            if (!this.CanMoveNodes)
+            {
+                return default;
+            }
+
+            var effective = this.Tools.Effective;
+
+            if (effective?.Tool.AllowsElementDrop == true)
+            {
+                return new PlacementPolicy(true, null);
+            }
+
+            return new PlacementPolicy(false, ReferenceEquals(effective, this.Tools.Navigation)
+                ? "Pan mode: switch to Move or release Space to place elements."
+                : "The current tool does not allow element placement.");
         }
 
         /// <summary>Updates permitted occurrence dimensions without editing canonical model data.</summary>
@@ -383,11 +424,14 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
             this.disposed = true;
             this.RaisePropertyChanged(nameof(this.CanAddElements));
+            this.RaisePropertyChanged(nameof(this.ElementDropRejectionReason));
             this.selectionSubscription.Dispose();
             this.resizePermissionSubscription.Dispose();
             this.ApplyResizePermission();
             this.Tools.Dispose();
+            this.placementPolicySubscription.Dispose();
             this.canAddElements.Dispose();
+            this.elementDropRejectionReason.Dispose();
             this.canMoveNodes.Dispose();
 
             foreach (var nested in this.nestedViews.Values)
@@ -401,6 +445,11 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             this.nodeStates.Clear();
             this.edgeStates.Clear();
         }
+
+        /// <summary>Publishes placement permission and its optional tool hint as one policy evaluation.</summary>
+        /// <param name="CanAddElements">Whether placement is allowed.</param>
+        /// <param name="RejectionReason">The tool hint, or null when no tool correction is applicable.</param>
+        private readonly record struct PlacementPolicy(bool CanAddElements, string RejectionReason);
 
         /// <summary>Publishes the retained tool's editing permission to every current occurrence.</summary>
         private void ApplyResizePermission()

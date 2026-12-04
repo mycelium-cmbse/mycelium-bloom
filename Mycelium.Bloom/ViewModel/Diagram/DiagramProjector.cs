@@ -306,9 +306,12 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The canonical object borrowed from the Browser.</param>
         /// <param name="position">The finite model-space position.</param>
+        /// <param name="occurrenceId">The exact newly created occurrence identity, or an empty identity on rejection.</param>
         /// <returns>The extended projection, or null for unsupported elements or a full view.</returns>
-        public virtual DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position)
+        public virtual DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position, out Guid occurrenceId)
         {
+            occurrenceId = Guid.Empty;
+
             if (!this.CanAddElement(projection, element) || !double.IsFinite(position.X) || !double.IsFinite(position.Y))
             {
                 return null;
@@ -316,6 +319,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
             var node = this.Node(element);
             node = node with { Occurrence = node.Occurrence with { X = position.X, Y = position.Y } };
+            occurrenceId = node.Occurrence.Id;
             var nodes = projection.Nodes.Add(node);
             var source = this.RelationshipSources(projection, nodes);
             var omitted = projection.HasOmittedContent;
