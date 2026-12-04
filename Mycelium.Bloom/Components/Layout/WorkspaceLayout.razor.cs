@@ -49,6 +49,9 @@ namespace Mycelium.Bloom.Components.Layout
         /// </summary>
         private readonly string hyphaToggleId = $"hypha-toggle-{Guid.NewGuid():N}";
 
+        /// <summary>A value indicating whether Hypha has been shown in this workspace.</summary>
+        private bool isHyphaOpened;
+
         /// <summary>The generic shell rendered by this layout.</summary>
         private WorkspaceShell workspaceShell;
 
@@ -344,6 +347,7 @@ namespace Mycelium.Bloom.Components.Layout
                 return;
             }
 
+            this.isHyphaOpened |= content == WorkspaceRightPanelContent.Hypha;
             this.LayoutState.RightPanelContent = content;
             this.LayoutState.PropertiesCollapsed = false;
             this.workspaceShell?.RevealRightPanel();

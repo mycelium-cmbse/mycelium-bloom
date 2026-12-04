@@ -52,6 +52,7 @@ namespace Mycelium.Bloom.Tests.Extensions
                 Assert.That(() => serviceProvider.GetRequiredService<IStartupValidator>().Validate(), Throws.Nothing);
                 Assert.That(serviceProvider.GetRequiredService<IOptions<HyphaOptions>>().Value.Endpoint, Is.EqualTo(new Uri(endpoint)));
                 Assert.That(serviceProvider.GetRequiredService<IHyphaClient>(), Is.TypeOf<HyphaClient>());
+                Assert.That(serviceProvider.GetRequiredService<IFabricAppClient>(), Is.TypeOf<FabricAppClient>());
             }
         }
 

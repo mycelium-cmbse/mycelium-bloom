@@ -24,3 +24,10 @@ Copyright (c) 2018 zHaytam
 
 The bundled diagram renderer is licensed under the MIT License. The complete
 license is distributed in wwwroot/licenses/Z.Blazor.Diagrams.txt.
+
+MCP Apps host library (@modelcontextprotocol/ext-apps) 2.0.4
+Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC
+
+The bundled host library of the MCP Apps is licensed under the MIT License and the
+Apache License, Version 2.0. The complete licenses, with those of the packages it
+bundles, are distributed in wwwroot/licenses/ext-apps.txt.

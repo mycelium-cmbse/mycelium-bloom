@@ -27,6 +27,17 @@ namespace Mycelium.Bloom.Components.UI.Organisms.HyphaPanel
         private readonly string headingId = $"mb-hypha-panel-title-{Guid.NewGuid():N}";
 
         /// <summary>
+        /// Whether the panel was shown at the last render.
+        /// </summary>
+        private bool wasShown;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the panel is hidden: its apps keep their state until it is shown again.
+        /// </summary>
+        [Parameter]
+        public bool IsHidden { get; set; }
+
+        /// <summary>
         /// Gets or sets the composition-owned close action.
         /// </summary>
         [Parameter]
@@ -54,11 +65,14 @@ namespace Mycelium.Bloom.Components.UI.Organisms.HyphaPanel
             return $"Thought for {"second".ToQuantity(seconds)}";
         }
 
-        /// <summary>Reads the conversation back from Fabric the first time the panel opens.</summary>
-        /// <returns>The read operation.</returns>
-        protected override Task OnInitializedAsync()
+        /// <summary>Opens the conversation each time the panel is shown; it is read back from Fabric only once.</summary>
+        /// <returns>The read operation, when the panel has just been shown.</returns>
+        protected override Task OnParametersSetAsync()
         {
-            return this.ViewModel.OpenAsync();
+            var isOpening = !this.IsHidden && !this.wasShown;
+            this.wasShown = !this.IsHidden;
+
+            return isOpening ? this.ViewModel.OpenAsync() : Task.CompletedTask;
         }
 
         /// <summary>Sends the typed question, or queues it while Hypha is answering.</summary>

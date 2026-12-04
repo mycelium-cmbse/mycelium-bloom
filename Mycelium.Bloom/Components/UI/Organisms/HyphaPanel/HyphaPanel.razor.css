@@ -11,6 +11,10 @@
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
+.mb-hypha-panel[hidden] {
+    display: none;
+}
+
 .mb-hypha-panel__header {
     display: flex;
     align-items: center;

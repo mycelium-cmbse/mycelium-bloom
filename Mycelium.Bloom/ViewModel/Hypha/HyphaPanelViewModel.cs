@@ -46,6 +46,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>Cancels every exchange with Fabric when the circuit ends.</summary>
         private readonly CancellationTokenSource lifetime = new();
 
+        /// <summary>What the apps have for Hypha, sent with the next question, by the identifier of the app.</summary>
+        private readonly Dictionary<string, string> appContexts = new(StringComparer.Ordinal);
+
         /// <summary>The rows of the conversation.</summary>
         private IReadOnlyList<HyphaChatItem> items = [];
 
@@ -153,7 +156,8 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         {
             var threadId = this.CreateContext().ThreadId;
 
-            if (!string.Equals(threadId, this.loadedThreadId, StringComparison.Ordinal))
+            // Reading back replaces the rows: not while an answer is written in them.
+            if (!this.IsAnswering && !string.Equals(threadId, this.loadedThreadId, StringComparison.Ordinal))
             {
                 this.loadedThreadId = threadId;
                 this.historyLoad = this.LoadHistoryAsync(threadId);
@@ -192,6 +196,14 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             {
                 this.IsAnswering = false;
             }
+        }
+
+        /// <inheritdoc />
+        public void SetAppContext(string appId, string text)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(appId);
+
+            this.appContexts[appId] = text;
         }
 
         /// <inheritdoc />
@@ -254,6 +266,8 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             while (nextQuestion is not null && !this.lifetime.IsCancellationRequested)
             {
                 var context = this.CreateContext();
+                var sentAppContexts = this.appContexts.ToArray();
+                this.appContexts.Clear();
                 this.Add(new HyphaChatItem(HyphaChatItemKind.Question, nextQuestion));
                 this.currentAnswerIndex = -1;
                 this.IsAnswering = true;
@@ -267,6 +281,16 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                     await foreach (var update in this.client.AskAsync(nextQuestion, context, cancellation.Token))
                     {
                         this.Apply(update, isLive: true);
+
+                        if (update.Kind == HyphaUpdateKind.Error)
+                        {
+                            this.RestoreAppContexts(sentAppContexts);
+                        }
+                        else
+                        {
+                            // Once Hypha has answered, the rows hold apps that the history does not give back.
+                            this.loadedThreadId ??= context.ThreadId;
+                        }
                     }
                 }
                 finally
@@ -279,6 +303,18 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
                 nextQuestion = this.QueuedQuestion;
                 this.QueuedQuestion = null;
+            }
+        }
+
+        /// <summary>
+        /// Keeps for the next question what a failed one may not have told Hypha, unless the app has said something else since.
+        /// </summary>
+        /// <param name="sentAppContexts">What was sent with the failed question, by the identifier of the app.</param>
+        private void RestoreAppContexts(IEnumerable<KeyValuePair<string, string>> sentAppContexts)
+        {
+            foreach (var (appId, text) in sentAppContexts)
+            {
+                this.appContexts.TryAdd(appId, text);
             }
         }
 
@@ -303,6 +339,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 }
 
                 this.Items = [];
+                this.appContexts.Clear();
                 this.currentAnswerIndex = -1;
                 this.currentReasoningIndex = -1;
 
@@ -358,6 +395,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 case HyphaUpdateKind.ToolCallFinished:
                     this.Items = [.. this.Items.Select(item => item.Kind == HyphaChatItemKind.ToolCall && item.ToolCallId == update.ToolCallId ? item with { IsDone = true } : item)];
                     this.IsThinking = this.IsAnswering;
+                    break;
+                case HyphaUpdateKind.App:
+                    this.currentAnswerIndex = -1;
+                    this.Add(new HyphaChatItem(HyphaChatItemKind.App, string.Empty, App: update.App));
                     break;
                 case HyphaUpdateKind.Finished:
                     this.CloseAnswer();
@@ -465,7 +506,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             var element = this.selection.SelectedElement;
             var selected = element is null ? null : $"{ElementPresentation.GetDisplayName(element)} ({ElementPresentation.GetKindName(element.GetType())}, id {element.Id})";
 
-            return new HyphaContext(projectId, user.Id.ToString(), user.Name, selected);
+            var appContext = this.appContexts.Count == 0 ? null : string.Join('\n', this.appContexts.Values);
+
+            return new HyphaContext(projectId, user.Id.ToString(), user.Name, selected, appContext);
         }
     }
 }

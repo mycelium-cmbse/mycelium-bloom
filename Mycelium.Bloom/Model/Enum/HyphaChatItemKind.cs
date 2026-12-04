@@ -35,6 +35,11 @@ namespace Mycelium.Bloom.Model.Enum
         ToolCall,
 
         /// <summary>
+        /// The app that shows the result of a Fabric tool.
+        /// </summary>
+        App,
+
+        /// <summary>
         /// A failure explained to the user.
         /// </summary>
         Error

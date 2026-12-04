@@ -15,10 +15,11 @@ namespace Mycelium.Bloom.Core.Hypha
     /// One step of a Hypha conversation, independent of the AG-UI events it comes from.
     /// </summary>
     /// <param name="Kind">What this step carries.</param>
-    /// <param name="Text">The question, the answer text or the error message; empty for tool calls and the end.</param>
+    /// <param name="Text">The question, the answer text or the error message; empty for tool calls, apps and the end.</param>
     /// <param name="ToolCallId">The identifier of the tool call, for tool call steps.</param>
     /// <param name="ToolName">The name of the Fabric tool, for tool call steps.</param>
-    public sealed record HyphaUpdate(HyphaUpdateKind Kind, string Text = "", string ToolCallId = null, string ToolName = null)
+    /// <param name="App">The app to show, for app steps.</param>
+    public sealed record HyphaUpdate(HyphaUpdateKind Kind, string Text = "", string ToolCallId = null, string ToolName = null, HyphaApp App = null)
     {
         /// <summary>
         /// Creates an error step with a message shown to the user.
