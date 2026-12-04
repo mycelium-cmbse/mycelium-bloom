@@ -142,7 +142,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
             await frame.Instance.UpdateContextAsync(new TextStream("The batch is applied."));
 
-            Assert.That(contexts, Is.EqualTo(new[] { "The batch is applied." }));
+            Assert.That(contexts.Single(), Is.EqualTo("The batch is applied."));
         }
 
         /// <summary>

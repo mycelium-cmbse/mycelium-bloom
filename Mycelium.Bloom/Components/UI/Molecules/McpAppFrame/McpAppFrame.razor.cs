@@ -219,7 +219,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
 
             if (this.shownApp is not null)
             {
-                await this.shownApp.InvokeVoidAsync("dispose");
+                await this.shownApp.InvokeVoidAsync("dispose", CancellationToken.None);
                 await this.shownApp.DisposeAsync();
             }
 
