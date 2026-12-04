@@ -82,7 +82,7 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
 
                 var location = await this.ResolveLocation(args);
 
-                if (this.disposed || !ReferenceEquals(viewModel, this.ViewModel) || !ReferenceEquals(viewModel.Target, this.DropTarget))
+                if (!this.IsCurrentMount(viewModel))
                 {
                     return;
                 }
@@ -95,7 +95,7 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
 
                 var result = this.DropTarget.Accept(payload, location);
 
-                if (result is { IsAccepted: true } && !this.disposed && ReferenceEquals(viewModel, this.ViewModel) && ReferenceEquals(viewModel.Target, this.DropTarget))
+                if (result is { IsAccepted: true } && this.IsCurrentMount(viewModel))
                 {
                     await this.NotifyAcceptedAsync(result);
                 }
@@ -105,6 +105,12 @@ namespace Mycelium.Bloom.Components.UI.Common.DragAndDrop
                 viewModel.End(payload);
             }
         }
+
+        /// <summary>Checks whether the captured operation still belongs to this live mount and target.</summary>
+        /// <param name="viewModel">The mount owner captured before native location resolution.</param>
+        /// <returns>Whether the current component and target still own that operation.</returns>
+        private bool IsCurrentMount(DropZoneViewModel<TPayload> viewModel) => !this.disposed
+            && ReferenceEquals(viewModel, this.ViewModel) && ReferenceEquals(viewModel.Target, this.DropTarget);
 
         /// <summary>Creates independent derived state through the specialized component's required factory.</summary>
         /// <returns>The ViewModel owned by this mount and target lifetime.</returns>
