@@ -1,0 +1,14 @@
+.mb-mcp-app-frame {
+    display: block;
+    width: 100%;
+    border: 0;
+}
+
+.mb-mcp-app-frame__problem {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-6);
+    margin: 0;
+    color: var(--destructive);
+    font-size: var(--text-12);
+}

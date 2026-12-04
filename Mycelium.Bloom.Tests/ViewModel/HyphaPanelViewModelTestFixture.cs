@@ -477,6 +477,27 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
+        public async Task VerifyOpenKeepsTheRowsOnceHyphaHasAnsweredAfterAFailedRead()
+        {
+            this.client.SetupSequence(client => client.GetHistoryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Error.Unexpected("Hypha.Unreachable", "Hypha cannot reach Fabric."))
+                .ReturnsAsync((ErrorOr<IReadOnlyList<HyphaUpdate>>)new List<HyphaUpdate>());
+            this.SetUpAnswer(Text("Answer"), Finished());
+
+            await this.viewModel.OpenAsync();
+            this.viewModel.Draft = "First";
+            var answer = this.viewModel.SendAsync();
+            await this.viewModel.OpenAsync();
+            await answer;
+            await this.viewModel.OpenAsync();
+
+            Assert.That(this.viewModel.Items.Select(item => item.Kind), Is.EqualTo(new[]
+            {
+                HyphaChatItemKind.Error, HyphaChatItemKind.Question, HyphaChatItemKind.Answer
+            }));
+        }
+
+        [Test]
         public async Task VerifyTheQuestionCarriesTheProjectTheUserAndTheSelection()
         {
             var contexts = new List<HyphaContext>();
@@ -500,6 +521,48 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(contexts[1].ThreadId, Is.EqualTo($"{UserId}:kestrel-1"));
                 Assert.That(contexts[1].SelectedElement, Does.StartWith("aocs (").And.EndWith("id aed7ac47-7926-ea14-6637-ac50ef557797)"));
             }
+        }
+
+        [Test]
+        public async Task VerifyTheAppOfAToolResultStaysAboveTheTextWrittenAfterIt()
+        {
+            var app = new HyphaApp("app-1", "ui://fabric/review-batch.html", default, default);
+            this.SetUpAnswer(
+                new HyphaUpdate(HyphaUpdateKind.ToolCallStarted, ToolCallId: "call-1", ToolName: "apply_changes"),
+                Text("Preparing the batch."),
+                new HyphaUpdate(HyphaUpdateKind.ToolCallFinished, ToolCallId: "call-1", ToolName: "apply_changes"),
+                new HyphaUpdate(HyphaUpdateKind.App, App: app),
+                Text("The batch waits for you."),
+                Finished());
+
+            this.viewModel.Draft = "Add a battery";
+            await this.viewModel.SendAsync();
+
+            Assert.That(this.viewModel.Items.Skip(2), Is.EqualTo(new[]
+            {
+                Answer("Preparing the batch."),
+                new HyphaChatItem(HyphaChatItemKind.App, string.Empty, App: app),
+                Answer("The batch waits for you.")
+            }));
+        }
+
+        [Test]
+        public async Task VerifyWhatAnAppSaysGoesWithTheNextQuestionUntilHyphaHasIt()
+        {
+            var contexts = new List<string>();
+            var lastUpdate = HyphaUpdate.Error("Hypha cannot reach Fabric.");
+            this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, HyphaContext context, CancellationToken _) => contexts.Add(context.AppContext))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, lastUpdate));
+
+            this.viewModel.SetAppContext("app-1", "The batch waits.");
+            this.viewModel.SetAppContext("app-1", "The user applied the batch.");
+            await this.AskAsync("Fabric is stopped");
+            lastUpdate = Finished();
+            await this.AskAsync("Fabric is back");
+            await this.AskAsync("Next question");
+
+            Assert.That(contexts, Is.EqualTo(new[] { "The user applied the batch.", "The user applied the batch.", null }));
         }
 
         private static HyphaUpdate Text(string text) => new(HyphaUpdateKind.Text, text);
@@ -550,6 +613,13 @@ namespace Mycelium.Bloom.Tests.ViewModel
             this.timeProvider.Advance(reasoningTime);
             yield return Text("125.8 kg.");
             yield return Finished();
+        }
+
+        private Task AskAsync(string question)
+        {
+            this.viewModel.Draft = question;
+
+            return this.viewModel.SendAsync();
         }
 
         private void SetUpAnswer(params HyphaUpdate[] updates)

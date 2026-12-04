@@ -40,6 +40,11 @@ namespace Mycelium.Bloom.Model.Enum
         ToolCallFinished,
 
         /// <summary>
+        /// The app that shows the result of the tool call that has just finished.
+        /// </summary>
+        App,
+
+        /// <summary>
         /// The answer is complete.
         /// </summary>
         Finished,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, before, beforeEach, test } from "node:test";
+import { afterEach, before, beforeEach, mock, test } from "node:test";
 
 import { JSDOM } from "jsdom";
 import { create as createWorkspaceShell } from "../../Components/UI/Organisms/WorkspaceShell/WorkspaceShell.razor.js";
@@ -26,6 +26,8 @@ import {
 import { registerTree, disposeTree, scrollInspectionIntoView } from "../../Components/UI/Organisms/ProjectBrowser/ProjectBrowser.razor.js";
 
 import { observeTrail, stopObserving } from "../../Components/UI/Organisms/DetailsPanel/InspectionTrail.razor.js";
+
+import { showApp } from "../../Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js";
 
 let dom;
 let animationFrameQueue;
@@ -91,6 +93,7 @@ afterEach(() => {
     searchRegistrationIds.clear();
     selectRegistrationIds.clear();
     workspaceGuardIds.clear();
+    mock.restoreAll();
     dom.window.close();
 
     delete globalThis.window;
@@ -103,6 +106,8 @@ afterEach(() => {
     delete globalThis.getComputedStyle;
     delete globalThis.requestAnimationFrame;
     delete globalThis.ResizeObserver;
+    delete globalThis.DOMParser;
+    delete globalThis.DotNet;
     globalThis.AbortController = originalAbortController;
 });
 
@@ -1461,4 +1466,100 @@ test("resize arrow filtering remains scoped to its originating canvas", async ()
     outer.child.dispatchEvent(owned);
     assert.equal(owned.defaultPrevented, true);
     outer.handle.dispose();
+});
+
+/**
+ * Shows an app with the MCP Apps library of Bloom; the test plays the app and the McpAppFrame component.
+ */
+async function showTestApp({ invokeMethodAsync = async () => {} } = {}) {
+    // The library writes each message it exchanges with the app.
+    mock.method(console, "debug", () => {});
+    globalThis.DOMParser = window.DOMParser;
+    globalThis.DotNet = { createJSStreamReference: bytes => new TextDecoder().decode(bytes) };
+
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const app = frame.contentWindow;
+    const received = [];
+    app.postMessage = message => received.push(message);
+
+    const html = "<!doctype html><html><head><title>Batch review</title><script>start();</script></head><body></body></html>";
+    const loadLibrary = () => import("../../wwwroot/lib/ext-apps/app-bridge.min.js");
+    const view = await showApp(frame, html, { batch: 1 }, { content: [{ type: "text", text: "3 changes" }] }, { invokeMethodAsync }, loadLibrary);
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+
+    const harness = {
+        frame,
+        view,
+        async send(message) {
+            window.dispatchEvent(new window.MessageEvent("message", { data: { jsonrpc: "2.0", ...message }, source: app }));
+            await settle();
+        },
+        settle,
+        answer: id => received.find(message => message.id === id),
+        notification: method => received.findLast(message => message.method === method)?.params
+    };
+
+    await harness.send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "review", version: "1" }, appCapabilities: {} } });
+    await harness.send({ method: "ui/notifications/initialized", params: {} });
+
+    return harness;
+}
+
+test("an app gets the input and the result of its tool, in a page cut off from the network", async () => {
+    document.documentElement.classList.add("dark");
+
+    const app = await showTestApp();
+    const page = new DOMParser().parseFromString(app.frame.srcdoc, "text/html");
+    const policy = page.head.firstElementChild;
+
+    assert.equal(app.answer(1).result.hostContext.theme, "dark");
+    assert.deepEqual(app.notification("ui/notifications/tool-input").arguments, { batch: 1 });
+    assert.equal(app.notification("ui/notifications/tool-result").content[0].text, "3 changes");
+    assert.equal(app.frame.title, "Batch review");
+    assert.equal(policy.httpEquiv, "Content-Security-Policy");
+    assert.match(policy.content, /default-src 'none'/);
+
+    await app.view.dispose();
+});
+
+test("an app calls a tool and tells the language model something through its component", async () => {
+    const calls = [];
+    const app = await showTestApp({
+        async invokeMethodAsync(...call) {
+            calls.push(call);
+            return call[0] === "CallToolAsync" ? { content: [{ type: "text", text: "Applied." }] } : undefined;
+        }
+    });
+
+    await app.send({ id: 2, method: "tools/call", params: { name: "decide_batch", arguments: { apply: true } } });
+    await app.send({ id: 3, method: "tools/call", params: { name: "validate_model" } });
+    await app.send({ id: 4, method: "ui/update-model-context", params: { content: [{ type: "text", text: "The batch is applied." }] } });
+
+    assert.equal(app.answer(2).result.content[0].text, "Applied.");
+    assert.deepEqual(app.answer(4).result, {});
+    assert.deepEqual(calls, [
+        ["CallToolAsync", "decide_batch", '{"apply":true}'],
+        ["CallToolAsync", "validate_model", "{}"],
+        ["UpdateContextAsync", "The batch is applied."]
+    ]);
+
+    await app.view.dispose();
+});
+
+test("an app follows its content height and the theme until it is disposed", async () => {
+    const app = await showTestApp();
+
+    await app.send({ method: "ui/notifications/size-changed", params: { width: 300, height: 420 } });
+    await app.send({ method: "ui/notifications/size-changed", params: { width: 0, height: 0 } });
+    document.documentElement.classList.add("dark");
+    await app.settle();
+
+    assert.equal(app.frame.style.height, "420px");
+    assert.equal(app.notification("ui/notifications/host-context-changed").theme, "dark");
+
+    await app.view.dispose();
+    document.documentElement.classList.remove("dark");
+    await app.settle();
+
+    assert.equal(app.notification("ui/notifications/host-context-changed").theme, "dark");
 });

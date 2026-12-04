@@ -1,0 +1,23 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="McpAppFrame.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomComponentBase
+
+@if (this.problem is null)
+{
+    @* No access to Bloom: the app runs without an origin of its own and only exchanges messages with the script of this component. *@
+    <iframe @attributes="this.AdditionalAttributes" @ref="this.frame" class="@(this.BuildRootCssClass("mb-mcp-app-frame"))" sandbox="allow-scripts"></iframe>
+}
+else
+{
+    <p class="@(this.BuildRootCssClass("mb-mcp-app-frame__problem"))" role="alert" data-testid="mcp-app-problem">
+        <LucideIcon Name="circle-alert" Size="14" aria-hidden="true" />
+        <span>@this.problem</span>
+    </p>
+}
