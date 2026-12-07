@@ -9,19 +9,26 @@
 
 @inherits BloomComponentBase
 
-<section @attributes="this.AdditionalAttributes" role="group" class="@this.BuildRootCssClass("diagram-compartment")" aria-label="@this.Presentation.Title">
-    <div class="diagram-compartment-title"><em>@this.Presentation.Title</em></div>
+<section @attributes="this.AdditionalAttributes" role="group" class="@this.BuildRootCssClass("diagram-compartment")" aria-label="@this.ViewModel.Title">
+    <div class="diagram-compartment-title"><em>@this.ViewModel.Title</em></div>
     @if (this.GraphicalView is not null)
     {
         @this.GraphicalView
     }
     else
     {
-        @foreach (var row in this.Presentation.Rows)
+        @foreach (var row in this.ViewModel.Rows)
         {
-            <div class="diagram-row">@row</div>
+            @if (row.Selection is { } selection)
+            {
+                <DiagramCompartmentRow ViewModel="selection" Text="@row.Presentation.Text" @key="selection" />
+            }
+            else
+            {
+                <div class="diagram-row">@row.Presentation.Text</div>
+            }
         }
-        @if (this.Presentation.IsTruncated)
+        @if (this.ViewModel.IsTruncated)
         {
             <div aria-label="More members">…</div>
         }

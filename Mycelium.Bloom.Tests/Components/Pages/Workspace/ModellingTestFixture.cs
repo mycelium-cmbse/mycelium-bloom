@@ -75,6 +75,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var projection = new DiagramProjection([], []);
             var viewModel = new Mock<IDiagramViewModel>(MockBehavior.Strict);
             viewModel.SetupGet(value => value.Projection).Returns(projection);
+            viewModel.SetupGet(value => value.CanAddElements).Returns(false);
             viewModel.SetupGet(value => value.Viewport).Returns(new DiagramViewport());
             viewModel.SetupGet(value => value.CanMoveNodes).Returns(false);
             viewModel.SetupGet(value => value.Tools).Returns(Mock.Of<IDiagramToolState>(state => state.Toolbox == ImmutableArray<DiagramToolPlacement>.Empty));
@@ -178,7 +179,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
 
         private static readonly string[] ExpectedPlaceholderTabIconNames = ["file-text", "file-text"];
 
-        private static readonly string[] ExpectedAddTabActions = ["Project Browser", "General View", "General View example"];
+        private static readonly string[] ExpectedAddTabActions = ["Project Browser", "General View", "General View full (preview)"];
 
         private static readonly ReadOnlyObservableCollection<Type> EmptyElementTypes =
             new(new ObservableCollection<Type>());
@@ -187,6 +188,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
 
         public ModellingTestFixture()
         {
+            this.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(this);
         }
 
@@ -197,33 +199,103 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         }
 
         [Test]
+        public async Task VerifyInitialGeneralViewUsesLoadedCanonicalRootWithoutChangingSelectionOrFocus()
+        {
+            var composition = this.RegisterWorkspaceServices(3, modelLoaded: false);
+            using var navigation = composition.Navigation;
+            using var component = this.Render<Modelling>();
+            var thirdPanel = composition.Editor.Groups[2];
+            var focused = composition.Editor.FocusedGroup;
+            var inspected = new Namespace { DeclaredName = "Unrelated selection" };
+            composition.Context.SelectedElement = inspected;
+            Assert.That(thirdPanel.ActiveTab.Title, Is.EqualTo("Panel 3"));
+
+            var browser = composition.ProjectBrowsers[0];
+            browser.SetupGet(value => value.IsLoaded).Returns(true);
+            await Task.Run(() => browser.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IProjectBrowserViewModel.IsLoaded))));
+
+            await component.WaitForAssertionAsync(() =>
+            {
+                var canvas = component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(thirdPanel.Tabs, Has.Count.EqualTo(1));
+                    Assert.That(thirdPanel.ActiveTab.ViewTypeKey, Is.EqualTo("general-view"));
+                    Assert.That(canvas.Instance.ViewModel.Projection.Nodes[0].Occurrence.Element, Is.SameAs(composition.ProjectBrowserNodes[0].SourceElement));
+                    Assert.That(composition.Context.SelectedElement, Is.SameAs(inspected));
+                    Assert.That(composition.Editor.FocusedGroup, Is.SameAs(focused));
+                    Assert.That(component.Find("[aria-label='Panel 3']"), Is.Not.Null);
+                    Assert.That(composition.Editor.Groups[1].ActiveTab.Title, Is.EqualTo("Panel 2"));
+                }
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyLateModelLoadDoesNotReplaceUserSelectedPanelOrClosedSource(bool closeSource)
+        {
+            var composition = this.RegisterWorkspaceServices(3, modelLoaded: false);
+            using var navigation = composition.Navigation;
+            using var component = this.Render<Modelling>();
+            var thirdPanel = composition.Editor.Groups[2];
+
+            if (closeSource)
+            {
+                var sourceTab = composition.Editor.Groups[0].ActiveTab;
+                await component.Find($"[data-testid='editor-workspace-tab-close'][data-tab-id='{sourceTab.Id}']").ClickAsync();
+            }
+            else
+            {
+                await this.OpenProjectBrowserAsync(component, thirdPanel.Id);
+            }
+
+            var retainedTab = thirdPanel.ActiveTab;
+            var browser = composition.ProjectBrowsers[0];
+            browser.SetupGet(value => value.IsLoaded).Returns(true);
+            await component.InvokeAsync(() => browser.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IProjectBrowserViewModel.IsLoaded))));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(thirdPanel.ActiveTab, Is.SameAs(retainedTab));
+                Assert.That(component.FindComponents<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>(), Is.Empty);
+            }
+        }
+
+        [Test]
         public async Task VerifyGeneralViewUsesInjectedProjectionAndViewModelFactory()
         {
-            var root = new Namespace { DeclaredName = "Selected" };
+            SysML2Element root = null;
             var projection = new DiagramProjection([], []);
             var projector = new Mock<IGeneralViewProjector>(MockBehavior.Strict);
-            projector.Setup(service => service.CreateForRoot(root)).Returns(projection);
+            projector.Setup(service => service.CreateOverviewForRoot(It.Is<SysML2Element>(element => ReferenceEquals(element, root)))).Returns(projection);
             var diagram = new Mock<IDiagramViewModel>(MockBehavior.Strict);
             diagram.SetupGet(viewModel => viewModel.Projection).Returns(projection);
+            diagram.SetupGet(viewModel => viewModel.CanAddElements).Returns(false);
             diagram.SetupGet(viewModel => viewModel.Viewport).Returns(new DiagramViewport());
             diagram.SetupGet(viewModel => viewModel.CanMoveNodes).Returns(false);
             diagram.SetupGet(viewModel => viewModel.Tools).Returns(Mock.Of<IDiagramToolState>(state => state.Toolbox == ImmutableArray<DiagramToolPlacement>.Empty));
             diagram.Setup(viewModel => viewModel.Dispose());
             var factory = new Mock<Func<DiagramProjection, IDiagramViewModel>>(MockBehavior.Strict);
             factory.Setup(create => create(It.Is<DiagramProjection>(value => ReferenceEquals(value, projection)))).Returns(diagram.Object);
-            var composition = this.RegisterWorkspaceServices(3, generalViewProjector: projector.Object, createDiagram: factory.Object);
+            var composition = this.RegisterWorkspaceServices(2, generalViewProjector: projector.Object, createDiagram: factory.Object);
             using var navigation = composition.Navigation;
             this.SetRendererInfo(new RendererInfo("Static", false));
             using var component = this.RenderWorkspaceLayoutWithModelling();
-            composition.Context.SelectedElement = root;
+            root = composition.ProjectBrowserNodes[0].SourceElement;
+            var selected = new Namespace { DeclaredName = "Unrelated selected element" };
+            composition.Context.SelectedElement = selected;
             var modelling = component.FindComponent<Modelling>();
-            var group = composition.Editor.Groups[2];
+            var group = composition.Editor.Groups[1];
 
             await FindAddTabMenu(modelling, group.Id).QuerySelector("button").ClickAsync();
             await this.FindPortalledMenuItem("General View").ClickAsync();
 
-            Assert.That(component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel, Is.SameAs(diagram.Object));
-            projector.Verify(service => service.CreateForRoot(root), Times.Once);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel, Is.SameAs(diagram.Object));
+                Assert.That(composition.Context.SelectedElement, Is.SameAs(selected));
+            }
+            projector.Verify(service => service.CreateOverviewForRoot(root), Times.Once);
             factory.Verify(create => create(It.IsAny<DiagramProjection>()), Times.Once);
             var tab = group.ActiveTab;
             await component.Find($"[data-testid='editor-workspace-tab-close'][data-tab-id='{tab.Id}']").ClickAsync();
@@ -243,12 +315,12 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var modelling = component.FindComponent<Modelling>();
             var group = composition.Editor.Groups[2];
             await FindAddTabMenu(modelling, group.Id).QuerySelector("button").ClickAsync();
-            await this.FindPortalledMenuItem("General View example").ClickAsync();
+            await this.FindPortalledMenuItem("General View").ClickAsync();
             var firstTab = group.ActiveTab;
-            Assert.That(firstTab.ViewTypeKey, Is.EqualTo("general-view-example"));
+            Assert.That(firstTab.ViewTypeKey, Is.EqualTo("general-view"));
             var first = component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel;
             await FindAddTabMenu(modelling, group.Id).QuerySelector("button").ClickAsync();
-            await this.FindPortalledMenuItem("General View example").ClickAsync();
+            await this.FindPortalledMenuItem("General View").ClickAsync();
             var second = component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel;
             Assert.That(second, Is.Not.SameAs(first));
             var secondViewport = second.Viewport;
@@ -324,11 +396,11 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 Assert.That(composition.Editor.Groups.All(group => group.Tabs.Count == 1), Is.True);
                 Assert.That(composition.Editor.Groups[0].ActiveTab.Title, Is.EqualTo("Project Browser"));
                 Assert.That(composition.Editor.Groups[0].ActiveTab.ViewTypeKey, Is.EqualTo("project-browser"));
-                Assert.That(composition.Editor.Groups.Skip(1)
-                    .All(group => group.ActiveTab.ViewTypeKey == "placeholder"), Is.True);
+                Assert.That(composition.Editor.Groups[1].ActiveTab.ViewTypeKey, Is.EqualTo("placeholder"));
+                Assert.That(composition.Editor.Groups[2].ActiveTab.ViewTypeKey, Is.EqualTo("general-view"));
                 Assert.That(renderedWeights, Is.EqualTo(ExpectedDefaultGroupWeights));
                 Assert.That(component.FindAll("[data-testid='workspace-editor-placeholder']"),
-                    Has.Count.EqualTo(2));
+                    Has.Count.EqualTo(1));
                 Assert.That(addTabMenus, Has.Count.EqualTo(3));
                 Assert.That(
                     addTabMenus.All(menu => menu.Instance.Items.Select(item => item.Symbol)
@@ -345,7 +417,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 component.Find($"[data-testid='workspace-project-browser'][data-tab-id='{composition.Editor.Groups[0].ActiveTab.Id}']"),
                 Is.Not.Null);
 
-            foreach (var group in composition.Editor.Groups.Skip(1))
+            foreach (var group in composition.Editor.Groups.Where(group => group.ActiveTab.ViewTypeKey == "placeholder"))
             {
                 Assert.That(
                     component.Find($"[data-testid='workspace-editor-placeholder'][data-tab-id='{group.ActiveTab.Id}']"),
@@ -375,10 +447,14 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                     Has.Count.EqualTo(expectedGroupCount));
                 Assert.That(component.FindAll("[data-testid='workspace-project-browser']"), Has.Count.EqualTo(1));
                 Assert.That(component.FindAll("[data-testid='workspace-editor-placeholder']"),
-                    Has.Count.EqualTo(expectedGroupCount - 1));
+                    Has.Count.EqualTo(expectedGroupCount == 3 ? 1 : expectedGroupCount - 1));
                 Assert.That(composition.Editor.Groups[0].ActiveTab.ViewTypeKey, Is.EqualTo("project-browser"));
-                Assert.That(composition.Editor.Groups.Skip(1)
+                Assert.That(composition.Editor.Groups.Skip(1).Take(1)
                     .All(group => group.ActiveTab.ViewTypeKey == "placeholder"), Is.True);
+                if (expectedGroupCount == 3)
+                {
+                    Assert.That(composition.Editor.Groups[2].ActiveTab.ViewTypeKey, Is.EqualTo("general-view"));
+                }
                 Assert.That(editorWorkspace.Instance.InitialGroupWeights,
                     Has.Count.EqualTo(expectsFigmaWeights ? 3 : 0));
             }
@@ -423,7 +499,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(addButton.GetAttribute("aria-label"), Is.EqualTo("Add tab to Editor group 2"));
+                Assert.That(addButton.GetAttribute("aria-label"), Is.EqualTo("Add tab to Panel 2"));
                 Assert.That(addButton.GetAttribute("title"), Is.EqualTo("Add tab"));
                 Assert.That(composition.Editor.Groups[0].Tabs, Has.Count.EqualTo(1));
                 Assert.That(targetGroup.Tabs, Has.Count.EqualTo(1));
@@ -539,6 +615,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             model.SetupGet(x => x.ElementId).Returns("root");
             model.SetupGet(x => x.DeclaredName).Returns("Root");
             model.SetupGet(x => x.ownedElement).Returns([]);
+            model.SetupGet(x => x.OwnedRelationship).Returns([]);
             var modelLoaderService = new Mock<IModelLoaderService>();
             modelLoaderService
                 .Setup(x => x.LoadQuantitiesModel())
@@ -597,8 +674,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var loadedHandlers = initializationCompletions
                 .Select(completion => new PropertyChangedEventHandler((_, args) =>
                 {
-                    if (args.PropertyName == nameof(ProjectBrowserViewModel.IsLoaded)
-                        && completion.ViewModel.IsLoaded)
+                    if (args.PropertyName is nameof(ProjectBrowserViewModel.IsLoaded) or nameof(ProjectBrowserViewModel.IsLoading)
+                        && completion.ViewModel.IsLoaded && !completion.ViewModel.IsLoading)
                     {
                         completion.Completion.TrySetResult(true);
                     }
@@ -828,7 +905,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             using var component = this.Render<Modelling>();
             var placeholderTabs = composition.Editor.RenderState.Groups
                 .SelectMany(group => group.Tabs
-                    .Where(tab => tab.Item.ViewTypeKey == "placeholder")
+                    .Where(tab => tab.Item.ViewTypeKey != "project-browser")
                     .Select(tab => (GroupId: group.Id, TabId: tab.Id)))
                 .ToArray();
 
@@ -860,7 +937,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             using var component = this.Render<Modelling>();
             var placeholderTabs = composition.Editor.RenderState.Groups
                 .SelectMany(group => group.Tabs
-                    .Where(tab => tab.Item.ViewTypeKey == "placeholder")
+                    .Where(tab => tab.Item.ViewTypeKey != "project-browser")
                     .Select(tab => (GroupId: group.Id, TabId: tab.Id)))
                 .ToArray();
 
@@ -1321,7 +1398,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             await this.OpenProjectBrowserAsync(component, focusedGroup.Id);
             var projectBrowserTab = focusedGroup.ActiveTab;
             await component.InvokeAsync(() => Assert.That(composition.Editor.ActivateTab(focusedGroup.Id,
-                focusedGroup.Tabs.Single(tab => tab.ViewTypeKey == "placeholder").Id), Is.True));
+                focusedGroup.Tabs.Single(tab => tab.ViewTypeKey == "general-view").Id), Is.True));
             var restoredElement = new Namespace { ElementId = "restored" };
 
             await component.InvokeAsync(() => restorations.OnNext(
@@ -1674,7 +1751,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             int maximumGroupCount,
             Func<ContextAwareService, IProjectBrowserViewModel> createProjectBrowserViewModel = null,
             IGeneralViewProjector generalViewProjector = null, Func<DiagramProjection, IDiagramViewModel> createDiagram = null,
-            bool development = true)
+            bool development = true, bool modelLoaded = true)
         {
             var context = new ContextAwareService();
             var editorViewModel = new WorkspaceEditorViewModel(
@@ -1719,7 +1796,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                         .Returns(projectBrowserNode);
                     projectBrowserViewModel.SetupGet(viewModel => viewModel.FilterPresentation)
                         .Returns(inactiveFilterPresentation);
-                    projectBrowserViewModel.SetupGet(viewModel => viewModel.IsLoaded).Returns(true);
+                    projectBrowserViewModel.SetupGet(viewModel => viewModel.IsLoaded).Returns(modelLoaded);
                     projectBrowserViewModel.SetupGet(viewModel => viewModel.IsLoading).Returns(false);
                     projectBrowserViewModel.SetupGet(viewModel => viewModel.ErrorMessage).Returns(string.Empty);
                     projectBrowserViewModel.Setup(viewModel => viewModel.Dispose());
@@ -1743,7 +1820,6 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var environment = new Mock<IHostEnvironment>(MockBehavior.Strict);
             environment.SetupGet(value => value.EnvironmentName).Returns(development ? Environments.Development : Environments.Production);
             this.Services.AddSingleton(environment.Object);
-            this.Services.AddDiagramServices();
             this.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.Services.AddScoped<System.Func<IDetailsPanelViewModel>>(provider =>
                 () => ActivatorUtilities.CreateInstance<DetailsPanelViewModel>(provider));
@@ -1777,6 +1853,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 this.Services.AddSingleton(createDiagram);
             }
 
+            this.SetRendererInfo(new RendererInfo("Static", false));
             this.portalHost = this.Render<BbPortalHost>();
 
             return (

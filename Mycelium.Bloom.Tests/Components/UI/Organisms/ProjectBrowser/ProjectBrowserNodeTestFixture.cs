@@ -15,8 +15,15 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
     using Bunit;
 
+    using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.Extensions.DependencyInjection;
+
     using Moq;
 
+    using Mycelium.Bloom.Components.UI.Common.DragAndDrop;
+    using Mycelium.Bloom.Core.DragAndDrop;
+    using Mycelium.Bloom.Extensions;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
 
@@ -37,8 +44,57 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
     [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
     public sealed class ProjectBrowserNodeTestFixture : BunitContext
     {
+        public ProjectBrowserNodeTestFixture() => this.Services.AddApplicationServices();
+
         private static readonly string[] ExpectedVisibleFilterPathTitles = ["Root", "Branch", "Needle"];
 
+        [Test]
+        public async Task VerifyDraggingOneRowDoesNotRenderUnrelatedSources()
+        {
+            var rows = Enumerable.Range(0, 3).Select(index =>
+            {
+                var name = $"part{index}";
+                var node = new ProjectBrowserNodeViewModel(name, name,
+                    new ProjectBrowserNodeMetadata(name, null, new PartUsage { DeclaredName = name }), []);
+                return this.Render<ProjectBrowserNodeComponent>(parameters => parameters.Add(value => value.ViewModel, node));
+            }).ToArray();
+            var sources = rows.Select(row => row.FindComponent<DragSource>()).ToArray();
+            var initial = sources.Select(source => source.RenderCount).ToArray();
+
+            await sources[0].Find("button").TriggerEventAsync("ondragstart", new DragEventArgs());
+            var started = sources.Select(source => source.RenderCount).ToArray();
+            Assert.That(this.Services.GetRequiredService<IDragSession>().Current, Is.Not.Null);
+
+            await sources[0].Find("button").TriggerEventAsync("ondragend", new DragEventArgs());
+            var ended = sources.Select(source => source.RenderCount).ToArray();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(started.Skip(1), Is.EqualTo(initial.Skip(1)));
+                Assert.That(ended.Skip(1), Is.EqualTo(initial.Skip(1)));
+                Assert.That(this.Services.GetRequiredService<IDragSession>().Current, Is.Null);
+            }
+        }
+
+        [Test]
+        public async Task VerifyMountedDragSourceReplacementAndDisposalReleaseCanonicalReferences()
+        {
+            var session = this.Services.GetRequiredService<IDragSession>();
+            var first = new PartUsage { Id = Guid.NewGuid(), DeclaredName = "motor" };
+            var replacement = new PartUsage { Id = first.Id, DeclaredName = "other model" };
+            var firstNode = new ProjectBrowserNodeViewModel("row", "motor", new ProjectBrowserNodeMetadata("motor", null, first), []);
+            var secondNode = new ProjectBrowserNodeViewModel("row", "other model", new ProjectBrowserNodeMetadata("other", null, replacement), []);
+            var component = this.Render<ProjectBrowserNodeComponent>(parameters => parameters.Add(value => value.ViewModel, firstNode));
+            await component.Find(".mb-project-browser-node__line > button.mb-project-browser-node__row").TriggerEventAsync("ondragstart", new DragEventArgs());
+            Assert.That(((ElementDragPayload)session.Current).Element, Is.SameAs(first));
+
+            component.Render(parameters => parameters.Add(value => value.ViewModel, secondNode));
+            Assert.That(session.Current, Is.Null);
+            await component.Find(".mb-project-browser-node__line > button.mb-project-browser-node__row").TriggerEventAsync("ondragstart", new DragEventArgs());
+            Assert.That(((ElementDragPayload)session.Current).Element, Is.SameAs(replacement));
+            await this.DisposeAsync();
+            Assert.That(session.Current, Is.Null);
+        }
         [Test]
         public void VerifyRecordedVerdictRendersAsAnAccessibleBadge()
         {

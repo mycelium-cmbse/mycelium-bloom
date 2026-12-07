@@ -24,6 +24,7 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.Components.UI.Organisms.Diagram.Tools;
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
@@ -155,6 +156,9 @@ namespace Mycelium.Bloom.Extensions
                 ArgumentNullException.ThrowIfNull(services);
 
                 services.AddDiagramServices();
+                services.AddScoped<IDragSession, DragSession>();
+                services.AddScoped<Func<IDiagramViewModel, DiagramDropZoneViewModel>>(serviceProvider =>
+                    target => new DiagramDropZoneViewModel(serviceProvider.GetRequiredService<IDragSession>(), target));
 
                 services.AddScoped<IAssembler, Assembler>();
                 services.AddScoped<IDeSerializer, DeSerializer>();
@@ -204,6 +208,7 @@ namespace Mycelium.Bloom.Extensions
                     serviceProvider.GetServices<IDiagramNodeFactory>(),
                     serviceProvider.GetServices<IDiagramEdgeFactory>().OrderBy(factory => defaultEdgeFactories.Contains(factory, ReferenceEqualityComparer.Instance)),
                     serviceProvider.GetRequiredService<IDiagramLayout>()));
+                services.TryAddScoped<IDiagramElementProjector>(provider => provider.GetRequiredService<IGeneralViewProjector>());
                 services.AddSingleton(new DiagramNodeComponentRegistration(typeof(DiagramShellPresentation), typeof(DiagramShellNode)));
                 services.AddSingleton(new DiagramNodeComponentRegistration(typeof(DiagramPackagePresentation), typeof(DiagramPackageNode)));
                 services.AddSingleton(new DiagramNodeComponentRegistration(typeof(DiagramCommentPresentation), typeof(DiagramCommentNode)));
@@ -214,6 +219,7 @@ namespace Mycelium.Bloom.Extensions
                 services.AddSingleton(new DiagramToolDefinition(DiagramToolDefaults.Move, "Move", "mouse-pointer-2")
                 {
                     AllowsSelection = true,
+                    AllowsElementDrop = true,
                     AllowsResize = true,
                     Tooltip = "Select / Move"
                 });
@@ -246,11 +252,10 @@ namespace Mycelium.Bloom.Extensions
 
                 services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-view", "General View", "general-view",
                     root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateForRoot(root)), typeof(DiagramCanvas)));
-                services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-example", "General View example", "general-view-example",
-                    _ => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        GeneralViewExample.Create(serviceProvider.GetRequiredService<IGeneralViewProjector>())), typeof(DiagramCanvas))
-                { IsDevelopmentOnly = true });
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoot(root)), typeof(DiagramCanvas)));
+                services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-full", "General View full (preview)", "general-view-full",
+                    root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)), typeof(DiagramCanvas)));
                 services.TryAddScoped<DiagramEditorRegistry>();
 
                 return services;

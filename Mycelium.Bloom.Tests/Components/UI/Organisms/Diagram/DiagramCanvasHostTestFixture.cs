@@ -9,6 +9,7 @@
 
 namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
 {
+    using System.Linq;
     using System.Threading.Tasks;
 
     using Blazor.Diagrams;
@@ -17,6 +18,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
     using Bunit;
 
     using Microsoft.AspNetCore.Components;
+    using Microsoft.AspNetCore.Components.Web;
     using Microsoft.JSInterop;
 
     using Mycelium.Bloom.Components.UI.Organisms.Diagram;
@@ -37,10 +39,41 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public void DisposeDiagramServices() => this.diagrams.Dispose();
 
         [Test]
+        public async Task VerifyDescendantRowRetainsItsCascadedPointerForSpaceActivation()
+        {
+            await using var context = new BunitContext();
+            context.Services.AddApplicationServices();
+            context.SetRendererInfo(new RendererInfo("Server", true));
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
+            context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(GeneralViewExample.Create(DiagramTestFactory.CreateProjector()), selection);
+            var component = context.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
+            var row = component.FindComponents<DiagramCompartmentRow>().Single(value => value.Instance.ViewModel.Element.ElementId == "example-attribute");
+            var pointer = component.FindComponent<CascadingValue<IDiagramPointerBehavior>>().Instance.Value;
+            Assert.That(selection.SelectedElement, Is.Null);
+
+            await row.Find("button").KeyDownAsync(new KeyboardEventArgs { Key = " ", Code = "Space" });
+            await component.InvokeAsync(() =>
+            {
+                pointer.KeyChanged(" ", "Space", true);
+                pointer.KeyChanged(" ", "Space", false);
+            });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(selection.SelectedElement, Is.SameAs(row.Instance.ViewModel.Element));
+                Assert.That(owner.Tools.Effective, Is.SameAs(owner.Tools.Active));
+                Assert.That(pointer.IsInteracting, Is.False);
+            }
+        }
+
+        [Test]
         public async Task VerifyRendererDisposalReleasesNativeResourcesDuringPendingInitialization()
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
@@ -74,7 +107,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public async Task VerifyDisposeDuringScriptLoadingSkipsNativeInitialization(bool disconnected)
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             var module = context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
@@ -107,7 +140,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public async Task VerifyDisposeWaitsForPendingNativeBoundsInitialization()
         {
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();

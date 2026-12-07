@@ -53,7 +53,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         {
             this.context = new BunitContext();
             this.owners = [];
-            this.context.Services.AddDiagramServices();
+            this.context.Services.AddApplicationServices();
             this.context.SetRendererInfo(new RendererInfo("Server", true));
             this.context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));

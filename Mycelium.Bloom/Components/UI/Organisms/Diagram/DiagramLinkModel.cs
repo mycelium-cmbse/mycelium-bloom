@@ -20,10 +20,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>Adapts one graphical relationship to native anchors and bends.</summary>
-    public sealed class DiagramLinkModel : LinkModel
+    public sealed class DiagramLinkModel : LinkModel, ISelectableDiagramModel
     {
         /// <summary>Gets the tab-owned reactive relationship presentation borrowed by this native link.</summary>
         public DiagramEdgeViewModel ViewModel { get; }
+
+        /// <summary>Gets the shared selection contract while preserving the typed edge presentation.</summary>
+        DiagramElementViewModel ISelectableDiagramModel.ViewModel => this.ViewModel;
 
         /// <summary>Gets a mount-unique prefix for SVG marker identities.</summary>
         public string MarkerPrefix { get; } = $"diagram-marker-{Guid.NewGuid():N}";

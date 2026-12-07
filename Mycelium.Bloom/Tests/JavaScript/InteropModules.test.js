@@ -31,6 +31,7 @@ let dom;
 let animationFrameQueue;
 let nextAnimationFrameId;
 let initializeErrorRecovery;
+let diagramFrames;
 
 const searchRegistrationIds = new Set();
 const emptySpaceRegistrationIds = new Set();
@@ -55,6 +56,7 @@ beforeEach(() => {
     });
     animationFrameQueue = [];
     nextAnimationFrameId = 1;
+    diagramFrames = undefined;
 
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
@@ -1332,8 +1334,12 @@ async function createDiagramCapture(parent = document.body) {
     const canvas = document.createElement("div");
     canvas.className = "diagram-canvas";
     canvas.tabIndex = -1;
+    canvas.style.cssText = 'width:600px;height:400px';
     canvas.innerHTML = "<button>Node</button>";
-    parent.append(canvas);
+    const section = document.createElement('section');
+    section.className = 'general-diagram';
+    section.append(canvas);
+    parent.append(section);
     const child = canvas.querySelector("button");
     const captures = new Map();
     for (const target of [canvas, child]) {
@@ -1350,7 +1356,7 @@ async function createDiagramCapture(parent = document.body) {
         target.dispatchEvent(event);
         return event;
     };
-    return { canvas, child, captures, handle, pointer };
+    return { section, canvas, child, captures, handle, pointer };
 }
 
 test("diagram captures the native hit target and allows normal activation", async () => {
@@ -1362,6 +1368,268 @@ test("diagram captures the native hit target and allows normal activation", asyn
     assert.equal(pointer("click", child).defaultPrevented, false);
     assert.equal(captures.size, 0);
     handle.dispose();
+});
+
+test("focus measurement reports actual fractional geometry without moving the viewport or focus", async () => {
+    const { canvas, child, handle } = await createDiagramCapture();
+    canvas.style.cssText = 'width:680.75px;height:730px';
+    canvas.getBoundingClientRect = () => ({ left: 538.25, top: 139.5, width: 680.75, height: 730 });
+    child.getBoundingClientRect = () => ({ left: 1314.125, top: 267.25, width: 240, height: 160 });
+    child.focus();
+    const result = handle.measureFocus();
+    assert.deepEqual(result, {
+        version: 1, targetLeft: 1314.125, targetTop: 267.25, targetWidth: 240, targetHeight: 160,
+        canvasLeft: 538.25, canvasTop: 139.5, canvasWidth: 680.75, canvasHeight: 730,
+        canvasLayoutWidth: 680.75, canvasLayoutHeight: 730
+    });
+    assert.equal(handle.isFocusCurrent(result.version), true);
+    assert.equal(document.activeElement, child);
+    assert.equal(canvas.scrollLeft, 0);
+    assert.equal(canvas.style.transform, "");
+    handle.dispose();
+});
+
+test("focus measurements reject changed focus, target geometry, canvas geometry and superseded queries", async () => {
+    const { canvas, child, handle } = await createDiagramCapture();
+    let targetLeft = 800;
+    let canvasLeft = 100.25;
+    child.getBoundingClientRect = () => ({ left: targetLeft, top: 100, width: 240, height: 160 });
+    canvas.getBoundingClientRect = () => ({ left: canvasLeft, top: 0, width: 600, height: 400 });
+    child.focus();
+    const first = handle.measureFocus();
+    targetLeft++;
+    assert.equal(handle.isFocusCurrent(first.version), false);
+    const second = handle.measureFocus();
+    canvasLeft++;
+    assert.equal(handle.isFocusCurrent(second.version), false);
+    const third = handle.measureFocus();
+    const fourth = handle.measureFocus();
+    assert.equal(handle.isFocusCurrent(third.version), false);
+    assert.equal(handle.isFocusCurrent(fourth.version), true);
+    canvas.focus();
+    assert.equal(handle.isFocusCurrent(fourth.version), false);
+    assert.equal(handle.measureFocus(), null);
+    handle.dispose();
+});
+
+test("focus measurements respect nested and independent canvas ownership and removed targets", async () => {
+    const outer = await createDiagramCapture();
+    const nested = await createDiagramCapture(outer.canvas);
+    const independent = await createDiagramCapture();
+    nested.child.focus();
+    assert.equal(outer.handle.measureFocus(), null);
+    assert.equal(independent.handle.measureFocus(), null);
+    const measurement = nested.handle.measureFocus();
+    assert.equal(nested.handle.isFocusCurrent(measurement.version), true);
+    nested.child.remove();
+    assert.equal(nested.handle.isFocusCurrent(measurement.version), false);
+    for (const fixture of [outer, nested, independent]) {
+        fixture.handle.dispose();
+    }
+});
+
+test("disposed focus measurement releases its target and cannot operate again", async () => {
+    const { child, handle } = await createDiagramCapture();
+    child.focus();
+    const measurement = handle.measureFocus();
+    handle.dispose();
+    assert.equal(handle.isFocusCurrent(measurement.version), false);
+    assert.equal(handle.measureFocus(), null);
+    assert.equal(document.activeElement, child);
+});
+
+test("focus measurement reports local canvas extents independently from ancestor scaling", async () => {
+    const { canvas, child, handle } = await createDiagramCapture();
+    canvas.style.cssText = 'width:236px;height:149px';
+    canvas.getBoundingClientRect = () => ({ left: 466.4874, top: 579.5678, width: 34.0815, height: 21.5176 });
+    child.focus();
+    const measurement = handle.measureFocus();
+    assert.equal(measurement.canvasLayoutWidth, 236);
+    assert.equal(measurement.canvasLayoutHeight, 149);
+    assert.equal(measurement.canvasWidth, 34.0815);
+    assert.equal(handle.isFocusCurrent(measurement.version), true);
+    canvas.style.width = '237px';
+    assert.equal(handle.isFocusCurrent(measurement.version), false);
+    handle.dispose();
+});
+
+async function createPlacementFeedback(parent = document.body) {
+    if (!diagramFrames) {
+        diagramFrames = new Map();
+        window.requestAnimationFrame = callback => {
+            const id = nextAnimationFrameId++;
+            diagramFrames.set(id, callback);
+            return id;
+        };
+        window.cancelAnimationFrame = id => diagramFrames.delete(id);
+    }
+    const fixture = await createDiagramCapture(parent);
+    fixture.section.getBoundingClientRect = () => ({ left: 327.203125, top: 169 });
+    const showPreview = () => {
+        const element = document.createElement('div');
+        element.className = 'diagram-drop-preview';
+        element.style.cssText = 'width:120px;height:80px';
+        fixture.section.append(element);
+        return element;
+    };
+    const flush = () => {
+        const pending = [...diagramFrames.values()];
+        diagramFrames.clear();
+        pending.forEach(callback => callback(0));
+    };
+    return { ...fixture, showPreview, flush };
+}
+
+test("placement outline tracks fractional browser coordinates without accepting the drop", async () => {
+    const fixture = await createPlacementFeedback();
+    const preview = fixture.showPreview();
+    const first = fixture.pointer('dragover', fixture.child, { clientX: 450, clientY: 280 });
+    const last = fixture.pointer('dragover', fixture.child, { clientX: 500.625, clientY: 300.375 });
+    assert.equal(diagramFrames.size, 1);
+    fixture.flush();
+    assert.equal(first.defaultPrevented, false);
+    assert.equal(last.defaultPrevented, false);
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-x'), '173.421875px');
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-y'), '131.375px');
+    assert.equal(preview.hasAttribute('data-visible'), true);
+    assert.equal(preview.style.width, '120px');
+    fixture.section.getBoundingClientRect = () => ({ left: 287.28125, top: 139 });
+    window.dispatchEvent(new window.Event('resize'));
+    fixture.flush();
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-x'), '213.34375px');
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-y'), '161.375px');
+    preview.style.width = '180px';
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-x'), '213.34375px');
+    fixture.handle.dispose();
+});
+
+test("Pan hint uses C# markup and the existing positioning lifetime without accepting native drops", async () => {
+    const fixture = await createPlacementFeedback();
+    const hint = document.createElement('div');
+    hint.className = 'diagram-drop-hint';
+    hint.textContent = 'Pan mode: switch to Move or release Space to place elements.';
+    fixture.section.append(hint);
+    const event = fixture.pointer('dragover', fixture.child, { clientX: 450, clientY: 280 });
+    fixture.flush();
+    assert.equal(event.defaultPrevented, false);
+    assert.equal(hint.hasAttribute('data-visible'), true);
+    assert.equal(fixture.section.style.getPropertyValue('--diagram-drop-x'), '122.796875px');
+    fixture.pointer('dragleave', fixture.child);
+    assert.equal(hint.hasAttribute('data-visible'), false);
+    fixture.handle.dispose();
+    fixture.pointer('dragover', fixture.child, { clientX: 500, clientY: 300 });
+    fixture.flush();
+    assert.equal(hint.hasAttribute('data-visible'), false);
+});
+
+test("placement outline waits for authoritative C# markup and follows its removal and restoration", async () => {
+    const fixture = await createPlacementFeedback();
+    fixture.pointer('dragover', fixture.child, { clientX: 450, clientY: 280 });
+    fixture.flush();
+    assert.equal(fixture.section.querySelector('.diagram-drop-preview'), null);
+    const preview = fixture.showPreview();
+    await Promise.resolve();
+    fixture.flush();
+    assert.equal(preview.hasAttribute('data-visible'), true);
+    preview.remove();
+    await Promise.resolve();
+    const restored = fixture.showPreview();
+    await Promise.resolve();
+    fixture.flush();
+    assert.equal(restored.hasAttribute('data-visible'), true);
+    fixture.handle.dispose();
+});
+
+for (const cancellation of ['drop', 'dragend', 'Escape', 'blur', 'dragleave']) {
+    test(`placement outline clears on ${cancellation} and disposal cancels queued rendering`, async () => {
+        const fixture = await createPlacementFeedback();
+        const preview = fixture.showPreview();
+        fixture.pointer('dragover', fixture.child, { clientX: 450, clientY: 280 });
+        fixture.flush();
+        if (cancellation === 'Escape') {
+            document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        } else if (cancellation === 'blur') {
+            window.dispatchEvent(new window.Event('blur'));
+        } else {
+            fixture.pointer(cancellation, fixture.child);
+        }
+        assert.equal(preview.hasAttribute('data-visible'), false);
+        fixture.pointer('dragover', fixture.child, { clientX: 500, clientY: 300 });
+        fixture.handle.dispose();
+        fixture.handle.dispose();
+        fixture.flush();
+        fixture.pointer('dragover', fixture.child, { clientX: 600, clientY: 400 });
+        assert.equal(diagramFrames.size, 0);
+        assert.equal(preview.hasAttribute('data-visible'), false);
+    });
+}
+
+test("nested and independent canvases display only their own placement outline", async () => {
+    const outer = await createPlacementFeedback();
+    const inner = await createPlacementFeedback(outer.canvas);
+    const independent = await createPlacementFeedback();
+    const outerPreview = outer.showPreview();
+    const innerPreview = inner.showPreview();
+    const independentPreview = independent.showPreview();
+    inner.pointer('dragover', inner.child, { clientX: 450, clientY: 280 });
+    inner.flush();
+    assert.equal(innerPreview.hasAttribute('data-visible'), true);
+    assert.equal(outerPreview.hasAttribute('data-visible'), false);
+    assert.equal(independentPreview.hasAttribute('data-visible'), false);
+    outer.handle.dispose();
+    inner.handle.dispose();
+    independent.handle.dispose();
+});
+
+test("accepted placement highlights only the requested occurrence and waits for its DOM", async () => {
+    const fixture = await createPlacementFeedback();
+    fixture.canvas.innerHTML = '<div class="diagram-occurrence" data-occurrence-id="retained"></div>';
+    const retained = fixture.canvas.firstElementChild;
+    fixture.handle.highlightPlacement('placed');
+    const placed = document.createElement('div');
+    placed.dataset.occurrenceId = 'placed';
+    fixture.canvas.append(placed);
+    await Promise.resolve();
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), true);
+    assert.equal(retained.classList.contains('diagram-occurrence--placed'), false);
+    placed.dispatchEvent(new window.Event('animationend', { bubbles: true }));
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    fixture.handle.highlightPlacement('placed');
+    placed.dispatchEvent(new window.Event('animationcancel', { bubbles: true }));
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    fixture.handle.highlightPlacement('placed');
+    placed.remove();
+    await Promise.resolve();
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    fixture.canvas.append(placed);
+    fixture.handle.highlightPlacement('placed');
+    fixture.handle.dispose();
+    fixture.handle.highlightPlacement('placed');
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+});
+
+test("placement highlight rejects an occurrence owned by a nested diagram", async () => {
+    const fixture = await createPlacementFeedback();
+    fixture.handle.highlightPlacement('placed');
+    fixture.canvas.innerHTML = '<div class="diagram-canvas"><div data-occurrence-id="placed"></div></div>';
+    await Promise.resolve();
+    const placed = fixture.canvas.querySelector('[data-occurrence-id="placed"]');
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    fixture.handle.dispose();
+});
+
+test("reduced motion retains placement feedback without decorative arrival animation", async () => {
+    const fixture = await createPlacementFeedback();
+    window.matchMedia = () => ({ matches: true });
+    fixture.canvas.innerHTML = '<div data-occurrence-id="placed"></div>';
+    const placed = fixture.canvas.firstElementChild;
+    fixture.handle.highlightPlacement('placed');
+    const preview = fixture.showPreview();
+    fixture.pointer('dragover', placed, { clientX: 450, clientY: 280 });
+    fixture.flush();
+    assert.equal(placed.classList.contains('diagram-occurrence--placed'), false);
+    assert.equal(preview.hasAttribute('data-visible'), true);
+    fixture.handle.dispose();
 });
 
 test("diagram capture prevents middle-button autoscroll and ignores unsupported presses", async () => {

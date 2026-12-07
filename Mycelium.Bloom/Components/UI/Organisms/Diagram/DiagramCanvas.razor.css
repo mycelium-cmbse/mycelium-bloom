@@ -10,10 +10,77 @@
 }
 
 .general-diagram-canvas {
+    --diagram-drop-x: 0px;
+    --diagram-drop-y: 0px;
     flex: 1;
     min-height: 280px;
     position: relative;
     overflow: hidden;
+}
+
+/* Native pan and zoom own navigation; focus must not scroll the coordinate surface. */
+.general-diagram ::deep .diagram-canvas {
+    overflow: clip;
+}
+
+.diagram-drop-preview {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 20;
+    box-sizing: border-box;
+    pointer-events: none;
+    visibility: hidden;
+    border: 1px dashed var(--primary);
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+    box-shadow: var(--shadow-md);
+    transform: translate(var(--diagram-drop-x, 0px), var(--diagram-drop-y, 0px));
+}
+
+.diagram-drop-preview[data-visible] {
+    visibility: visible;
+}
+
+.diagram-drop-hint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 20;
+    max-width: min(280px, 85%);
+    padding: var(--spacing-8) var(--spacing-12);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-4);
+    color: var(--foreground);
+    background: var(--background);
+    box-shadow: var(--shadow-md);
+    font-size: var(--text-12);
+    pointer-events: none;
+    visibility: hidden;
+    transform: translate(calc(var(--diagram-drop-x, 0px) + 12px), calc(var(--diagram-drop-y, 0px) + 12px));
+}
+
+.diagram-drop-hint[data-visible] {
+    visibility: visible;
+}
+
+.general-diagram ::deep .diagram-occurrence--placed {
+    animation: diagram-placement-confirmation 150ms ease-out;
+}
+
+@keyframes diagram-placement-confirmation {
+    from {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 35%, transparent);
+    }
+
+    to {
+        box-shadow: 0 0 0 3px transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .general-diagram ::deep .diagram-occurrence--placed {
+        animation: none;
+    }
 }
 
 .general-diagram[data-tool-cursor] ::deep .diagram-canvas,
@@ -37,18 +104,12 @@
     font-size: var(--text-12);
 }
 
-.diagram-ellipsis {
-    position: absolute;
-    bottom: var(--spacing-8);
-    left: var(--spacing-8);
-}
-
 .general-diagram ::deep .diagram-occurrence {
     position: relative;
     color: var(--foreground);
     box-sizing: border-box;
     cursor: pointer;
-    outline-offset: 4px;
+    outline-offset: 0;
 }
 
 .general-diagram ::deep .diagram-occurrence--selected {
@@ -240,7 +301,12 @@
 }
 
 .general-diagram ::deep .diagram-edge:focus {
-    outline: 2px solid var(--primary);
+    outline: none;
+}
+
+.general-diagram ::deep .diagram-edge:focus-visible > path:not(.diagram-edge-hit) {
+    stroke: var(--ring);
+    stroke-width: 3;
 }
 
 .general-diagram ::deep .mb-diagram-node-select {

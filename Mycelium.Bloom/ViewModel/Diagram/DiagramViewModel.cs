@@ -15,17 +15,31 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.Model.DragAndDrop;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
     using Mycelium.SDK;
 
     using ReactiveUI;
+    using ReactiveUI.Primitives.Concurrency;
 
     using SysML2.NET.Core.POCO.Root.Elements;
 
     /// <summary>Owns presentation and nested-view lifetimes for one tab, borrowing canonical objects and selection.</summary>
     public class DiagramViewModel : BloomBaseViewModel, IDiagramViewModel
     {
+        /// <summary>The registered policy for adding graphical occurrences.</summary>
+        private readonly IDiagramElementProjector elementProjector;
+
+        /// <summary>Derives placement availability from editing permission and the effective tool.</summary>
+        private readonly ObservableAsPropertyHelper<bool> canAddElements;
+
+        /// <summary>Derives tool-specific rejection feedback from the same placement policy.</summary>
+        private readonly ObservableAsPropertyHelper<string> elementDropRejectionReason;
+
+        /// <summary>Owns the single placement-policy publication.</summary>
+        private readonly IDisposable placementPolicySubscription;
+
         /// <summary>The circuit-owned selection authority.</summary>
         private readonly IElementSelectionService selection;
 
@@ -81,6 +95,12 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <summary>Gets whether the live diagram permits graphical node movement.</summary>
         public bool CanMoveNodes => !this.disposed && this.canMoveNodes.Value;
 
+        /// <summary>Gets whether this live diagram accepts browser element placement.</summary>
+        public bool CanAddElements => !this.disposed && this.canAddElements.Value;
+
+        /// <summary>Gets optional tool feedback, suppressed when editing or the diagram lifetime is unavailable.</summary>
+        public string ElementDropRejectionReason => this.disposed ? null : this.elementDropRejectionReason.Value;
+
         /// <summary>Gets the current immutable graphical projection.</summary>
         public DiagramProjection Projection
         {
@@ -101,15 +121,18 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="createNestedView">The registered factory for caller-owned nested views.</param>
         /// <param name="context">The circuit-owned lifecycle authority.</param>
         /// <param name="createTools">The registered factory for tab-owned tool state.</param>
+        /// <param name="elementProjector">The registered occurrence projection policy.</param>
         public DiagramViewModel(DiagramProjection projection, IElementSelectionService selection,
             Func<DiagramProjection, IDiagramViewModel> createNestedView, IContextAwareService context,
-            Func<IObservable<bool>, IDiagramToolState> createTools)
+            Func<IObservable<bool>, IDiagramToolState> createTools, IDiagramElementProjector elementProjector)
         {
             ArgumentNullException.ThrowIfNull(projection);
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(createNestedView);
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(createTools);
+            ArgumentNullException.ThrowIfNull(elementProjector);
+            this.elementProjector = elementProjector;
             this.selection = selection;
             this.createNestedView = createNestedView;
             this.UpdateProjection(projection);
@@ -119,6 +142,19 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 .ToProperty(this, value => value.CanMoveNodes);
             this.Tools = createTools(this.WhenAnyValue(view => view.CanMoveNodes));
             this.Tools.ForProjection(projection);
+            var policies = Observable.Create<PlacementPolicy>(observer => this.WhenAnyValue(view => view.CanMoveNodes, view => view.Tools.Effective)
+                .Synchronize().Select(_ => this.EvaluatePlacementPolicy()).DistinctUntilChanged().Subscribe(policy =>
+                {
+                    using (this.DelayChangeNotifications())
+                    {
+                        observer.OnNext(policy);
+                    }
+                }, observer.OnError, observer.OnCompleted)).Publish();
+            this.canAddElements = policies.Select(policy => policy.CanAddElements)
+                .ToProperty(this, view => view.CanAddElements, scheduler: ImmediateSequencer.Instance);
+            this.elementDropRejectionReason = policies.Select(policy => policy.RejectionReason)
+                .ToProperty(this, view => view.ElementDropRejectionReason, scheduler: ImmediateSequencer.Instance);
+            this.placementPolicySubscription = policies.Connect();
             this.selectionSubscription = this.selection.WhenAnyValue(service => service.SelectedElement).Subscribe(this.ApplySelection);
             this.resizePermissionSubscription = this.WhenAnyValue(view => view.CanMoveNodes, view => view.Tools.Active)
                 .Subscribe(_ => this.ApplyResizePermission());
@@ -138,9 +174,22 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <param name="projection">The new immutable projection.</param>
         public void UpdateProjection(DiagramProjection projection)
         {
+            this.UpdateProjection(projection, false);
+        }
+
+        /// <summary>Validates presentation before optionally retaining the viewport against automatic fitting.</summary>
+        /// <param name="projection">The incoming immutable graphical snapshot.</param>
+        /// <param name="retainViewport">Whether the accepted operation preserves the current navigation exactly.</param>
+        private void UpdateProjection(DiagramProjection projection, bool retainViewport)
+        {
             ObjectDisposedException.ThrowIf(this.disposed, this);
             ArgumentNullException.ThrowIfNull(projection);
             DiagramProjectionValidator.Validate(projection);
+
+            if (retainViewport)
+            {
+                this.Viewport = this.Viewport with { IsInitialized = true };
+            }
 
             if (Equals(this.Projection, projection))
             {
@@ -158,6 +207,11 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 foreach (var boundary in node.BoundaryFeatures)
                 {
                     this.RegisterSelectionTarget(boundary);
+                }
+
+                foreach (var row in node.Compartments.SelectMany(compartment => compartment.Rows).Select(row => row.Selection).OfType<DiagramCompartmentRowViewModel>())
+                {
+                    this.RegisterSelectionTarget(row);
                 }
             }
 
@@ -204,6 +258,63 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
             node.SetPosition(new DiagramPoint(x, y));
             return true;
+        }
+
+        /// <summary>Checks live capability and node-projection policy without altering presentation.</summary>
+        /// <param name="payload">The canonical element offered by the circuit's source.</param>
+        /// <returns>Whether this diagram currently supports another occurrence of the payload.</returns>
+        public bool CanAccept(ElementDragPayload payload) => this.CanAddElements && payload is not null
+            && this.elementProjector.CanAddElement(this.Projection, payload.Element);
+
+        /// <summary>Accepts a typed element drop through the existing guarded placement operation.</summary>
+        /// <param name="payload">The borrowed canonical object.</param>
+        /// <param name="location">The finite native model-space release location.</param>
+        /// <returns>The exact accepted graphical occurrence identity, or a rejected result.</returns>
+        public DiagramPlacementResult Accept(ElementDragPayload payload, DiagramPoint location) => this.CanAccept(payload)
+            ? this.AddElement(payload.Element, location.X, location.Y) : new DiagramPlacementResult(false, Guid.Empty);
+
+        /// <summary>Adds graphical presentation while preserving selection, viewport and canonical objects.</summary>
+        /// <param name="element">The canonical object borrowed from the browser.</param>
+        /// <param name="x">The finite horizontal model-space position.</param>
+        /// <param name="y">The finite vertical model-space position.</param>
+        /// <returns>The exact accepted occurrence identity, or a rejected result.</returns>
+        public DiagramPlacementResult AddElement(IElement element, double x, double y)
+        {
+            if (!this.CanAddElements || element is null || !double.IsFinite(x) || !double.IsFinite(y))
+            {
+                return new DiagramPlacementResult(false, Guid.Empty);
+            }
+
+            var projection = this.elementProjector.AddElement(this.Projection, element, new DiagramPoint(x, y), out var occurrenceId);
+
+            if (projection is null)
+            {
+                return new DiagramPlacementResult(false, Guid.Empty);
+            }
+
+            this.UpdateProjection(projection, true);
+            return new DiagramPlacementResult(true, occurrenceId);
+        }
+
+        /// <summary>Evaluates placement availability and explanatory tool feedback together.</summary>
+        /// <returns>The coherent policy for the current editing and effective-tool state.</returns>
+        private PlacementPolicy EvaluatePlacementPolicy()
+        {
+            if (!this.CanMoveNodes)
+            {
+                return default;
+            }
+
+            var effective = this.Tools.Effective;
+
+            if (effective?.Tool.AllowsElementDrop == true)
+            {
+                return new PlacementPolicy(true, null);
+            }
+
+            return new PlacementPolicy(false, ReferenceEquals(effective, this.Tools.Navigation)
+                ? "Pan mode: switch to Move or release Space to place elements."
+                : "The current tool does not allow element placement.");
         }
 
         /// <summary>Updates permitted occurrence dimensions without editing canonical model data.</summary>
@@ -312,10 +423,15 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             }
 
             this.disposed = true;
+            this.RaisePropertyChanged(nameof(this.CanAddElements));
+            this.RaisePropertyChanged(nameof(this.ElementDropRejectionReason));
             this.selectionSubscription.Dispose();
             this.resizePermissionSubscription.Dispose();
             this.ApplyResizePermission();
             this.Tools.Dispose();
+            this.placementPolicySubscription.Dispose();
+            this.canAddElements.Dispose();
+            this.elementDropRejectionReason.Dispose();
             this.canMoveNodes.Dispose();
 
             foreach (var nested in this.nestedViews.Values)
@@ -329,6 +445,11 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             this.nodeStates.Clear();
             this.edgeStates.Clear();
         }
+
+        /// <summary>Publishes placement permission and its optional tool hint as one policy evaluation.</summary>
+        /// <param name="CanAddElements">Whether placement is allowed.</param>
+        /// <param name="RejectionReason">The tool hint, or null when no tool correction is applicable.</param>
+        private readonly record struct PlacementPolicy(bool CanAddElements, string RejectionReason);
 
         /// <summary>Publishes the retained tool's editing permission to every current occurrence.</summary>
         private void ApplyResizePermission()

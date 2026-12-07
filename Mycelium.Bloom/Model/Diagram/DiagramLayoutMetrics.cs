@@ -9,9 +9,15 @@
 
 namespace Mycelium.Bloom.Model.Diagram
 {
-    /// <summary>Defines the bounded label envelope used by canvas styling and viewport fitting.</summary>
+    /// <summary>Defines shared occurrence dimensions and bounded canvas geometry.</summary>
     public static class DiagramLayoutMetrics
     {
+        /// <summary>The initial model-space width shared by new occurrences and placement feedback.</summary>
+        public const double DefaultNodeWidth = 240;
+
+        /// <summary>The initial model-space height shared by new occurrences and placement feedback.</summary>
+        public const double DefaultNodeHeight = 160;
+
         /// <summary>Reserves enough horizontal room for an accessible name compartment.</summary>
         public const double MinimumNodeWidth = 80;
 
