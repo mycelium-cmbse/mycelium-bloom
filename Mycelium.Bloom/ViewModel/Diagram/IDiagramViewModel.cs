@@ -46,8 +46,13 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <summary>Gets whether the current tool and editing policy permit element placement.</summary>
         bool CanAddElements { get; }
 
-        /// <summary>Gets the authoritative explanation when placement policy rejects elements.</summary>
+        /// <summary>Gets the tool explanation when placement policy rejects elements.</summary>
         string ElementDropRejectionReason { get; }
+
+        /// <summary>Explains current tool or element-specific rejection for an offered drag payload.</summary>
+        /// <param name="payload">The canonical element offered by the drag session, or null.</param>
+        /// <returns>The current rejection hint, or null when no feedback applies.</returns>
+        string GetElementDropRejectionReason(ElementDragPayload payload);
 
         /// <summary>Updates permitted occurrence dimensions without changing canonical data.</summary>
         /// <param name="occurrenceId">The view-local occurrence identity.</param>

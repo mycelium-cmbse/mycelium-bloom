@@ -90,11 +90,11 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public async Task VerifyReorderedProjectorReturnsExactOccurrenceForRepeatedPlacementFeedback()
+        public async Task VerifyReorderedProjectorReturnsExactOccurrenceAndRejectsRepeatedPlacementFeedback()
         {
             using var selection = new ContextAwareService();
             var element = new PartUsage();
-            var initial = DiagramTestFactory.Create([element]);
+            var initial = DiagramTestFactory.Create([new PartUsage()]);
             using var provider = DiagramTestServices.CreateCollection(selection)
                 .AddSingleton<IDiagramElementProjector>(services =>
                     new PrependingProjector(services.GetServices<IDiagramNodeFactory>(), services.GetServices<IDiagramEdgeFactory>()))
@@ -121,17 +121,29 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(owner.Projection.Nodes[^1], Is.SameAs(initial.Nodes[0]));
             }
 
-            var secondAccepted = await this.DropAsync(zone, element, 60.25, 70.5);
+            var otherElement = new PartUsage();
+            var secondAccepted = await this.DropAsync(zone, otherElement, 60.25, 70.5);
             var secondOccurrence = owner.Projection.Nodes[0].Occurrence;
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(secondAccepted, Is.True);
-                Assert.That(secondOccurrence.Element, Is.SameAs(element));
+                Assert.That(secondOccurrence.Element, Is.SameAs(otherElement));
                 Assert.That(secondOccurrence.Id, Is.Not.EqualTo(firstOccurrence.Id));
                 Assert.That(feedback, Is.EqualTo(new[] { firstOccurrence.Id, secondOccurrence.Id }));
                 Assert.That(owner.Projection.Nodes[1].Occurrence, Is.SameAs(firstOccurrence));
                 Assert.That(owner.Projection.Nodes[^1], Is.SameAs(initial.Nodes[0]));
+            }
+
+            var retained = owner.Projection;
+            var duplicateAccepted = await this.DropAsync(zone, element, 90.5, 100.75);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(duplicateAccepted, Is.False);
+                Assert.That(owner.Projection, Is.SameAs(retained));
+                Assert.That(feedback, Is.EqualTo(new[] { firstOccurrence.Id, secondOccurrence.Id }));
+                Assert.That(this.Services.GetRequiredService<IDragSession>().Current, Is.Null);
             }
         }
 
@@ -399,13 +411,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(repeated, Is.True);
-                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(3));
-                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(2));
+                Assert.That(repeated, Is.False);
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(1));
                 Assert.That(placed.Size, Is.EqualTo(new DiagramSize(260, 170)));
                 Assert.That(owner.GetNodeViewModel(projection.Nodes[0].Occurrence.Id), Is.SameAs(state));
                 Assert.That(state.Size, Is.EqualTo(new DiagramSize(400, 300)));
-                Assert.That(owner.Projection.Nodes.Select(node => node.Occurrence.Element), Is.EqualTo(new IElement[] { source, target, target }));
+                Assert.That(owner.Projection.Nodes.Select(node => node.Occurrence.Element), Is.EqualTo(new IElement[] { source, target }));
                 Assert.That(owner.Projection.Edges, Has.All.Property("Element").SameAs(connector));
                 Assert.That(package.OwnedRelationship, Is.EqualTo(owned));
             }
@@ -416,7 +428,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         {
             using var selection = new ContextAwareService();
             var element = new PartUsage();
-            var projection = DiagramTestFactory.Create([element]);
+            var projection = DiagramTestFactory.Create([new PartUsage()]);
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.SetViewport(0, 0, 1);
             using var renderer = this.diagrams.CreateRenderer(owner);
@@ -470,23 +482,23 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyDropConnectsEachExistingOccurrenceWithoutDuplicatingConnectors()
+        public void VerifyRepeatedDropsPreserveExistingNodesAndConnectors()
         {
             using var selection = new ContextAwareService();
             var source = new PartUsage();
             var target = new PartUsage();
             var relationship = new Redefinition { RedefiningFeature = source, RedefinedFeature = target };
             using var owner = this.diagrams.CreateViewModel(DiagramTestFactory.Create([source, target, relationship]), selection);
-            Assert.That(owner.AddElement(target, 300, 400).IsAccepted, Is.True);
+            Assert.That(owner.AddElement(target, 300, 400).IsAccepted, Is.False);
             var added = owner.AddElement(source, 600, 400).IsAccepted;
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(added, Is.True);
-                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(4));
-                Assert.That(owner.Projection.Edges.Select(edge => (edge.Element, edge.Source, edge.Target)).Distinct().Count(), Is.EqualTo(4));
+                Assert.That(added, Is.False);
+                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(1));
+                Assert.That(owner.Projection.Edges.Select(edge => (edge.Element, edge.Source, edge.Target)).Distinct().Count(), Is.EqualTo(1));
                 Assert.That(owner.Projection.Edges, Has.All.Property("Element").SameAs(relationship));
-                Assert.That(owner.Projection.Nodes.Select(node => node.Occurrence.Element), Is.EqualTo(new[] { source, target, target, source }));
+                Assert.That(owner.Projection.Nodes.Select(node => node.Occurrence.Element), Is.EqualTo(new[] { source, target }));
             }
         }
         [TestCase(0, 0, 100, -50, 2)]
@@ -524,7 +536,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyDropRetainsExistingOccurrenceNestedStateAndCreatesIndependentOccurrence()
+        public void VerifyRepeatedDropRetainsExistingOccurrenceAndNestedState()
         {
             using var selection = new ContextAwareService();
             var element = new PartUsage();
@@ -538,13 +550,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             owner.MoveNode(presentation.Occurrence.Id, 321, 654);
             var nested = owner.GetNestedView(presentation.Occurrence.Id, child);
             nested.SetViewport(12, 34, 0.5);
-            Assert.That(owner.AddElement(element, -80, 90).IsAccepted, Is.True);
+            Assert.That(owner.AddElement(element, -80, 90).IsAccepted, Is.False);
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
-                Assert.That(owner.Projection.Nodes[1].Occurrence.Id, Is.Not.EqualTo(presentation.Occurrence.Id));
-                Assert.That(owner.Projection.Nodes[1].Occurrence.Element, Is.SameAs(element));
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(1));
+                Assert.That(owner.Projection.Nodes[0], Is.SameAs(presentation));
+                Assert.That(owner.Projection.Nodes[0].Occurrence.Element, Is.SameAs(element));
                 Assert.That(owner.GetNodeViewModel(presentation.Occurrence.Id), Is.SameAs(state));
                 Assert.That(state.Position, Is.EqualTo(new DiagramPoint(321, 654)));
                 Assert.That(owner.GetNestedView(presentation.Occurrence.Id, child), Is.SameAs(nested));
@@ -588,20 +600,16 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(added, Is.True);
-                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(2));
-            }
-
-            using (Assert.EnterMultipleScope())
-            {
+                Assert.That(added, Is.False);
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(1));
                 Assert.That(owner.Projection.Edges[0], Is.SameAs(edge));
-                Assert.That(owner.Projection.Edges[1].Element, Is.SameAs(connector));
-                Assert.That(owner.Projection.Edges[1].Target, Is.EqualTo(owner.Projection.Nodes[2].Occurrence.Id));
+                Assert.That(package.OwnedRelationship, Is.EqualTo(owned));
             }
         }
 
         [Test]
-        public void VerifyRepeatedDropReusesAlreadyRepresentedRelationshipWithoutOwnership()
+        public void VerifyRepeatedDropPreservesAlreadyRepresentedRelationshipWithoutOwnership()
         {
             using var selection = new ContextAwareService();
             var source = new PartUsage();
@@ -614,15 +622,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(added, Is.True);
-                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(2));
-            }
-
-            using (Assert.EnterMultipleScope())
-            {
+                Assert.That(added, Is.False);
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(owner.Projection.Edges, Has.Length.EqualTo(1));
                 Assert.That(owner.Projection.Edges[0], Is.SameAs(projection.Edges[0]));
-                Assert.That(owner.Projection.Edges[1].Element, Is.SameAs(relationship));
-                Assert.That(owner.Projection.Edges[1].Target, Is.EqualTo(owner.Projection.Nodes[2].Occurrence.Id));
+                Assert.That(owner.Projection.Edges[0].Element, Is.SameAs(relationship));
+                Assert.That(owner.Projection.Edges[0].Target, Is.EqualTo(owner.Projection.Nodes[1].Occurrence.Id));
             }
         }
 
@@ -720,6 +725,45 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(selection.SelectedElement, Is.SameAs(element));
                 Assert.That(element.OwnedRelationship, Is.Empty);
             }
+        }
+
+        [Test]
+        public async Task VerifyDuplicateHintUsesExistingFeedbackAndClearsAfterRejection()
+        {
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var projection = DiagramTestFactory.Create([element]);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            this.SetRendererInfo(new RendererInfo("Static", false));
+            using var canvas = this.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
+            var session = this.Services.GetRequiredService<IDragSession>();
+            var payload = new ElementDragPayload(element);
+            await canvas.InvokeAsync(() => session.Begin(payload));
+            await canvas.WaitForAssertionAsync(() =>
+            {
+                var hint = canvas.Find(".diagram-drop-hint");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(hint.TextContent, Is.EqualTo("This element is already present in this diagram."));
+                    Assert.That(hint.GetAttribute("role"), Is.EqualTo("status"));
+                    Assert.That(canvas.FindComponent<DiagramDropZone>().Instance.AcceptsCurrent, Is.False);
+                    Assert.That(canvas.FindAll(".diagram-drop-preview"), Is.Empty);
+                }
+            });
+
+            await canvas.Find(".general-diagram-canvas").TriggerEventAsync("ondrop", new DragEventArgs());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty);
+                Assert.That(session.Current, Is.Null);
+                Assert.That(owner.Projection, Is.SameAs(projection));
+            }
+
+            await canvas.InvokeAsync(() => session.Begin(payload));
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-hint"), Has.Count.EqualTo(1)));
+            await canvas.InvokeAsync(() => owner.UpdateProjection(new DiagramProjection([], [])));
+            await canvas.WaitForAssertionAsync(() => Assert.That(canvas.FindAll(".diagram-drop-hint"), Is.Empty));
         }
 
         [TestCase(false)]

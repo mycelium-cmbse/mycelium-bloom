@@ -247,21 +247,21 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
                 var currentRow = retainedNode.Compartments[0].Rows[0].Selection;
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(added, Is.True);
-                    Assert.That(this.owner.Projection.Nodes, Has.Length.EqualTo(3));
-                    Assert.That(this.owner.Projection.Edges, Has.Length.EqualTo(repeatSelectedParent ? 2 : 1));
+                    Assert.That(added, Is.EqualTo(!repeatSelectedParent));
+                    Assert.That(this.owner.Projection.Nodes, Has.Length.EqualTo(repeatSelectedParent ? 2 : 3));
+                    Assert.That(this.owner.Projection.Edges, Has.Length.EqualTo(1));
                     Assert.That(this.owner.GetNodeViewModel(shell.Occurrence.Id), Is.SameAs(retainedNode));
                     Assert.That(currentRow, Is.SameAs(retainedRow));
                     Assert.That(currentRow.Element, Is.SameAs(attribute));
                     Assert.That(currentRow.IsSelected, Is.True);
                     Assert.That(this.selection.SelectedElement, Is.SameAs(attribute));
-                    Assert.That(renderedRows, Has.Count.EqualTo(repeatSelectedParent ? 2 : 1));
+                    Assert.That(renderedRows, Has.Count.EqualTo(1));
                     Assert.That(renderedRows.All(row => row.GetAttribute("aria-pressed") == "true"), Is.True);
                     Assert.That(retainedNode.Position, Is.EqualTo(new DiagramPoint(320.5, 118.75)));
                     Assert.That(retainedNode.Size, Is.EqualTo(new DiagramSize(340.25, 220.5)));
                     Assert.That(this.owner.GetEdgeViewModel(initial.Edges[0].Id), Is.SameAs(retainedEdge));
                     Assert.That(this.owner.GetNestedView(shell.Occurrence.Id, nested), Is.SameAs(retainedNested));
-                    Assert.That(this.owner.Viewport, Is.EqualTo(new DiagramViewport(-21.75, 40.5, 1.25, true)));
+                    Assert.That(this.owner.Viewport, Is.EqualTo(new DiagramViewport(-21.75, 40.5, 1.25, !repeatSelectedParent)));
                     Assert.That(root.OwnedRelationship, Is.EqualTo(relationships));
                     Assert.That(attribute.owner, Is.SameAs(first));
                 }

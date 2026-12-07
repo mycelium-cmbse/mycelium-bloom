@@ -40,6 +40,129 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         public void DisposeDiagramServices() => this.diagrams.Dispose();
 
         [Test]
+        public void VerifyAcceptanceReactsToPlacementAndRemovalWithinEachDiagram()
+        {
+            using var context = new ContextAwareService();
+            var empty = new DiagramProjection([], []);
+            using var first = this.diagrams.CreateViewModel(empty, context);
+            using var second = this.diagrams.CreateViewModel(empty, context);
+            using var session = new DragSession();
+            using var firstZone = new DiagramDropZoneViewModel(session, first);
+            using var secondZone = new DiagramDropZoneViewModel(session, second);
+            firstZone.SetNativeAvailability(true);
+            secondZone.SetNativeAvailability(true);
+            var payload = new ElementDragPayload(new PartUsage());
+            session.Begin(payload);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstZone.AcceptsCurrent, Is.True);
+                Assert.That(secondZone.AcceptsCurrent, Is.True);
+                Assert.That(firstZone.CurrentDropHint, Is.Null);
+                Assert.That(secondZone.CurrentDropHint, Is.Null);
+            }
+
+            var placed = first.AddElement(payload.Element, 10, 20);
+            Assert.That(placed.IsAccepted, Is.True);
+            var rejectedByTarget = first.Accept(payload, new DiagramPoint(30, 40));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rejectedByTarget.IsAccepted, Is.False);
+                Assert.That(rejectedByTarget.OccurrenceId, Is.EqualTo(Guid.Empty));
+                Assert.That(first.CanAccept(payload), Is.False);
+                Assert.That(firstZone.AcceptsCurrent, Is.False);
+                Assert.That(firstZone.PreviewSize, Is.Null);
+                Assert.That(firstZone.CurrentDropHint, Is.EqualTo("This element is already present in this diagram."));
+                Assert.That(secondZone.AcceptsCurrent, Is.True);
+                Assert.That(secondZone.CurrentDropHint, Is.Null);
+                Assert.That(second.Projection, Is.SameAs(empty));
+            }
+
+            var rejected = firstZone.Drop(payload, new DiagramPoint(30, 40));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rejected, Is.Null);
+                Assert.That(session.Current, Is.Null);
+                Assert.That(first.Projection.Nodes, Has.Length.EqualTo(1));
+                Assert.That(firstZone.CurrentDropHint, Is.Null);
+            }
+
+            session.Begin(payload);
+            first.UpdateProjection(empty);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstZone.AcceptsCurrent, Is.True);
+                Assert.That(firstZone.CurrentDropHint, Is.Null);
+            }
+            var accepted = secondZone.Drop(payload, new DiagramPoint(50, 60));
+            Assert.That(accepted, Is.Not.Null);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(accepted.IsAccepted, Is.True);
+                Assert.That(second.Projection.Nodes[0].Occurrence.Element, Is.SameAs(payload.Element));
+                Assert.That(first.Projection, Is.SameAs(empty));
+            }
+        }
+
+        [Test]
+        public void VerifyDuplicateHintTracksPayloadAndEditingPolicy()
+        {
+            using var context = new ContextAwareService();
+            var element = new PartUsage { ElementId = "represented" };
+            var projection = DiagramTestFactory.Create([element]);
+            using var owner = this.diagrams.CreateViewModel(projection, context);
+            using var session = new DragSession();
+            using var zone = new DiagramDropZoneViewModel(session, owner);
+            zone.SetNativeAvailability(true);
+            var duplicate = new ElementDragPayload(element);
+            session.Begin(duplicate);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.AcceptsCurrent, Is.False);
+                Assert.That(zone.CurrentDropHint, Is.EqualTo("This element is already present in this diagram."));
+                Assert.That(zone.PreviewSize, Is.Null);
+                Assert.That(owner.GetElementDropRejectionReason(null), Is.Null);
+            }
+
+            session.Begin(new ElementDragPayload(new PartUsage { Id = element.Id, ElementId = element.ElementId }));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.AcceptsCurrent, Is.True);
+                Assert.That(zone.CurrentDropHint, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Not.Null);
+            }
+
+            session.Begin(duplicate);
+            owner.Tools.Temporary = owner.Tools.Navigation;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.AcceptsCurrent, Is.False);
+                Assert.That(zone.CurrentDropHint, Does.Contain("Pan mode"));
+            }
+
+            owner.Tools.Temporary = null;
+            Assert.That(zone.CurrentDropHint, Is.EqualTo("This element is already present in this diagram."));
+            owner.IsReadOnly = true;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.AcceptsCurrent, Is.False);
+                Assert.That(zone.CurrentDropHint, Is.Null);
+            }
+
+            owner.IsReadOnly = false;
+            Assert.That(zone.CurrentDropHint, Is.EqualTo("This element is already present in this diagram."));
+            context.LifecycleState = ProjectLifecycleKind.Archived;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(zone.CurrentDropHint, Is.Null);
+                Assert.That(owner.Projection, Is.SameAs(projection));
+            }
+        }
+
+        [Test]
         public void VerifyConstructedOwnerDropsExactCanonicalOccurrencesAndRejectsLiveRestrictions()
         {
             using var context = new ContextAwareService();
@@ -73,10 +196,11 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(second.IsAccepted, Is.True);
-                Assert.That(second.OccurrenceId, Is.Not.EqualTo(first.OccurrenceId));
-                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
-                Assert.That(owner.Projection.Nodes[1].Occurrence.Element, Is.SameAs(element));
+                Assert.That(second, Is.Null);
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(1));
+                Assert.That(owner.Projection.Nodes[0].Occurrence, Is.SameAs(occurrence));
+                Assert.That(session.Current, Is.Null);
+                Assert.That(zone.PreviewSize, Is.Null);
             }
 
             session.Begin(payload);
@@ -87,7 +211,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             {
                 Assert.That(rejected, Is.Null);
                 Assert.That(session.Current, Is.Null);
-                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(owner.Projection.Nodes, Has.Length.EqualTo(1));
             }
         }
 

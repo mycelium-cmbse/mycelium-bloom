@@ -19,8 +19,8 @@ namespace Mycelium.Bloom.ViewModel.Diagram
     public static class DiagramProjectionValidator
     {
         /// <summary>Rejects invalid graphical contracts rather than silently dropping edges or producing invalid SVG.</summary>
-        /// <param name="projection">The presentation to validate independently of semantic ElementIds.</param>
-        /// <exception cref="ArgumentException">Graphical identities, endpoints, boundaries, or geometry are invalid.</exception>
+        /// <param name="projection">The presentation whose node references must be unique within this diagram.</param>
+        /// <exception cref="ArgumentException">Graphical identities, canonical node references, endpoints, boundaries, or geometry are invalid.</exception>
         public static void Validate(DiagramProjection projection)
         {
             ArgumentNullException.ThrowIfNull(projection);
@@ -77,22 +77,24 @@ namespace Mycelium.Bloom.ViewModel.Diagram
                 && double.IsFinite(occurrence.Width) && double.IsFinite(occurrence.Height) && occurrence.Width > 0 && occurrence.Height > 0;
         }
 
-        /// <summary>Rejects ambiguous occurrence identities, invalid geometry and malformed boundary placement.</summary>
+        /// <summary>Rejects repeated node references, ambiguous occurrence identities, invalid geometry and malformed boundaries.</summary>
         /// <param name="projection">The immutable presentation being validated.</param>
         /// <param name="ids">Receives unique graphical occurrence identities.</param>
         private static void ValidateNodes(DiagramProjection projection, HashSet<Guid> ids)
         {
+            var elements = new HashSet<IElement>(ReferenceEqualityComparer.Instance);
+
             foreach (var node in projection.Nodes)
             {
                 var occurrence = node.Occurrence;
 
-                if (occurrence.Id == Guid.Empty || occurrence.Element is null || !ids.Add(occurrence.Id)
+                if (occurrence.Id == Guid.Empty || occurrence.Element is null || !elements.Add(occurrence.Element) || !ids.Add(occurrence.Id)
                     || !HasValidGeometry(occurrence)
                     || node is DiagramShellPresentation shell && (shell.Boundary.IsDefault || shell.Compartments.IsDefault
                         || shell.Compartments.Any(compartment => compartment is null || compartment.Rows.IsDefault || compartment.Rows.Any(row => row is null))
                         || shell.Boundary.Any(feature => feature.Element is null || !double.IsFinite(feature.Offset) || feature.Offset < 0 || feature.Offset > 1)))
                 {
-                    throw new ArgumentException("Diagram occurrences require unique graphical identities and finite positive geometry with normalized boundaries.",
+                    throw new ArgumentException("Diagram nodes require unique canonical references and graphical identities, finite positive geometry and normalized boundaries.",
                         nameof(projection));
                 }
             }
