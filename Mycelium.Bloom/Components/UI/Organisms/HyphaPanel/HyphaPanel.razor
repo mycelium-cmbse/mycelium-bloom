@@ -69,7 +69,7 @@
                         </p>
                         break;
                     case HyphaChatItemKind.App:
-                        <McpAppFrame @key="item.App.Id" App="item.App" ContextChanged="@(text => this.ViewModel.SetAppContext(item.App.Id, text))" data-testid="hypha-app" />
+                        <McpAppFrame @key="item.App.Id" App="item.App" data-testid="hypha-app" />
                         break;
                     case HyphaChatItemKind.Error:
                         <p class="mb-hypha-panel__error" role="alert" data-testid="hypha-error">

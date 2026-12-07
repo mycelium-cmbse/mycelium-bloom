@@ -40,6 +40,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
         private static readonly string[] TwoQuestionsAnswered = ["First", "Answer", "Second", "Answer"];
 
+        private static readonly HyphaApp ReviewApp = new("app-1", "ui://fabric/review-batch.html", default, default);
+
         private Mock<IHyphaClient> client;
 
         private ContextAwareService selection;
@@ -555,14 +557,39 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 .Callback((string _, HyphaContext context, CancellationToken _) => contexts.Add(context.AppContext))
                 .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, lastUpdate));
 
-            this.viewModel.SetAppContext("app-1", "The batch waits.");
-            this.viewModel.SetAppContext("app-1", "The user applied the batch.");
+            this.viewModel.SetAppContext(ReviewApp, "The batch waits.");
+            this.viewModel.SetAppContext(ReviewApp, "The user applied the batch.");
             await this.AskAsync("Fabric is stopped");
             lastUpdate = Finished();
             await this.AskAsync("Fabric is back");
             await this.AskAsync("Next question");
 
-            Assert.That(contexts, Is.EqualTo(new[] { "The user applied the batch.", "The user applied the batch.", null }));
+            var applied = "ui://fabric/review-batch.html: The user applied the batch.";
+            Assert.That(contexts, Is.EqualTo(new[] { applied, applied, null }));
+        }
+
+        [Test]
+        public async Task VerifyHyphaReadsWhichAppSaysWhat()
+        {
+            var contexts = new List<string>();
+            this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, HyphaContext context, CancellationToken _) => contexts.Add(context.AppContext))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Finished()));
+            var tradeOffApp = new HyphaApp("app-2", "ui://fabric/trade-off.html", default, default);
+
+            this.viewModel.SetAppContext(ReviewApp, "The user applied the batch.");
+            this.viewModel.SetAppContext(tradeOffApp, "The user chose option B.\nMass: 120 kg.");
+            await this.AskAsync("What now?");
+            this.viewModel.SetAppContext(ReviewApp, "The user rejected the batch.");
+            this.viewModel.SetAppContext(ReviewApp, " ");
+            await this.AskAsync("And now?");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(contexts[0], Is.EqualTo("ui://fabric/review-batch.html: The user applied the batch.\n\nui://fabric/trade-off.html: The user chose option B.\nMass: 120 kg."));
+                Assert.That(contexts[1], Is.Null, "An app that has nothing more to say sends nothing.");
+                Assert.That(() => this.viewModel.SetAppContext(null, "text"), Throws.ArgumentNullException);
+            }
         }
 
         private static HyphaUpdate Text(string text) => new(HyphaUpdateKind.Text, text);

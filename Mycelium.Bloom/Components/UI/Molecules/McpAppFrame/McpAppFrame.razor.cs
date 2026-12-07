@@ -14,21 +14,27 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
     using Microsoft.AspNetCore.Components;
     using Microsoft.JSInterop;
 
-    using ModelContextProtocol;
-    using ModelContextProtocol.Protocol;
-
     using Mycelium.Bloom.Components.UI.Common;
     using Mycelium.Bloom.Core.Hypha;
+    using Mycelium.Bloom.ViewModel.Hypha;
 
     /// <summary>
-    /// Shows an MCP App of Fabric in an isolated frame, as high as its content, and relays the calls of tools it makes.
+    /// Shows an MCP App of Fabric in an isolated frame, as high as its content, and passes what the app asks to its ViewModel.
     /// </summary>
-    public sealed partial class McpAppFrame : BloomComponentBase, IAsyncDisposable
+    /// <remarks>
+    /// Synchronous disposal is inherited from ReactiveComponentBase; DisposeAsync calls it, then releases the app in the browser.
+    /// </remarks>
+    public sealed partial class McpAppFrame : BloomReactiveComponentBase<IMcpAppViewModel>, IAsyncDisposable
     {
         /// <summary>
-        /// The most that an app can send at once, in bytes: far more than the longest extraction of requirements.
+        /// The most that an app can send to a tool at once, in bytes: far more than the longest extraction of requirements.
         /// </summary>
         private const long MaximumMessageSize = 10 * 1024 * 1024;
+
+        /// <summary>
+        /// The most that an app can give to the language model, in bytes: about 4,000 tokens, which goes with every next question.
+        /// </summary>
+        private const long MaximumContextSize = 16 * 1024;
 
         /// <summary>
         /// Cancels the requests to Fabric when the app leaves the page.
@@ -56,11 +62,6 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         private DotNetObjectReference<McpAppFrame> selfReference;
 
         /// <summary>
-        /// Why the app cannot be shown, or <see langword="null" />.
-        /// </summary>
-        private string problem;
-
-        /// <summary>
         /// Gets or sets the app to show, the same for the lifetime of this component.
         /// </summary>
         [Parameter]
@@ -68,28 +69,16 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         public HyphaApp App { get; set; }
 
         /// <summary>
-        /// Gets or sets the callback that receives the text the app has for the language model, which replaces its previous one.
-        /// </summary>
-        [Parameter]
-        public EventCallback<string> ContextChanged { get; set; }
-
-        /// <summary>
-        /// Gets or sets the client that reads the app and calls its tools.
+        /// Gets or sets the factory of the ViewModel of an app.
         /// </summary>
         [Inject]
-        private IFabricAppClient AppClient { get; set; }
+        private Func<HyphaApp, IMcpAppViewModel> ViewModelFactory { get; set; }
 
         /// <summary>
         /// Gets or sets the JavaScript runtime.
         /// </summary>
         [Inject]
         private IJSRuntime JsRuntime { get; set; }
-
-        /// <summary>
-        /// Gets or sets the logger of the apps that the browser cannot show.
-        /// </summary>
-        [Inject]
-        private ILogger<McpAppFrame> Logger { get; set; }
 
         /// <summary>
         /// Calls a tool of Fabric for the app.
@@ -102,24 +91,23 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         {
             await using var stream = await arguments.OpenReadStreamAsync(MaximumMessageSize, this.lifetime.Token);
             var values = await JsonSerializer.DeserializeAsync<Dictionary<string, JsonElement>>(stream, cancellationToken: this.lifetime.Token);
-            var result = await this.AppClient.CallToolAsync(toolName, values, this.lifetime.Token);
 
-            return result.Match(value => value, errors => CreateFailure(errors[0].Description));
+            return await this.ViewModel.CallToolAsync(toolName, values, this.lifetime.Token);
         }
 
         /// <summary>
-        /// Receives the text that the app has for the language model.
+        /// Receives the text that the app has for the language model; a text over 16 KB is refused, and the app tells the user so.
         /// </summary>
         /// <param name="text">The text, in UTF-8.</param>
-        /// <returns>The callback of the composition.</returns>
+        /// <returns>The read of the text.</returns>
         [JSInvokable]
         public async Task UpdateContextAsync(IJSStreamReference text)
         {
-            await using var stream = await text.OpenReadStreamAsync(MaximumMessageSize, this.lifetime.Token);
+            await using var stream = await text.OpenReadStreamAsync(MaximumContextSize, this.lifetime.Token);
             using var reader = new StreamReader(stream);
             var context = await reader.ReadToEndAsync(this.lifetime.Token);
 
-            await this.InvokeAsync(() => this.ContextChanged.InvokeAsync(context));
+            await this.InvokeAsync(() => this.ViewModel.UpdateContext(context));
         }
 
         /// <summary>
@@ -128,6 +116,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         /// <returns>The release operation.</returns>
         public async ValueTask DisposeAsync()
         {
+            this.Dispose();
             await this.lifetime.CancelAsync();
             this.lifetime.Dispose();
 
@@ -142,12 +131,24 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         }
 
         /// <summary>
+        /// Creates the ViewModel of the app before the first render.
+        /// </summary>
+        protected override void OnInitialized()
+        {
+            this.ViewModel = this.ViewModelFactory(this.App);
+
+            base.OnInitialized();
+        }
+
+        /// <summary>
         /// Reads the page of the app, then shows it.
         /// </summary>
         /// <param name="firstRender">Whether the frame has just been rendered.</param>
         /// <returns>The read and the first exchange with the browser.</returns>
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
+            await base.OnAfterRenderAsync(firstRender);
+
             if (!firstRender)
             {
                 return;
@@ -163,45 +164,26 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
             }
             catch (JSException exception)
             {
-                this.Logger.LogError(exception, "The browser could not show the app {ResourceUri}", this.App.ResourceUri);
-                this.ShowProblem("Bloom cannot show this app.");
+                this.ViewModel.ReportDisplayFailure(exception);
             }
         }
 
         /// <summary>
-        /// Creates the MCP result of a call that failed before the tool.
-        /// </summary>
-        /// <param name="message">The message that the app shows.</param>
-        /// <returns>The failed result.</returns>
-        private static JsonElement CreateFailure(string message)
-        {
-            var failure = new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = message }] };
-
-            return JsonSerializer.SerializeToElement(failure, McpJsonUtilities.DefaultOptions);
-        }
-
-        /// <summary>
-        /// Reads the page of the app from Fabric and gives it to the browser with the result of its tool.
+        /// Gives the browser the page of the app with the result of its tool.
         /// </summary>
         /// <returns>The read and the first exchange with the browser.</returns>
         private async Task ShowAppAsync()
         {
-            var page = await this.AppClient.ReadAppAsync(this.App.ResourceUri, this.lifetime.Token);
+            var page = await this.ViewModel.ReadAppAsync(this.lifetime.Token);
 
-            if (this.lifetime.IsCancellationRequested)
+            if (page is null)
             {
-                return;
-            }
-
-            if (page.IsError)
-            {
-                this.ShowProblem(page.FirstError.Description);
                 return;
             }
 
             this.module = await this.JsRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js");
             this.selfReference = DotNetObjectReference.Create(this);
-            this.shownApp = await this.module.InvokeAsync<IJSObjectReference>("showApp", this.frame, page.Value, this.App.ToolInput, this.App.ToolResult, this.selfReference);
+            this.shownApp = await this.module.InvokeAsync<IJSObjectReference>("showApp", this.frame, page, this.App.ToolInput, this.App.ToolResult, this.selfReference);
 
             if (this.lifetime.IsCancellationRequested)
             {
@@ -227,16 +209,6 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
             {
                 await this.module.DisposeAsync();
             }
-        }
-
-        /// <summary>
-        /// Shows a message in place of the app.
-        /// </summary>
-        /// <param name="message">The message for the user.</param>
-        private void ShowProblem(string message)
-        {
-            this.problem = message;
-            this.StateHasChanged();
         }
     }
 }

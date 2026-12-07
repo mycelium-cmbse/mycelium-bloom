@@ -46,7 +46,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>Cancels every exchange with Fabric when the circuit ends.</summary>
         private readonly CancellationTokenSource lifetime = new();
 
-        /// <summary>What the apps have for Hypha, sent with the next question, by the identifier of the app.</summary>
+        /// <summary>
+        /// What the apps have for Hypha, sent with the next question, by the identifier of the app: each text starts with the URI
+        /// of its app, and is empty when the app has nothing to say.
+        /// </summary>
         private readonly Dictionary<string, string> appContexts = new(StringComparer.Ordinal);
 
         /// <summary>The rows of the conversation.</summary>
@@ -199,11 +202,12 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         }
 
         /// <inheritdoc />
-        public void SetAppContext(string appId, string text)
+        public void SetAppContext(HyphaApp app, string text)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(appId);
+            ArgumentNullException.ThrowIfNull(app);
 
-            this.appContexts[appId] = text;
+            // Several apps can be open at once: Hypha reads which one says what.
+            this.appContexts[app.Id] = string.IsNullOrWhiteSpace(text) ? string.Empty : $"{app.ResourceUri}: {text}";
         }
 
         /// <inheritdoc />
@@ -506,7 +510,8 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             var element = this.selection.SelectedElement;
             var selected = element is null ? null : $"{ElementPresentation.GetDisplayName(element)} ({ElementPresentation.GetKindName(element.GetType())}, id {element.Id})";
 
-            var appContext = this.appContexts.Count == 0 ? null : string.Join('\n', this.appContexts.Values);
+            var appTexts = this.appContexts.Values.Where(text => text.Length > 0).ToArray();
+            var appContext = appTexts.Length == 0 ? null : string.Join("\n\n", appTexts);
 
             return new HyphaContext(projectId, user.Id.ToString(), user.Name, selected, appContext);
         }

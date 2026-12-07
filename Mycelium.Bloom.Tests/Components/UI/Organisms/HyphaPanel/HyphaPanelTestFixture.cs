@@ -13,6 +13,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
     using System.Collections.Generic;
     using System.ComponentModel;
     using System.Linq;
+    using System.Threading;
     using System.Threading.Tasks;
 
     using Bunit;
@@ -136,21 +137,17 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
         }
 
         [Test]
-        public async Task VerifyAnAppIsShownInTheConversationAndSpeaksToHypha()
+        public void VerifyAnAppIsShownInTheConversation()
         {
             var app = new HyphaApp("app-1", "ui://fabric/review-batch.html", default, default);
             this.items = [new HyphaChatItem(HyphaChatItemKind.App, string.Empty, App: app)];
-            this.viewModel.Setup(model => model.SetAppContext("app-1", "The user applied the batch."));
-            this.Services.AddSingleton(Mock.Of<IFabricAppClient>());
+            var appViewModel = new Mock<IMcpAppViewModel>();
+            appViewModel.Setup(model => model.ReadAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync((string)null);
+            this.Services.AddSingleton<Func<HyphaApp, IMcpAppViewModel>>(_ => appViewModel.Object);
 
             var frame = this.Render<HyphaPanelComponent>().FindComponent<McpAppFrameComponent>();
-            await frame.InvokeAsync(() => frame.Instance.ContextChanged.InvokeAsync("The user applied the batch."));
 
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(frame.Instance.App, Is.SameAs(app));
-                this.viewModel.Verify(model => model.SetAppContext("app-1", "The user applied the batch."), Times.Once);
-            }
+            Assert.That(frame.Instance.App, Is.SameAs(app));
         }
 
         [Test]

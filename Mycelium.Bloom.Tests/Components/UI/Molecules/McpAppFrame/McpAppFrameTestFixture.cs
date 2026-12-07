@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 {
     using System;
     using System.Collections.Generic;
+    using System.ComponentModel;
     using System.IO;
     using System.Linq;
     using System.Text;
@@ -20,8 +21,6 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
     using Bunit;
 
-    using ErrorOr;
-
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.JSInterop;
 
@@ -29,6 +28,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
     using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Tests.Common;
+    using Mycelium.Bloom.ViewModel.Hypha;
 
     using McpAppFrameComponent = Mycelium.Bloom.Components.UI.Molecules.McpAppFrame.McpAppFrame;
 
@@ -38,18 +38,28 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
     {
         private static readonly HyphaApp App = new("app-1", "ui://fabric/review-batch.html", JsonSerializer.SerializeToElement(new { batch = 1 }), JsonSerializer.SerializeToElement(new { content = "3 changes" }));
 
-        private readonly Mock<IFabricAppClient> client = new(MockBehavior.Strict);
+        private readonly Mock<IMcpAppViewModel> viewModel = new(MockBehavior.Strict);
+
+        private readonly List<HyphaApp> createdFor = [];
 
         private readonly BunitJSModuleInterop module;
 
         private readonly BunitJSModuleInterop shownApp;
 
+        private string problem;
+
         public McpAppFrameTestFixture()
         {
             BlueprintTestSetup.Configure(this);
 
-            this.client.Setup(fabric => fabric.ReadAppAsync(App.ResourceUri, It.IsAny<CancellationToken>())).ReturnsAsync("<!doctype html>");
-            this.Services.AddSingleton(this.client.Object);
+            this.viewModel.SetupGet(model => model.App).Returns(App);
+            this.viewModel.SetupGet(model => model.Problem).Returns(() => this.problem);
+            this.viewModel.Setup(model => model.ReadAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync("<!doctype html>");
+            this.Services.AddSingleton<Func<HyphaApp, IMcpAppViewModel>>(app =>
+            {
+                this.createdFor.Add(app);
+                return this.viewModel.Object;
+            });
 
             this.module = this.JSInterop.SetupModule("./Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js");
             this.shownApp = this.module.SetupModule("showApp", _ => true);
@@ -70,6 +80,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
             using (Assert.EnterMultipleScope())
             {
+                Assert.That(this.createdFor, Is.EqualTo(new[] { App }), "Each app has its own ViewModel.");
                 Assert.That(frame.Find("iframe").GetAttribute("sandbox"), Is.EqualTo("allow-scripts"), "The app must not reach Bloom.");
                 Assert.That(arguments.Skip(1).Take(3), Is.EqualTo(new object[] { "<!doctype html>", App.ToolInput, App.ToolResult }));
                 Assert.That(this.shownApp.Invocations["dispose"], Is.Empty);
@@ -81,37 +92,45 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
         }
 
         [Test]
-        public void VerifyAnAppThatCannotBeReadIsReplacedByTheReason()
+        public async Task VerifyTheProblemOfTheAppReplacesIt()
         {
-            this.client.Setup(fabric => fabric.ReadAppAsync(App.ResourceUri, It.IsAny<CancellationToken>())).ReturnsAsync(Error.Unexpected(description: "Bloom cannot reach Fabric."));
+            this.viewModel.Setup(model => model.ReadAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync((string)null);
 
             var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
+            this.problem = "Bloom cannot reach Fabric.";
+            await frame.InvokeAsync(() => this.viewModel.Raise(model => model.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IMcpAppViewModel.Problem))));
 
-            using (Assert.EnterMultipleScope())
+            frame.WaitForAssertion(() =>
             {
-                Assert.That(frame.Find("[role='alert']").TextContent, Does.Contain("Bloom cannot reach Fabric."));
-                Assert.That(frame.FindAll("iframe"), Is.Empty);
-            }
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(frame.Find("[role='alert']").TextContent, Does.Contain("Bloom cannot reach Fabric."));
+                    Assert.That(frame.FindAll("iframe"), Is.Empty);
+                    Assert.That(this.module.Invocations["showApp"], Is.Empty, "An app that cannot be read is not shown.");
+                }
+            });
         }
 
         [Test]
-        public void VerifyAnAppThatTheBrowserCannotShowIsReplacedByAMessage()
+        public void VerifyAnAppThatTheBrowserCannotShowIsReported()
         {
+            var failure = new JSException("No such module");
             var browser = new Mock<IJSRuntime>();
-            browser.Setup(runtime => runtime.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>())).ThrowsAsync(new JSException("No such module"));
+            browser.Setup(runtime => runtime.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>())).ThrowsAsync(failure);
             this.Services.AddSingleton(browser.Object);
+            this.viewModel.Setup(model => model.ReportDisplayFailure(failure));
 
-            var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
+            this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
 
-            Assert.That(frame.Find("[role='alert']").TextContent, Does.Contain("Bloom cannot show this app."));
+            this.viewModel.Verify(model => model.ReportDisplayFailure(failure), Times.Once);
         }
 
         [Test]
-        public async Task VerifyAnAppGetsTheResultOfTheToolItCalls()
+        public async Task VerifyTheToolCallsOfTheAppGoToItsViewModel()
         {
             var answer = JsonSerializer.SerializeToElement(new { content = "Applied." });
             var longComment = new string('x', 100_000);
-            this.client.Setup(fabric => fabric.CallToolAsync("decide_batch", It.Is<IDictionary<string, JsonElement>>(arguments => arguments["comment"].GetString() == longComment), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+            this.viewModel.Setup(model => model.CallToolAsync("decide_batch", It.Is<IDictionary<string, JsonElement>>(arguments => arguments["comment"].GetString() == longComment), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
 
             var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
             var result = await frame.Instance.CallToolAsync("decide_batch", new TextStream(JsonSerializer.Serialize(new { comment = longComment })));
@@ -120,33 +139,22 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
         }
 
         [Test]
-        public async Task VerifyAnAppGetsAFailedResultWhenFabricCannotAnswer()
+        public async Task VerifyTheTextForTheLanguageModelGoesToTheViewModelUnlessItIsTooLong()
         {
-            this.client.Setup(fabric => fabric.CallToolAsync("plan_batch", It.IsAny<IDictionary<string, JsonElement>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Error.Forbidden(description: "An app may not call the tool 'plan_batch'."));
-
+            this.viewModel.Setup(model => model.UpdateContext("The batch is applied."));
             var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
-            var result = await frame.Instance.CallToolAsync("plan_batch", new TextStream("{}"));
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(result.GetProperty("isError").GetBoolean(), Is.True);
-                Assert.That(result.GetProperty("content")[0].GetProperty("text").GetString(), Does.Contain("plan_batch"));
-            }
-        }
-
-        [Test]
-        public async Task VerifyTheTextForTheLanguageModelGoesToTheChat()
-        {
-            var contexts = new List<string>();
-            var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App).Add(component => component.ContextChanged, contexts.Add));
 
             await frame.Instance.UpdateContextAsync(new TextStream("The batch is applied."));
 
-            Assert.That(contexts.Single(), Is.EqualTo("The batch is applied."));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => frame.Instance.UpdateContextAsync(new TextStream(new string('x', 17 * 1024))), Throws.InstanceOf<ArgumentOutOfRangeException>());
+                this.viewModel.Verify(model => model.UpdateContext(It.IsAny<string>()), Times.Once);
+            }
         }
 
         /// <summary>
-        /// The text that the browser streams to Bloom.
+        /// The text that the browser streams to Bloom, refused over the size that Bloom allows, as Blazor does.
         /// </summary>
         private sealed class TextStream(string text) : IJSStreamReference
         {
@@ -154,6 +162,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
             public ValueTask<Stream> OpenReadStreamAsync(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
             {
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(this.Length, maxAllowedSize, nameof(maxAllowedSize));
+
                 return ValueTask.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(text)));
             }
 

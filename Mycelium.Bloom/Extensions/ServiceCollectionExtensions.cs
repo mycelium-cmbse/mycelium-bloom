@@ -109,7 +109,8 @@ namespace Mycelium.Bloom.Extensions
             }
 
             /// <summary>
-            /// Adds the Hypha chat: validated options, the AG-UI and MCP Apps clients of Fabric and the panel state of one circuit.
+            /// Adds the Hypha chat: validated options, the AG-UI and MCP Apps clients of Fabric, the panel state of one circuit and
+            /// the factory of the ViewModels of its apps.
             /// </summary>
             /// <param name="configuration">The application configuration containing the Hypha section.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
@@ -134,6 +135,8 @@ namespace Mycelium.Bloom.Extensions
 
                 services.TryAddSingleton(TimeProvider.System);
                 services.AddScoped<IHyphaPanelViewModel, HyphaPanelViewModel>();
+                services.AddScoped<Func<HyphaApp, IMcpAppViewModel>>(serviceProvider =>
+                    app => ActivatorUtilities.CreateInstance<McpAppViewModel>(serviceProvider, app));
 
                 return services;
 

@@ -16,9 +16,12 @@ namespace Mycelium.Bloom.Tests.Extensions
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Options;
 
+    using Moq;
+
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Extensions;
+    using Mycelium.Bloom.ViewModel.Hypha;
 
     [TestFixture]
     public sealed class HyphaServiceCollectionExtensionsTestFixture
@@ -53,6 +56,33 @@ namespace Mycelium.Bloom.Tests.Extensions
                 Assert.That(serviceProvider.GetRequiredService<IOptions<HyphaOptions>>().Value.Endpoint, Is.EqualTo(new Uri(endpoint)));
                 Assert.That(serviceProvider.GetRequiredService<IHyphaClient>(), Is.TypeOf<HyphaClient>());
                 Assert.That(serviceProvider.GetRequiredService<IFabricAppClient>(), Is.TypeOf<FabricAppClient>());
+            }
+        }
+
+        [Test]
+        public void VerifyEachAppGetsItsOwnViewModelInTheConversationOfItsCircuit()
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddHyphaServices(CreateConfiguration("http://localhost:5180/"));
+            var conversation = Mock.Of<IHyphaPanelViewModel>();
+            services.AddScoped(_ => conversation);
+
+            using var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+            using var scope = serviceProvider.CreateScope();
+            var factory = scope.ServiceProvider.GetRequiredService<Func<HyphaApp, IMcpAppViewModel>>();
+            var review = new HyphaApp("app-1", "ui://fabric/review-batch.html", default, default);
+            var tradeOff = new HyphaApp("app-2", "ui://fabric/trade-off.html", default, default);
+
+            var first = factory(review);
+            var second = factory(tradeOff);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first, Is.TypeOf<McpAppViewModel>());
+                Assert.That(first.App, Is.SameAs(review));
+                Assert.That(second.App, Is.SameAs(tradeOff));
+                Assert.That(second, Is.Not.SameAs(first));
             }
         }
 
