@@ -12,6 +12,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Threading;
+    using System.Threading.Tasks;
 
     using Blazor.Diagrams.Core.Geometry;
 
@@ -19,10 +21,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
     using Mycelium.Bloom.Components.UI.Organisms.Diagram;
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
+    using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
+    using Mycelium.Bloom.ViewModel.ProjectBrowser;
 
     using SysML2.NET.Core.POCO.Core.Classifiers;
     using SysML2.NET.Core.POCO.Core.Features;
@@ -192,7 +197,144 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 // Namespace ownership itself is not drawn, even when all member nodes are present.
                 Assert.That(projection.HasOmittedContent, Is.True);
                 Assert.That(projection.Edges, Is.Empty);
-                Assert.That(projection.Nodes, Has.Length.EqualTo(includeNestedMember ? 3 : 2));
+                Assert.That(projection.Nodes, Has.Length.EqualTo(3));
+            }
+        }
+
+        [Test]
+        public void VerifyRootProjectionIncludesNestedCanonicalElementsWithoutExpandingExternalMemberReferences()
+        {
+            var root = new Package { DeclaredName = "Model" };
+            var child = new Package { DeclaredName = "Subsystem" };
+            var nested = new PartUsage { DeclaredName = "Nested part" };
+            var external = new Package { DeclaredName = "External" };
+            var referenced = new PartUsage { DeclaredName = "Referenced part" };
+            var externalChild = new PartUsage { DeclaredName = "Not in this model" };
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, child);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(child, nested);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(external, referenced);
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(referenced, externalChild);
+            BrowserAcceptanceModelTestFactory.AddRelationship(child, new Membership { MemberName = "alias", MemberElement = referenced });
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, new Membership { MemberName = "duplicate", MemberElement = nested });
+            var rootRelationships = root.OwnedRelationship.ToArray();
+            var childRelationships = child.OwnedRelationship.ToArray();
+
+            var projection = DiagramTestFactory.CreateForRoot(root);
+            var elements = projection.Nodes.Select(node => node.Occurrence.Element).ToArray();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(elements, Has.Length.EqualTo(4));
+                Assert.That(elements, Does.Contain(root).And.Contain(child).And.Contain(nested).And.Contain(referenced));
+                Assert.That(elements, Does.Not.Contain(external).And.Not.Contain(externalChild));
+                Assert.That(projection.Nodes.Single(node => ReferenceEquals(node.Occurrence.Element, nested)).Occurrence.Element, Is.SameAs(nested));
+                Assert.That(root.OwnedRelationship, Is.EqualTo(rootRelationships));
+                Assert.That(child.OwnedRelationship, Is.EqualTo(childRelationships));
+                Assert.That(referenced.owner, Is.SameAs(external));
+            }
+        }
+
+        [Test]
+        public void VerifyNestedRootProjectionRetainsConfiguredElementLimit()
+        {
+            var root = new Package();
+            var child = new Package();
+            var nested = new PartUsage();
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, child);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(child, nested);
+            var projector = new GeneralViewProjector([new PackageDiagramNodeFactory(), new ShellDiagramNodeFactory()],
+                layout: new GridDiagramLayout(new DiagramLayoutOptions { MaximumElements = 2 }));
+
+            var projection = projector.CreateForRoot(root);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(projection.Nodes, Has.Length.EqualTo(2));
+                Assert.That(projection.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(projection.Nodes[1].Occurrence.Element, Is.SameAs(child));
+                Assert.That(projection.HasOmittedContent, Is.True);
+            }
+        }
+
+        [Test]
+        public void VerifyOverviewPrioritizesModelStructureAndRetainsOnlyRepresentedRelationships()
+        {
+            var root = new Package { DeclaredName = "Model" };
+            var usages = Enumerable.Range(0, 20).Select(index => new PartUsage { DeclaredName = $"part{index}" }).ToArray();
+            foreach (var usage in usages)
+            {
+                BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
+            }
+
+            var definition = new PartDefinition { DeclaredName = "System" };
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, definition);
+            var visible = new Dependency();
+            visible.Client.Add(definition);
+            visible.Supplier.Add(root);
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, visible);
+            var hidden = new Dependency();
+            hidden.Client.Add(definition);
+            hidden.Supplier.Add(usages[^1]);
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, hidden);
+            var relationships = root.OwnedRelationship.ToArray();
+            var projector = DiagramTestFactory.CreateProjector();
+
+            var overview = projector.CreateOverviewForRoot(root);
+            var full = projector.CreateFullForRoot(root);
+            var occurrences = overview.Nodes.Select(node => node.Occurrence.Id).ToHashSet();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(overview.Nodes, Has.Length.EqualTo(12));
+                Assert.That(overview.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(overview.Nodes[1].Occurrence.Element, Is.SameAs(definition));
+                Assert.That(overview.Edges.Select(edge => edge.Element), Does.Contain(visible).And.Not.Contain(hidden));
+                Assert.That(overview.Edges.All(edge => occurrences.Contains(edge.Source) && occurrences.Contains(edge.Target)), Is.True);
+                Assert.That(overview.HasOmittedContent, Is.True);
+                Assert.That(full.Nodes, Has.Length.EqualTo(22));
+                Assert.That(full.Edges.Select(edge => edge.Element), Does.Contain(visible).And.Contain(hidden));
+                Assert.That(root.OwnedRelationship, Is.EqualTo(relationships));
+                Assert.That(usages[^1].owner, Is.SameAs(root));
+            }
+        }
+
+        [Test]
+        public void VerifyFullPreviewUsesBalancedSpacedInitialExtentWithoutChangingCanonicalReferences()
+        {
+            var root = new Package();
+            var usages = Enumerable.Range(0, 25).Select(_ => new PartUsage()).ToArray();
+            foreach (var usage in usages)
+            {
+                BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
+            }
+
+            var projection = DiagramTestFactory.CreateProjector().CreateFullForRoot(root);
+            var width = projection.Nodes.Max(node => node.Occurrence.X + node.Occurrence.Width) - projection.Nodes.Min(node => node.Occurrence.X);
+            var height = projection.Nodes.Max(node => node.Occurrence.Y + node.Occurrence.Height) - projection.Nodes.Min(node => node.Occurrence.Y);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(projection.Nodes, Has.Length.EqualTo(26));
+                Assert.That(width / height, Is.InRange(0.65, 1.8));
+                Assert.That(projection.Nodes[1].Occurrence.X - projection.Nodes[0].Occurrence.X,
+                    Is.GreaterThan(projection.Nodes[0].Occurrence.Width + 120));
+                Assert.That(projection.Nodes.Select(node => node.Occurrence.Element), Does.Contain(root));
+                Assert.That(projection.Nodes.Select(node => node.Occurrence.Element).Skip(1), Is.EquivalentTo(usages));
+            }
+        }
+
+        [Test]
+        public void VerifyOverviewAndFullPreviewHandleUnavailableModel()
+        {
+            var projector = DiagramTestFactory.CreateProjector();
+            var overview = projector.CreateOverviewForRoot(null);
+            var full = projector.CreateFullForRoot(null);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(overview.Nodes, Is.Empty);
+                Assert.That(overview.Edges, Is.Empty);
+                Assert.That(full.Nodes, Is.Empty);
+                Assert.That(full.Edges, Is.Empty);
             }
         }
 
@@ -809,9 +951,144 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             {
                 Assert.That(part.Name.Declaration, Does.Contain("engine").And.Contain("Engine"));
                 Assert.That(part.Compartments.Single().Title, Is.EqualTo("attributes"));
-                Assert.That(part.Compartments.Single().Rows.Single(), Does.Contain("heaters").And.Contain("= 8"));
+                Assert.That(part.Compartments.Single().Rows.Single().Text, Does.Contain("heaters").And.Contain("= 8"));
                 Assert.That(part.Boundary.Single(boundary => boundary.Element.ElementId == "example-port").Label, Does.Contain("powerIn").And.Contain("PowerPort"));
                 Assert.That(part.Name.Keyword, Is.EqualTo("part"));
+            }
+        }
+
+        [Test]
+        public void VerifyCompartmentSelectionUsesCanonicalAttributeAndExistingDetails()
+        {
+            var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
+            var shell = projection.Nodes.OfType<DiagramShellPresentation>().Single(node => node.Occurrence.Element.ElementId == "example-part");
+            var attribute = shell.Occurrence.Element.OwnedRelationship.OfType<IMembership>().Select(member => member.MemberElement)
+                .OfType<IAttributeUsage>().Single(element => element.ElementId == "example-attribute");
+            var relationships = attribute.OwnedRelationship.ToArray();
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            using var details = new DetailsPanelViewModel(selection);
+            var node = owner.GetNodeViewModel(shell.Occurrence.Id);
+            var row = node.Compartments[0].Rows[0].Selection;
+
+            row.Select();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(row.Element, Is.SameAs(attribute));
+                Assert.That(selection.SelectedElement, Is.SameAs(attribute));
+                Assert.That(details.Presentation.Element, Is.SameAs(attribute));
+                Assert.That(row.IsSelected, Is.True);
+                Assert.That(node.IsSelected, Is.False);
+                Assert.That(node.Compartments[0].Rows[0].Presentation.Text, Is.EqualTo(DiagramNotation.Declaration(attribute, true)));
+                Assert.That(attribute.OwnedRelationship, Is.EqualTo(relationships));
+                Assert.That(owner.Projection, Is.SameAs(projection));
+            }
+        }
+
+        [Test]
+        public async Task VerifyCompartmentSelectionCanBeRevealedInBrowser()
+        {
+            var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
+            var root = (INamespace)projection.Nodes.OfType<DiagramPackagePresentation>().Single().Occurrence.Element;
+            var loader = new Mock<IModelLoaderService>(MockBehavior.Strict);
+            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            using var selection = new ContextAwareService();
+            using var browser = new ProjectBrowserViewModel(loader.Object, selection);
+            var initialized = await browser.InitializeAsync(CancellationToken.None);
+            Assert.That(initialized, Is.True);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            var shell = projection.Nodes.OfType<DiagramShellPresentation>().Single(node => node.Occurrence.Element.ElementId == "example-part");
+            var row = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
+
+            row.Select();
+            browser.FocusElement(selection.SelectedElement);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(browser.SelectedNode.SourceElement, Is.SameAs(row.Element));
+                Assert.That(browser.SelectedNode.ElementId, Is.EqualTo("example-attribute"));
+                Assert.That(selection.SelectedElement, Is.SameAs(row.Element));
+            }
+        }
+
+        [Test]
+        public void VerifyCompartmentSelectionDecoratesRepeatedCanonicalOccurrences()
+        {
+            var part = new PartUsage { Id = Guid.NewGuid(), ElementId = "part", DeclaredName = "part" };
+            var attribute = new AttributeUsage { Id = Guid.NewGuid(), ElementId = "attribute", DeclaredName = "value" };
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(part, attribute);
+            var shell = DiagramTestFactory.Node(part);
+            var repeated = shell with { Occurrence = shell.Occurrence with { Id = Guid.NewGuid(), X = 400 } };
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell, repeated], []), selection);
+            var first = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
+            var second = owner.GetNodeViewModel(repeated.Occurrence.Id).Compartments[0].Rows[0].Selection;
+
+            selection.SelectedElement = new AttributeUsage { Id = attribute.Id, ElementId = attribute.ElementId };
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first.IsSelected, Is.False);
+                Assert.That(second.IsSelected, Is.False);
+            }
+
+            first.Select();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first, Is.Not.SameAs(second));
+                Assert.That(first.IsSelected, Is.True);
+                Assert.That(second.IsSelected, Is.True);
+                Assert.That(selection.SelectedElement, Is.SameAs(attribute));
+            }
+        }
+
+        [Test]
+        public void VerifyCompartmentRowsReconcileAndDetachFromReplacedProjection()
+        {
+            var part = new PartUsage { Id = Guid.NewGuid(), DeclaredName = "part" };
+            var attribute = new AttributeUsage { Id = Guid.NewGuid(), DeclaredName = "value" };
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(part, attribute);
+            var shell = DiagramTestFactory.Node(part);
+            using var selection = new ContextAwareService();
+            DiagramCompartmentRowViewModel row;
+            using (var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell], []), selection))
+            {
+                row = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
+                row.Select();
+                var updated = shell with { Compartments = [new("attributes", [new("value = 2", attribute), new("additional text")])] };
+
+                owner.UpdateProjection(new DiagramProjection([updated], []));
+                var current = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows;
+                Assert.That(current, Has.Length.EqualTo(2));
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(current[0].Selection, Is.SameAs(row));
+                    Assert.That(current[0].Presentation.Text, Is.EqualTo("value = 2"));
+                    Assert.That(current[0].Selection.IsSelected, Is.True);
+                    Assert.That(current[1].Presentation.Text, Is.EqualTo("additional text"));
+                }
+
+                owner.UpdateProjection(new DiagramProjection([shell with { Compartments = [] }], []));
+                owner.Select(part);
+                row.Select();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(selection.SelectedElement, Is.SameAs(part));
+                    Assert.That(row.IsSelected, Is.False);
+                    Assert.That(owner.GetNodeViewModel(shell.Occurrence.Id).Compartments, Is.Empty);
+                }
+            }
+
+            selection.SelectedElement = attribute;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(row.IsSelected, Is.False);
+                Assert.That(() => row.Select(), Throws.TypeOf<ObjectDisposedException>());
             }
         }
 

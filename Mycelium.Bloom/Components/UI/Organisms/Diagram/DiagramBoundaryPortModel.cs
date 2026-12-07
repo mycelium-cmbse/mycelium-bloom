@@ -20,6 +20,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Gets the occurrence-owned boundary presentation represented by this port.</summary>
         public DiagramBoundaryViewModel ViewModel { get; }
 
+        /// <summary>Gets the shared selection contract while preserving the typed boundary presentation.</summary>
+        DiagramElementViewModel ISelectableDiagramModel.ViewModel => this.ViewModel;
+
         /// <summary>Adapts a boundary feature whose position and size have already been calculated.</summary>
         /// <param name="id">The native port identifier.</param>
         /// <param name="parent">The native parent occurrence.</param>

@@ -7,12 +7,16 @@
 // </copyright>
 // ------------------------------------------------------------------------------------------------
 
-namespace Mycelium.Bloom.ViewModel.Diagram
+namespace Mycelium.Bloom.Tests.Common
 {
+    using System;
+    using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.Linq;
 
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
+    using Mycelium.Bloom.ViewModel.Diagram;
 
     using SysML2.NET.Core.POCO.Core.Classifiers;
     using SysML2.NET.Core.POCO.Core.Features;

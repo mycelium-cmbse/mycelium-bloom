@@ -74,6 +74,39 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
         }
 
+        /// <summary>Measures the current focused descendant without installing another event bridge.</summary>
+        /// <returns>The current owned geometry, or null after focus leaves or the mount ends.</returns>
+        public async ValueTask<DiagramFocusMeasurement> MeasureFocusAsync()
+        {
+            await this.initialization;
+
+            try
+            {
+                return !this.disposed && this.interactionHandle is not null
+                    ? await this.interactionHandle.InvokeAsync<DiagramFocusMeasurement>("measureFocus")
+                    : null;
+            }
+            catch (JSDisconnectedException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Checks focus identity and geometry again before applying an asynchronous measurement.</summary>
+        /// <param name="version">The browser measurement being completed.</param>
+        /// <returns>Whether focus and both rectangles still belong to that measurement.</returns>
+        public async ValueTask<bool> IsFocusCurrentAsync(long version)
+        {
+            try
+            {
+                return !this.disposed && this.interactionHandle is not null && await this.interactionHandle.InvokeAsync<bool>("isFocusCurrent", version);
+            }
+            catch (JSDisconnectedException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Releases browser capture after .NET cancels interaction.</summary>
         /// <returns>Completion of browser-owned capture cleanup.</returns>
         public async ValueTask ReleasePointerCaptureAsync()
@@ -90,6 +123,26 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 // The disconnected browser already owns any remaining cleanup.
             }
         }
+        /// <summary>Highlights one accepted graphical occurrence without changing its presentation or selection.</summary>
+        /// <param name="occurrenceId">The accepted view-local occurrence identity.</param>
+        /// <returns>Completion of the browser-owned feedback request.</returns>
+        public async ValueTask HighlightPlacementAsync(Guid occurrenceId)
+        {
+            await this.initialization;
+
+            try
+            {
+                if (!this.disposed && this.interactionHandle is not null)
+                {
+                    await this.interactionHandle.InvokeVoidAsync("highlightPlacement", occurrenceId.ToString());
+                }
+            }
+            catch (JSDisconnectedException)
+            {
+                // A disconnected browser cannot display placement feedback.
+            }
+        }
+
         /// <summary>Initializes native geometry before attaching browser pointer-lifetime support.</summary>
         /// <returns>Completion of all mount-owned browser registration.</returns>
         private async Task InitializeAsync()

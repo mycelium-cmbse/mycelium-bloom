@@ -17,10 +17,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     using Mycelium.Bloom.ViewModel.Diagram;
 
     /// <summary>Adapts one graphical occurrence and its boundaries to native renderer geometry.</summary>
-    public sealed class DiagramNodeModel : NodeModel
+    public sealed class DiagramNodeModel : NodeModel, ISelectableDiagramModel
     {
         /// <summary>Gets the tab-owned reactive presentation borrowed by this native occurrence.</summary>
         public DiagramNodeViewModel ViewModel { get; }
+
+        /// <summary>Gets the shared selection contract while preserving the typed node presentation.</summary>
+        DiagramElementViewModel ISelectableDiagramModel.ViewModel => this.ViewModel;
 
         /// <summary>Gets the immutable notation borrowed by this native model.</summary>
         public DiagramNodePresentation Presentation => this.ViewModel.Presentation;

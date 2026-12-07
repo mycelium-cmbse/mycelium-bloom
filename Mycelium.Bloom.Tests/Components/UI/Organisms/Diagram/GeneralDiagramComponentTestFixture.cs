@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
 {
     using System;
     using System.Collections.Generic;
+    using System.Collections.Immutable;
     using System.Globalization;
     using System.Linq;
     using System.Threading.Tasks;
@@ -55,7 +56,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public void SetUp()
         {
             this.context = new BunitContext();
-            this.context.Services.AddDiagramServices();
+            this.context.Services.AddApplicationServices();
             this.context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
             this.context.SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true));
             this.viewModel = new Mock<IDiagramViewModel>();
@@ -84,6 +85,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         {
             using var owner = this.diagrams.CreateViewModel(new DiagramProjection([], []), new ContextAwareService());
             var pointer = new Mock<IDiagramPointerBehavior>(MockBehavior.Strict);
+            pointer.SetupGet(value => value.IsInteracting).Returns(false);
             pointer.SetupGet(value => value.Cursor).Returns("crosshair");
             pointer.SetupGet(value => value.Preview).Returns((Microsoft.AspNetCore.Components.RenderFragment)null);
             var renderer = new Mock<IDiagramRenderer>(MockBehavior.Strict);
@@ -96,7 +98,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
 
             try
             {
-                componentContext.Services.AddDiagramServices();
+                componentContext.Services.AddApplicationServices();
                 componentContext.Services.AddSingleton(factory.Object);
                 componentContext.SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true));
                 componentContext.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
@@ -200,8 +202,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         [Test]
         public void VerifyCompartmentAndNameRenderEscapedTextAndTruncation()
         {
-            var compartment = this.context.Render<DiagramCompartment>(parameters => parameters.Add(component => component.Presentation,
-                new DiagramCompartmentPresentation("attributes", ["value = <script>"], true)));
+            var compartment = this.context.Render<DiagramCompartment>(parameters => parameters.Add(component => component.ViewModel,
+                new DiagramCompartmentViewModel("attributes", [new(new("value = <script>"))], true)));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compartment.Find("[role=group]").GetAttribute("aria-label"), Is.EqualTo("attributes"));
@@ -211,6 +213,71 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
                     "engine : Engine", ["propulsion"])));
                 Assert.That(name.Markup, Does.Contain("«alias» propulsion"));
             }
+        }
+
+        [Test]
+        public async Task VerifyCompartmentRowsRenderSeparateAccessibleControls()
+        {
+            this.context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
+            using var selection = new ContextAwareService();
+            var owner = this.diagrams.CreateViewModel(GeneralViewExample.Create(DiagramTestFactory.CreateProjector()), selection);
+            this.ownedViewModels.Add(owner);
+            var component = this.context.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
+            var row = component.FindComponents<DiagramCompartmentRow>().Single(value => value.Instance.ViewModel.Element.ElementId == "example-attribute");
+            var button = row.Find("button");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(button.TextContent, Is.EqualTo(row.Instance.Text));
+                Assert.That(button.GetAttribute("aria-label"), Is.EqualTo(button.TextContent));
+                Assert.That(button.GetAttribute("aria-pressed"), Is.EqualTo("false"));
+                Assert.That(component.FindAll("button button, button a, button input, button select, button textarea, button [tabindex]"), Is.Empty);
+            }
+
+            await button.ClickAsync(new MouseEventArgs { Detail = 0 });
+
+            await row.WaitForAssertionAsync(() => Assert.That(row.Find("button").GetAttribute("aria-pressed"), Is.EqualTo("true")));
+            Assert.That(selection.SelectedElement, Is.SameAs(row.Instance.ViewModel.Element));
+
+            await component.InvokeAsync(() => selection.SelectedElement = null);
+
+            await row.WaitForAssertionAsync(() => Assert.That(row.Find("button").GetAttribute("aria-pressed"), Is.EqualTo("false")));
+            component.Dispose();
+            row.Instance.ViewModel.Select();
+            Assert.That(selection.SelectedElement, Is.SameAs(row.Instance.ViewModel.Element));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyProjectionRemovalRendersCompartmentAtomically(bool removeCompartment)
+        {
+            this.context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
+            using var selection = new ContextAwareService();
+            var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
+            var shell = projection.Nodes.OfType<DiagramShellPresentation>().Single(node => node.Occurrence.Element.ElementId == "example-part");
+            var owner = this.diagrams.CreateViewModel(projection, selection);
+            this.ownedViewModels.Add(owner);
+            var component = this.context.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, owner));
+            Assert.That(component.FindAll(".diagram-row-select[data-element-id='example-attribute']"), Has.Count.EqualTo(1));
+            var replacement = shell with
+            {
+                Compartments = removeCompartment ? [] : [shell.Compartments[0] with { Rows = [] }]
+            };
+
+            await component.InvokeAsync(() => owner.UpdateProjection(projection with
+            {
+                Nodes = projection.Nodes.Select(node => ReferenceEquals(node, shell) ? replacement : node).ToImmutableArray()
+            }));
+
+            await component.WaitForAssertionAsync(() =>
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(component.FindAll(".diagram-row-select[data-element-id='example-attribute']"), Is.Empty);
+                    Assert.That(component.FindAll(".diagram-occurrence[data-element-id='example-part'] .diagram-compartment[aria-label='attributes']"),
+                        Has.Count.EqualTo(removeCompartment ? 0 : 1));
+                }
+            });
         }
 
         [TestCase(BoundarySide.Left)]

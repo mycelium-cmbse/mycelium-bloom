@@ -32,6 +32,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
 
@@ -80,6 +81,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
         public ProjectBrowserTestFixture()
         {
+            this.Services.AddApplicationServices();
             this.portalHost = BlueprintTestSetup.ConfigureWithPortalHost(this);
         }
 
@@ -947,6 +949,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
         public async Task VerifyRapidReopenSurvivesPreviousPortalCleanup()
         {
             await using var context = new BunitContext();
+            context.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(context);
             var cleanup = new DeferredPositioningCleanup();
             var positioning = new Mock<IPositioningService>();
@@ -1994,6 +1997,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
         public async Task VerifyTreeDisposalAwaitsPendingImportWithoutRegistering()
         {
             await using var context = new BunitContext();
+            context.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(context);
             var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
             var runtime = new Mock<IJSRuntime>();
