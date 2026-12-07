@@ -795,6 +795,32 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             Assert.That(owner.Projection.Nodes, Is.Empty);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyMissingNativeRendererOrGeometryRejectsAndCompletesTheDrag(bool missingRenderer)
+        {
+            using var selection = new ContextAwareService();
+            var projection = new DiagramProjection([], []);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            using var renderer = this.diagrams.CreateRenderer(owner);
+            var feedback = 0;
+            using var zone = this.Render<DiagramDropZone>(parameters => parameters.Add(value => value.Target, owner)
+                .Add(value => value.Renderer, missingRenderer ? null : renderer).Add(value => value.ChildContent, _ => _ => { })
+                .Add(value => value.DropAccepted, (Guid _) => feedback++));
+            var session = this.Services.GetRequiredService<IDragSession>();
+            await zone.InvokeAsync(() => session.Begin(new ElementDragPayload(new PartUsage())));
+
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs { ClientX = 30, ClientY = 40 }));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(owner.Viewport.IsInitialized, Is.False);
+                Assert.That(session.Current, Is.Null);
+                Assert.That(feedback, Is.Zero);
+            }
+        }
+
         [Test]
         public void VerifyUnavailableInvalidUnsupportedAndFullDropsPreserveProjection()
         {

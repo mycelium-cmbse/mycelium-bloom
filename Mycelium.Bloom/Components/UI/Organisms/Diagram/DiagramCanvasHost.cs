@@ -9,7 +9,6 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 {
-    using Microsoft.AspNetCore.Components;
     using Microsoft.JSInterop;
 
     using NativeDiagramCanvas = Blazor.Diagrams.Components.DiagramCanvas;
@@ -35,10 +34,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
         /// <summary>The browser listener lifetime owned by this mount.</summary>
         private IJSObjectReference interactionHandle;
-
-        /// <summary>Gets or sets the interaction dispatcher borrowed from this mount.</summary>
-        [CascadingParameter]
-        public IDiagramPointerBehavior Interaction { get; set; }
 
         /// <summary>Tracks the library's initial bounds query and observer registration.</summary>
         /// <param name="firstRender">Whether this is the initial interactive render.</param>

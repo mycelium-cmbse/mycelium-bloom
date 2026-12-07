@@ -271,23 +271,20 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
                 target.Verify(value => value.Accept(payload, new DiagramPoint(123.328125, -45.666)), Times.Once);
                 Assert.That(this.Session.Current, Is.Null);
                 Assert.That(received, Is.SameAs(result));
+                Assert.That(zone.Instance.LocationRequests, Is.EqualTo(1));
             }
         }
 
         [Test]
-        public async Task VerifyLateDropCannotClearNewerEqualPayload()
+        public async Task VerifyDropCannotClearNewerEqualPayloadDuringLocationResolution()
         {
             var payload = new ElementDragPayload(new PartUsage());
             var newer = payload with { };
             var target = CreateTarget(() => true);
             var zone = this.RenderZone(target.Object);
-            zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+            zone.Instance.Resolving = () => this.Session.Begin(newer);
             await zone.InvokeAsync(() => this.Session.Begin(payload));
-            var drop = zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.LocationRequests, Is.EqualTo(1)));
-            await zone.InvokeAsync(() => this.Session.Begin(newer));
-            zone.Instance.Location.SetResult(new DiagramPoint(10, 20));
-            await drop;
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
             using (Assert.EnterMultipleScope())
             {
@@ -296,36 +293,25 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             }
         }
 
-        [TestCase(false, false)]
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public async Task VerifyFailedNativeResolutionCompletesOnlyItsCapturedOperation(bool cancel, bool replacePayload)
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyCancelledDragCannotPlaceOrCompleteANewerOperation(bool replacePayload)
         {
             var payload = new ElementDragPayload(new PartUsage());
             var newer = payload with { };
             var target = CreateTarget(() => true);
             var zone = this.RenderZone(target.Object);
-            zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+            zone.Instance.Resolving = () =>
+            {
+                this.Session.End(payload);
+
+                if (replacePayload)
+                {
+                    this.Session.Begin(newer);
+                }
+            };
             await zone.InvokeAsync(() => this.Session.Begin(payload));
-            var drop = zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.LocationRequests, Is.EqualTo(1)));
-
-            if (replacePayload)
-            {
-                await zone.InvokeAsync(() => this.Session.Begin(newer));
-            }
-
-            if (cancel)
-            {
-                zone.Instance.Location.SetCanceled();
-                await Assert.ThatAsync(() => drop, Throws.InstanceOf<OperationCanceledException>());
-            }
-            else
-            {
-                zone.Instance.Location.SetException(new InvalidOperationException("location failed"));
-                await Assert.ThatAsync(() => drop, Throws.InvalidOperationException.With.Message.EqualTo("location failed"));
-            }
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
             using (Assert.EnterMultipleScope())
             {
@@ -336,7 +322,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task VerifyNativeBoundaryHandsOffCleanupExactlyOnce(bool failResolution)
+        public async Task VerifyDropCompletesItsCapturedOperationExactlyOnce(bool accepted)
         {
             var payload = new ElementDragPayload(new PartUsage());
             DragPayload current = payload;
@@ -345,24 +331,14 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             session.Setup(value => value.End(payload)).Callback(() => current = null).Returns(true);
             this.Services.AddSingleton(session.Object);
             var target = CreateTarget(() => true);
-            target.Setup(value => value.Accept(payload, It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
+            target.Setup(value => value.Accept(payload, It.IsAny<DiagramPoint>())).Returns(new DropResult(accepted));
             var zone = this.RenderZone(target.Object);
-
-            if (failResolution)
-            {
-                zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
-                zone.Instance.Location.SetException(new InvalidOperationException("location failed"));
-                await Assert.ThatAsync(() => zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs())), Throws.InvalidOperationException);
-            }
-            else
-            {
-                await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
-            }
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
             using (Assert.EnterMultipleScope())
             {
                 session.Verify(value => value.End(payload), Times.Once);
-                target.Verify(value => value.Accept(payload, It.IsAny<DiagramPoint>()), failResolution ? Times.Never : Times.Once);
+                target.Verify(value => value.Accept(payload, It.IsAny<DiagramPoint>()), Times.Once);
                 Assert.That(session.Object.Current, Is.Null);
             }
         }
@@ -403,32 +379,29 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
         [TestCase("capability")]
         [TestCase("replacement")]
         [TestCase("disposal")]
-        public async Task VerifyPendingDropRevalidatesTargetAndLifetime(string change)
+        public async Task VerifyDropRevalidatesTargetAndLifetimeAfterLocationResolution(string change)
         {
             var permitted = true;
             var target = CreateTarget(() => permitted);
             var zone = this.RenderZone(target.Object);
-            zone.Instance.Location = new TaskCompletionSource<DiagramPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+            zone.Instance.Resolving = () =>
+            {
+                if (change == "capability")
+                {
+                    permitted = false;
+                }
+                else if (change == "replacement")
+                {
+                    zone.Render(parameters => parameters.Add(value => value.Target, CreateTarget(() => true).Object));
+                }
+                else
+                {
+                    zone.Instance.Dispose();
+                }
+            };
+
             await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
-            var drop = zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
-            await zone.WaitForAssertionAsync(() => Assert.That(zone.Instance.LocationRequests, Is.EqualTo(1)));
-            var completion = zone.Instance.Location;
-
-            if (change == "capability")
-            {
-                permitted = false;
-            }
-            else if (change == "replacement")
-            {
-                zone.Render(parameters => parameters.Add(value => value.Target, CreateTarget(() => true).Object));
-            }
-            else
-            {
-                await this.DisposeComponentsAsync();
-            }
-
-            completion.SetResult(new DiagramPoint(10, 20));
-            await drop;
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
             using (Assert.EnterMultipleScope())
             {
@@ -460,6 +433,41 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
             zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
                 .Add(value => value.DropAccepted, (DropResult result) => feedback++));
             await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(feedback, Is.Zero);
+                Assert.That(this.Session.Current, Is.Null);
+                target.Verify(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>()), Times.Once);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifySessionCompletionCannotNotifyAReplacedOrDisposedMount(bool replace)
+        {
+            var target = CreateTarget(() => true);
+            target.Setup(value => value.Accept(It.IsAny<ElementDragPayload>(), It.IsAny<DiagramPoint>())).Returns(new DropResult(true));
+            var feedback = 0;
+            var zone = this.Render<TestDropZone>(parameters => parameters.Add(value => value.Target, target.Object)
+                .Add(value => value.DropAccepted, (DropResult result) => feedback++));
+            await zone.InvokeAsync(() => this.Session.Begin(new ElementDragPayload(new PartUsage())));
+            this.Session.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(IDragSession.Current) && this.Session.Current is null)
+                {
+                    if (replace)
+                    {
+                        zone.Render(parameters => parameters.Add(value => value.Target, CreateTarget(() => true).Object));
+                    }
+                    else
+                    {
+                        zone.Instance.Dispose();
+                    }
+                }
+            };
+
             await zone.InvokeAsync(() => zone.Instance.DropAsync(new DragEventArgs()));
 
             using (Assert.EnterMultipleScope())
@@ -548,7 +556,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
 
             protected override TestDropZoneViewModel CreateViewModel(IDropTarget<ElementDragPayload, DiagramPoint, DropResult> target) => new(this.Session, target);
 
-            public TaskCompletionSource<DiagramPoint> Location { get; set; }
+            public Action Resolving { get; set; }
 
             public int LocationRequests { get; private set; }
 
@@ -556,10 +564,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Common.DragAndDrop
 
             protected override Task NotifyAcceptedAsync(DropResult result) => this.DropAccepted.InvokeAsync(result);
 
-            protected override ValueTask<DiagramPoint> ResolveLocation(DragEventArgs args)
+            protected override DiagramPoint ResolveLocation(DragEventArgs args)
             {
                 this.LocationRequests++;
-                return this.Location is null ? ValueTask.FromResult(new DiagramPoint(args.ClientX, args.ClientY)) : new ValueTask<DiagramPoint>(this.Location.Task);
+                this.Resolving?.Invoke();
+                return new DiagramPoint(args.ClientX, args.ClientY);
             }
 
             protected override void BuildRenderTree(RenderTreeBuilder builder)

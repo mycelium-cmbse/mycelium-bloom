@@ -93,22 +93,22 @@ namespace Mycelium.Bloom.ViewModel.DragAndDrop
         /// <summary>Revalidates and performs an operation, completing only its captured session in all cases.</summary>
         /// <param name="payload">The exact payload captured before native coordinate resolution.</param>
         /// <param name="location">The resolved target-specific location.</param>
-        /// <returns>The typed target result, or null when no operation can be executed.</returns>
+        /// <returns>The typed target result, or null when execution or its mounted presentation is invalidated.</returns>
         public TResult Drop(TPayload payload, TLocation location)
         {
+            TResult result;
+
             try
             {
-                return this.CanAccept(payload) ? this.Target.Accept(payload, location) : null;
+                result = this.CanAccept(payload) ? this.Target.Accept(payload, location) : null;
             }
             finally
             {
-                this.Cancel(payload);
+                this.session.End(payload);
             }
-        }
 
-        /// <summary>Completes a captured operation that cannot reach drop execution.</summary>
-        /// <param name="payload">The exact operation cancelled at the native boundary.</param>
-        internal void Cancel(TPayload payload) => this.session.End(payload);
+            return this.disposed ? null : result;
+        }
 
         /// <summary>Checks current payload, native ownership, lifetime and application policy.</summary>
         /// <param name="payload">The captured typed operation.</param>

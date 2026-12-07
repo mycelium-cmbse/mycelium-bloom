@@ -103,15 +103,15 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>Uses the native diagram's client-to-model conversion at the release point.</summary>
         /// <param name="args">The unrounded native release coordinates.</param>
         /// <returns>The model-space location, or a non-finite point before native geometry is available.</returns>
-        protected override ValueTask<DiagramPoint> ResolveLocation(DragEventArgs args)
+        protected override DiagramPoint ResolveLocation(DragEventArgs args)
         {
-            if (this.Renderer.Diagram.Container is null)
+            if (this.Renderer?.Diagram.Container is null)
             {
-                return ValueTask.FromResult(new DiagramPoint(double.NaN, double.NaN));
+                return new DiagramPoint(double.NaN, double.NaN);
             }
 
             var point = this.Renderer.Diagram.GetRelativeMousePoint(args.ClientX, args.ClientY);
-            return ValueTask.FromResult(new DiagramPoint(point.X, point.Y));
+            return new DiagramPoint(point.X, point.Y);
         }
     }
 }

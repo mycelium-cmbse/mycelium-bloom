@@ -178,6 +178,47 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VerifyReentrantDisposalDuringExecutionOrCompletionInvalidatesTheResult(bool duringCompletion)
+        {
+            using var session = new DragSession();
+            var payload = new ElementDragPayload(new PartUsage());
+            var target = new Mock<IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(MockBehavior.Strict);
+            target.Setup(value => value.CanAccept(payload)).Returns(true);
+            using var zone = new DropZoneViewModel<ElementDragPayload, DiagramPoint, DiagramPlacementResult,
+                IDropTarget<ElementDragPayload, DiagramPoint, DiagramPlacementResult>>(session, target.Object);
+            var location = new DiagramPoint(10, 20);
+            target.Setup(value => value.Accept(payload, location)).Returns(() =>
+            {
+                if (!duringCompletion)
+                {
+                    zone.Dispose();
+                }
+
+                return new DiagramPlacementResult(true, Guid.NewGuid());
+            });
+            zone.SetNativeAvailability(true);
+            session.Begin(payload);
+            session.PropertyChanged += (_, _) =>
+            {
+                if (duringCompletion && session.Current is null)
+                {
+                    zone.Dispose();
+                }
+            };
+
+            var result = zone.Drop(payload, location);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.Null);
+                Assert.That(session.Current, Is.Null);
+                Assert.That(zone.AcceptsCurrent, Is.False);
+                target.Verify(value => value.Accept(payload, location), Times.Once);
+            }
+        }
+
         [Test]
         public void VerifyPresentationIsCoherentAndIgnoresEquivalentSessionChanges()
         {
