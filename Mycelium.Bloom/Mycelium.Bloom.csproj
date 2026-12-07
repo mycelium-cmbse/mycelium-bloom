@@ -3,12 +3,27 @@
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+        <Version>0.1.0</Version>
         <AssemblyName>Mycelium.Bloom</AssemblyName>
         <RootNamespace>Mycelium.Bloom</RootNamespace>
         <LangVersion>14.0</LangVersion>
         <Company>Starion Group S.A.</Company>
         <Authors>Sam Gerene, Antoine Théate, Régis André, Tanase-Marius Manafu, Omrane Haj Mohamed</Authors>
         <Description>Mycelium Bloom web application for collaborative model-based systems engineering with SysML v2 support</Description>
+        <PackageReleaseNotes>
+            [Add] Workspace shell with header, navigation, tiled editors, details panel and status bar, served as a shared routed layout (#11, #58).
+            [Add] Organization, project and selection context is carried in the URL, so workspace views can be bookmarked and shared (#62).
+            [Add] Project Browser tree view with search and filtering, usable as several independent instances (#25, #12, #56).
+            [Add] Properties panel with navigation through referenced elements and back (#75, #110).
+            [Add] Generic SysML v2 diagram foundation with a General View toolbox offering Select/Move and Pan (#99, #102).
+            [Add] Diagram boxes can be resized, their inner elements selected, and elements dragged onto them from the Project Browser (#100, #126, #101).
+            [Add] Organization pages with a projects list filtered by search, status and mode, a members list with search, kind chips and pagination, and a pending invitations list (#86, #88, #92, #94).
+            [Add] Organization, project, member and invitation data comes from placeholder services backed by mocked data (#97).
+            [Add] Mycelium-styled error and not-found pages (#69).
+            [Add] Bloom design system built on the shared Mycelium design tokens of Mycelium.Design.Bloom 1.2.0 (#68, #90, #123).
+            [Add] Container image hardened for hosted deployment and published to ghcr.io for every GitHub release (#65, #140).
+            [Fix] Selecting a connection no longer draws a focus box (#128).
+        </PackageReleaseNotes>
         <Copyright>Copyright © Starion Group S.A.</Copyright>
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
         <RepositoryUrl>https://github.com/mycelium-cmbse/mycelium-bloom</RepositoryUrl>
