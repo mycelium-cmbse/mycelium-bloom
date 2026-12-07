@@ -53,7 +53,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.Select(projection.Nodes[0].Occurrence.Element);
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
@@ -79,7 +79,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.Select(projection.Nodes[0].Occurrence.Element);
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
@@ -108,7 +108,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.SetViewport(20, 30, 2);
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
@@ -498,7 +498,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.Select(projection.Nodes[0].Occurrence.Element);
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));
@@ -515,7 +515,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using var owner = this.diagrams.CreateViewModel(projection, selection);
             owner.Select(projection.Nodes[0].Occurrence.Element);
             await using var context = new BunitContext();
-            context.Services.AddDiagramServices();
+            context.Services.AddApplicationServices();
             context.SetRendererInfo(new RendererInfo("Server", true));
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.JSInterop.Setup<Rectangle>("ZBlazorDiagrams.getBoundingClientRect", _ => true).SetResult(new Rectangle(0, 0, 1000, 700));

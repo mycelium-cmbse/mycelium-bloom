@@ -148,9 +148,23 @@
     background: var(--primary);
 }
 
-.mb-workspace-shell__right-splitter:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
+.mb-workspace-shell__right-splitter:focus {
+    outline: none;
+}
+
+.mb-workspace-shell__right-splitter:focus-visible::after {
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.mb-workspace-shell__right-splitter[data-resizing="true"]::after {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+
+@media (forced-colors: active) {
+    .mb-workspace-shell__right-splitter:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
 }
 
 @container mb-workspace-shell (max-width: 64rem) {
@@ -261,4 +275,5 @@
     .mb-workspace-shell__right-splitter::after {
         transition: none;
     }
+
 }

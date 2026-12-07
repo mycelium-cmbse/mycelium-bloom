@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.ViewModel.Diagram
 {
+    using System.Collections.Immutable;
+
     using Mycelium.Bloom.Model.Diagram;
 
     using SysML2.NET.Core.POCO.Root.Elements;
@@ -45,9 +47,27 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         public DiagramOccurrence CreateOccurrence(IElement element, int index)
         {
             ArgumentNullException.ThrowIfNull(element);
-            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            var position = this.GetPosition(index);
 
-            return new DiagramOccurrence(Guid.NewGuid(), element, this.options.Origin.X + index % this.options.Columns * this.options.Spacing.X,
+            return new DiagramOccurrence(Guid.NewGuid(), element, position.X, position.Y);
+        }
+
+        /// <summary>Arranges fresh projected nodes while preserving occurrence identities, sizes and canonical references.</summary>
+        /// <param name="nodes">The newly projected nodes, before their tab acquires retained presentation state.</param>
+        /// <returns>The same typed notation and identities with the configured initial grid positions.</returns>
+        public ImmutableArray<DiagramNodePresentation> Arrange(ImmutableArray<DiagramNodePresentation> nodes) => nodes.Select((node, index) =>
+        {
+            var position = this.GetPosition(index);
+            return node with { Occurrence = node.Occurrence with { X = position.X, Y = position.Y } };
+        }).ToImmutableArray();
+
+        /// <summary>Resolves one model-space position using the configured initial grid.</summary>
+        /// <param name="index">The nonnegative initial position index.</param>
+        /// <returns>The model-space grid position.</returns>
+        private DiagramPoint GetPosition(int index)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            return new DiagramPoint(this.options.Origin.X + index % this.options.Columns * this.options.Spacing.X,
                 this.options.Origin.Y + index / this.options.Columns * this.options.Spacing.Y);
         }
     }

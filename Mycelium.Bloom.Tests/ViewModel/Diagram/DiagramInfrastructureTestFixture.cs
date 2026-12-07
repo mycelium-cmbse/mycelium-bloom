@@ -28,7 +28,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using SysML2.NET.Core.POCO.Core.Features;
     using SysML2.NET.Core.POCO.Core.Types;
     using SysML2.NET.Core.POCO.Kernel.Connectors;
+    using SysML2.NET.Core.POCO.Kernel.Packages;
     using SysML2.NET.Core.POCO.Root.Elements;
+    using SysML2.NET.Core.POCO.Root.Namespaces;
     using SysML2.NET.Core.POCO.Systems.Parts;
     using SysML2.NET.Core.POCO.Systems.Ports;
 
@@ -205,6 +207,30 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             }
         }
 
+        [Test]
+        public void VerifyInitialGridArrangementPreservesCanonicalReferencesOccurrenceIdentitiesAndSizes()
+        {
+            var elements = new IElement[] { new PartUsage(), new PartUsage(), new PartUsage() };
+            var projection = DiagramTestFactory.Create(elements);
+            var first = projection.Nodes[0];
+            var nodes = projection.Nodes.SetItem(0, first with { Occurrence = first.Occurrence with { Width = 420, Height = 280 } });
+            var layout = new GridDiagramLayout(new DiagramLayoutOptions { Columns = 2, Origin = new(20, 40), Spacing = new(900, 500) });
+
+            var arranged = layout.Arrange(nodes);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(arranged.Select(node => node.Occurrence.Id), Is.EqualTo(nodes.Select(node => node.Occurrence.Id)));
+                Assert.That(arranged[0].Occurrence.Element, Is.SameAs(elements[0]));
+                Assert.That(arranged[0].Occurrence.Width, Is.EqualTo(420));
+                Assert.That(arranged[0].Occurrence.Height, Is.EqualTo(280));
+                Assert.That((arranged[0].Occurrence.X, arranged[0].Occurrence.Y), Is.EqualTo((20d, 40d)));
+                Assert.That((arranged[1].Occurrence.X, arranged[1].Occurrence.Y), Is.EqualTo((920d, 40d)));
+                Assert.That((arranged[2].Occurrence.X, arranged[2].Occurrence.Y), Is.EqualTo((20d, 540d)));
+                Assert.That(nodes[0].Occurrence.X, Is.EqualTo(first.Occurrence.X));
+            }
+        }
+
         [TestCase(0, 3)]
         [TestCase(200, 0)]
         [TestCase(-1, 3)]
@@ -265,7 +291,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
         [TestCase(false)]
         [TestCase(true)]
-        public void VerifyEditorDescriptorsRespectEnvironmentAndDistinctExampleIdentity(bool development)
+        public void VerifyRuntimeEditorUsesLoadedModelWithoutExampleInEitherEnvironment(bool development)
         {
             var environment = new Mock<IHostEnvironment>(MockBehavior.Strict);
             environment.SetupGet(value => value.EnvironmentName).Returns(development ? Environments.Development : Environments.Production);
@@ -275,20 +301,30 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using var scope = provider.CreateScope();
             var registry = scope.ServiceProvider.GetRequiredService<DiagramEditorRegistry>();
             var general = registry.FindAction("open-general-view");
-            using var state = general.CreateViewModel(new PartUsage());
+            var root = new Package();
+            foreach (var usage in Enumerable.Range(0, 20).Select(_ => new PartUsage()))
+            {
+                BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
+            }
+
+            using var state = general.CreateViewModel(root);
+            using var full = registry.FindAction("open-general-full").CreateViewModel(root);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(general.ComponentType, Is.SameAs(typeof(DiagramCanvas)));
-                Assert.That(state.Projection.Nodes, Has.Length.EqualTo(1));
-                Assert.That(registry.FindAction("open-general-example") is not null, Is.EqualTo(development));
+                Assert.That(state.Projection.Nodes, Has.Length.EqualTo(12));
+                Assert.That(full.Projection.Nodes, Has.Length.EqualTo(21));
+                Assert.That(state.Projection.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(full.Projection.Nodes[0].Occurrence.Element, Is.SameAs(root));
+                Assert.That(state.Tools, Is.Not.SameAs(full.Tools));
+                Assert.That(registry.FindAction("open-general-example"), Is.Null);
+                Assert.That(registry.FindAction("open-general-full").Title, Is.EqualTo("General View full (preview)"));
+                Assert.That(registry.FindAction("open-general-full").ViewTypeKey, Is.EqualTo("general-view-full"));
+                Assert.That(registry.Editors, Has.Length.EqualTo(2));
                 Assert.That(registry.Editors.Select(editor => editor.ViewTypeKey).Distinct().ToArray(), Has.Length.EqualTo(registry.Editors.Length));
             }
 
-            if (development)
-            {
-                Assert.That(registry.FindAction("open-general-example").ViewTypeKey, Is.EqualTo("general-view-example"));
-            }
         }
     }
 }

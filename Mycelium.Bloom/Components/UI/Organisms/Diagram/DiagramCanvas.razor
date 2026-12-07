@@ -26,23 +26,32 @@
         {
             <div class="diagram-view-frame">«view» @name</div>
         }
-        <div class="general-diagram-canvas" @onkeydown="this.KeyDown" @onkeyup="this.KeyUp" @onfocusout="this.FocusOut"
-             @onpointercancel="this.PointerCancelled" @onlostpointercapture="this.PointerCancelled"
-             @onkeydown:stopPropagation="this.IsNested" @onkeyup:stopPropagation="this.IsNested" @onfocusout:stopPropagation="this.IsNested"
-             @onpointercancel:stopPropagation="this.IsNested" @onlostpointercapture:stopPropagation="this.IsNested">
-            @if (this.renderer is not null)
-            {
-                <CascadingValue Value="this.renderer.Diagram" IsFixed="true" @key="this.renderer">
-                    <CascadingValue Value="this.renderer.Pointer" IsFixed="true">
-                        <DiagramCanvasHost AdditionalSvg="this.renderer.Pointer.Preview" @ref="this.host" />
+        <DiagramDropZone Target="this.ViewModel" Renderer="this.renderer"
+                         DropAccepted="this.ElementPlaced" Context="dropZone" @key="this.renderer">
+            <div class="general-diagram-canvas" @onkeydown="this.KeyDown" @onkeyup="this.KeyUp" @onfocusin="this.FocusIn" @onfocusout="this.FocusOut"
+                 @ondrop="dropZone.DropAsync" @ondragover:preventDefault="dropZone.AcceptsCurrent"
+                 @ondrop:stopPropagation="true" @ondragover:stopPropagation="true"
+                 @onpointercancel="this.PointerCancelled" @onlostpointercapture="this.PointerCancelled"
+                 @onkeydown:stopPropagation="this.IsNested" @onkeyup:stopPropagation="this.IsNested" @onfocusin:stopPropagation="true" @onfocusout:stopPropagation="this.IsNested"
+                 @onpointercancel:stopPropagation="this.IsNested" @onlostpointercapture:stopPropagation="this.IsNested">
+                @if (this.renderer is not null)
+                {
+                    <CascadingValue Value="this.renderer.Diagram" IsFixed="true" @key="this.renderer">
+                        <CascadingValue Value="this.renderer.Pointer" IsFixed="true">
+                            <DiagramCanvasHost AdditionalSvg="this.renderer.Pointer.Preview" @ref="this.host" />
+                        </CascadingValue>
                     </CascadingValue>
-                </CascadingValue>
-            }
-        </div>
-        @if (this.ViewModel.Projection.HasOmittedContent)
-        {
-            <div class="diagram-ellipsis" aria-label="Some content is not shown">...</div>
-        }
+                }
+                @if (dropZone.PreviewSize is { } previewSize)
+                {
+                    <div class="diagram-drop-preview" style="@DiagramCanvas.PreviewStyle(previewSize)" aria-hidden="true"></div>
+                }
+                @if (dropZone.CurrentDropHint is { } hint)
+                {
+                    <div class="diagram-drop-hint" role="status">@hint</div>
+                }
+            </div>
+        </DiagramDropZone>
         @if (this.ViewModel.Projection.Nodes.IsEmpty)
         {
             <p role="status">No elements in this diagram.</p>

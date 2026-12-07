@@ -9,6 +9,7 @@
 
 @inherits BloomReactiveComponentBase<ProjectBrowserNodeViewModel>
 @using BlazorBlueprint.Icons.Lucide.Components
+@using Mycelium.Bloom.Components.UI.Common.DragAndDrop
 
 @if (this.ViewModel is { } viewModel)
 {
@@ -46,81 +47,86 @@
             {
                 <span class="mb-project-browser-node__toggle-spacer" aria-hidden="true"></span>
             }
-            <button
-                type="button"
-                tabindex="-1"
-                class="@(this.GetNodeCssClass())"
-                title="@(this.GetTooltip())"
-                data-testid="project-browser-node-selection"
-                @onclick="this.SelectNodeAsync">
-                @if ((viewModel.IsGroup ? "folder" : viewModel.Presentation.IconName) is { } iconName)
-                {
-                    <span class="mb-project-browser-node__element-icon"
-                          style="@($"--project-browser-node-icon: url('icons/project-browser/{iconName}.svg');")"
-                          aria-hidden="true"></span>
-                }
-                else
-                {
-                    <span class="mb-project-browser-node__fallback-icon" aria-hidden="true">
-                        <LucideIcon Name="@viewModel.Presentation.SymbolName" Size="12" StrokeWidth="1.75" />
-                    </span>
-                }
+            <DragSource Payload="viewModel.DragPayload" Draggable="viewModel.IsDraggable" Context="dragSource">
+                <button
+                    type="button"
+                    tabindex="-1"
+                    class="@(this.GetNodeCssClass())"
+                    title="@(this.GetTooltip())"
+                    draggable="@(dragSource.Draggable ? "true" : "false")"
+                    @ondragstart="dragSource.Start" @ondragend="dragSource.End"
+                    @ondragstart:stopPropagation="true" @ondragend:stopPropagation="true"
+                    data-testid="project-browser-node-selection"
+                    @onclick="this.SelectNodeAsync">
+                    @if ((viewModel.IsGroup ? "folder" : viewModel.Presentation.IconName) is { } iconName)
+                    {
+                        <span class="mb-project-browser-node__element-icon"
+                              style="@($"--project-browser-node-icon: url('icons/project-browser/{iconName}.svg');")"
+                              aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <span class="mb-project-browser-node__fallback-icon" aria-hidden="true">
+                            <LucideIcon Name="@viewModel.Presentation.SymbolName" Size="12" StrokeWidth="1.75" />
+                        </span>
+                    }
 
-                <span class="mb-project-browser-node__label">
-                    <span class="mb-project-browser-node__title">
-                        @(viewModel.DisplayName)
+                    <span class="mb-project-browser-node__label">
+                        <span class="mb-project-browser-node__title">
+                            @(viewModel.DisplayName)
+                        </span>
+                        @if (viewModel.Row?.TypeLabel is { Length: > 0 } typeLabel)
+                        {
+                            <span class="mb-project-browser-node__type">: @typeLabel</span>
+                        }
+                        @if (viewModel.Multiplicity is { } multiplicity)
+                        {
+                            <span class="mb-project-browser-node__multiplicity">@multiplicity</span>
+                        }
+                        @if (viewModel.Row?.ValueLabel is { } valueLabel)
+                        {
+                            <span class="mb-project-browser-node__value">= @valueLabel</span>
+                        }
+                        @if (!viewModel.IsGroup)
+                        {
+                            <span class="mb-project-browser-node__stereotype">@viewModel.Presentation.Stereotype</span>
+                            @if (viewModel.Row.Visibility is { } visibility)
+                            {
+                                <span class="mb-project-browser-node__visibility" title="@($"Visibility: {visibility}")">
+                                    <span aria-hidden="true">@(visibility switch { "public" => "+", "private" => "−", "protected" => "#", _ => visibility })</span>
+                                    <span class="sr-only">@visibility</span>
+                                </span>
+                            }
+                        }
+                        @foreach (var indicator in viewModel.Row?.Indicators ?? [])
+                        {
+                            @if (indicator.StartsWith("Verdict:", StringComparison.Ordinal))
+                            {
+                                <BbBadge Variant="BlazorBlueprint.Components.BadgeVariant.Outline"
+                                         Class="mb-project-browser-node__verdict"
+                                         aria-label="@indicator">@indicator</BbBadge>
+                            }
+                            else
+                            {
+                                <span class="mb-project-browser-node__indicator" title="@indicator">
+                                    @if (indicator == "Documentation")
+                                    {
+                                        <span class="mb-project-browser-node__documentation" role="img" aria-label="Documentation"></span>
+                                    }
+                                    else if (GetIndicatorIcon(indicator) is { } indicatorIcon)
+                                    {
+                                        <LucideIcon Name="@indicatorIcon" Size="12" StrokeWidth="1.75" role="img" aria-label="@indicator" />
+                                    }
+                                    else
+                                    {
+                                        @indicator
+                                    }
+                                </span>
+                            }
+                        }
                     </span>
-                    @if (viewModel.Row?.TypeLabel is { Length: > 0 } typeLabel)
-                    {
-                        <span class="mb-project-browser-node__type">: @typeLabel</span>
-                    }
-                    @if (viewModel.Multiplicity is { } multiplicity)
-                    {
-                        <span class="mb-project-browser-node__multiplicity">@multiplicity</span>
-                    }
-                    @if (viewModel.Row?.ValueLabel is { } valueLabel)
-                    {
-                        <span class="mb-project-browser-node__value">= @valueLabel</span>
-                    }
-                    @if (!viewModel.IsGroup)
-                    {
-                        <span class="mb-project-browser-node__stereotype">@viewModel.Presentation.Stereotype</span>
-                        @if (viewModel.Row.Visibility is { } visibility)
-                        {
-                            <span class="mb-project-browser-node__visibility" title="@($"Visibility: {visibility}")">
-                                <span aria-hidden="true">@(visibility switch { "public" => "+", "private" => "−", "protected" => "#", _ => visibility })</span>
-                                <span class="sr-only">@visibility</span>
-                            </span>
-                        }
-                    }
-                    @foreach (var indicator in viewModel.Row?.Indicators ?? [])
-                    {
-                        @if (indicator.StartsWith("Verdict:", StringComparison.Ordinal))
-                        {
-                            <BbBadge Variant="BlazorBlueprint.Components.BadgeVariant.Outline"
-                                     Class="mb-project-browser-node__verdict"
-                                     aria-label="@indicator">@indicator</BbBadge>
-                        }
-                        else
-                        {
-                            <span class="mb-project-browser-node__indicator" title="@indicator">
-                                @if (indicator == "Documentation")
-                                {
-                                    <span class="mb-project-browser-node__documentation" role="img" aria-label="Documentation"></span>
-                                }
-                                else if (GetIndicatorIcon(indicator) is { } indicatorIcon)
-                                {
-                                    <LucideIcon Name="@indicatorIcon" Size="12" StrokeWidth="1.75" role="img" aria-label="@indicator" />
-                                }
-                                else
-                                {
-                                    @indicator
-                                }
-                            </span>
-                        }
-                    }
-                </span>
-            </button>
+                </button>
+            </DragSource>
         </div>
 
         @if (nodePresentation.IsExpanded)

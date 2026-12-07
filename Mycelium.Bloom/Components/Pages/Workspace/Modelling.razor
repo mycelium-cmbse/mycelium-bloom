@@ -23,7 +23,9 @@
     <EditorWorkspace ViewModel="this.WorkspaceEditorViewModel"
                      InitialGroupWeights="this.initialGroupWeights"
                      TabClosed="this.HandleTabClosed"
-                     AriaLabel="Workspace editors">
+                     AriaLabel="Workspace panels"
+                     GroupAriaLabel="Panel"
+                     CompactGroupSwitcherAriaLabel="Panels">
         <TabLeadingContent Context="tab">
             @if (this.GetEditorTabIconName(tab) is { Length: > 0 } iconName)
             {
@@ -84,7 +86,7 @@
                          data-testid="workspace-project-browser-unavailable"
                          data-tab-id="@(tab.Id)">
                         <strong>Project Browser unavailable</strong>
-                        <span>This editor instance could not be composed.</span>
+                        <span>This panel could not be composed.</span>
                     </div>
                 }
             }

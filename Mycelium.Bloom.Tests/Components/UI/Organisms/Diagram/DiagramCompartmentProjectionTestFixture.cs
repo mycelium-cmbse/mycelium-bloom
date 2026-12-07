@@ -28,6 +28,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Diagram;
 
+    using SysML2.NET.Core.POCO.Core.Types;
+    using SysML2.NET.Core.POCO.Kernel.Packages;
+    using SysML2.NET.Core.POCO.Root.Dependencies;
+    using SysML2.NET.Core.POCO.Root.Namespaces;
     using SysML2.NET.Core.POCO.Systems.Attributes;
     using SysML2.NET.Core.POCO.Systems.Parts;
 
@@ -46,7 +50,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         public void SetUp()
         {
             this.context = new BunitContext();
-            this.context.Services.AddDiagramServices();
+            this.context.Services.AddApplicationServices();
             this.context.SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true));
             this.context.JSInterop.Mode = JSRuntimeMode.Loose;
             this.context.JSInterop.SetupModule("./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js").SetupVoid("ensureDiagramAssets").SetVoidResult();
@@ -190,6 +194,78 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             await component.InvokeAsync(() => this.owner.UpdateProjection(new DiagramProjection([replacement with { Compartments = [] }], [])));
 
             await component.WaitForAssertionAsync(() => Assert.That(component.FindComponents<DiagramCanvas>(), Is.Empty));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyPlacementRendersSelectedCompartmentsAndRetainsOccurrenceState(bool repeatSelectedParent)
+        {
+            var root = new Package();
+            var first = new PartUsage { ElementId = "selected-parent", DeclaredName = "first" };
+            var second = new PartUsage { ElementId = "second-parent", DeclaredName = "second" };
+            var attribute = new AttributeUsage { ElementId = "selected-attribute", DeclaredName = "mass" };
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, first);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, second);
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(first, attribute);
+            var dependency = new Dependency();
+            dependency.Client.Add(first);
+            dependency.Supplier.Add(second);
+            BrowserAcceptanceModelTestFactory.AddRelationship(root, dependency);
+            var initial = DiagramTestFactory.Create([first, second, dependency]);
+            var nested = DiagramTestFactory.Create([new PartUsage { ElementId = "nested-placement" }]);
+            var shell = (DiagramShellPresentation)initial.Nodes[0];
+            initial = initial with { Nodes = initial.Nodes.SetItem(0, shell with { NestedView = nested }) };
+            this.owner = this.diagrams.CreateViewModel(initial, this.selection);
+            var component = this.context.Render<DiagramCanvas>(parameters => parameters.Add(value => value.ViewModel, this.owner));
+            var retainedNode = this.owner.GetNodeViewModel(shell.Occurrence.Id);
+            var retainedRow = retainedNode.Compartments[0].Rows[0].Selection;
+            var retainedEdge = this.owner.GetEdgeViewModel(initial.Edges[0].Id);
+            var retainedNested = this.owner.GetNestedView(shell.Occurrence.Id, nested);
+            var relationships = root.OwnedRelationship.ToArray();
+            var moved = false;
+            var resized = false;
+            await component.InvokeAsync(() =>
+            {
+                moved = this.owner.MoveNode(shell.Occurrence.Id, 320.5, 118.75);
+                resized = this.owner.ResizeNode(shell.Occurrence.Id, 340.25, 220.5);
+                this.owner.SetViewport(-21.75, 40.5, 1.25, false);
+            });
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(moved, Is.True);
+                Assert.That(resized, Is.True);
+            }
+            await component.Find("[data-element-id='selected-attribute']").ClickAsync(new MouseEventArgs { Detail = 0 });
+            Assert.That(this.selection.SelectedElement, Is.SameAs(attribute));
+            var added = false;
+
+            await component.InvokeAsync(() => added = this.owner.AddElement(repeatSelectedParent ? first : new PartUsage(), 510.125, 310.5).IsAccepted);
+
+            await component.WaitForAssertionAsync(() =>
+            {
+                var renderedRows = component.FindAll(".diagram-row-select[data-element-id='selected-attribute']");
+                var currentRow = retainedNode.Compartments[0].Rows[0].Selection;
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(added, Is.True);
+                    Assert.That(this.owner.Projection.Nodes, Has.Length.EqualTo(3));
+                    Assert.That(this.owner.Projection.Edges, Has.Length.EqualTo(repeatSelectedParent ? 2 : 1));
+                    Assert.That(this.owner.GetNodeViewModel(shell.Occurrence.Id), Is.SameAs(retainedNode));
+                    Assert.That(currentRow, Is.SameAs(retainedRow));
+                    Assert.That(currentRow.Element, Is.SameAs(attribute));
+                    Assert.That(currentRow.IsSelected, Is.True);
+                    Assert.That(this.selection.SelectedElement, Is.SameAs(attribute));
+                    Assert.That(renderedRows, Has.Count.EqualTo(repeatSelectedParent ? 2 : 1));
+                    Assert.That(renderedRows.All(row => row.GetAttribute("aria-pressed") == "true"), Is.True);
+                    Assert.That(retainedNode.Position, Is.EqualTo(new DiagramPoint(320.5, 118.75)));
+                    Assert.That(retainedNode.Size, Is.EqualTo(new DiagramSize(340.25, 220.5)));
+                    Assert.That(this.owner.GetEdgeViewModel(initial.Edges[0].Id), Is.SameAs(retainedEdge));
+                    Assert.That(this.owner.GetNestedView(shell.Occurrence.Id, nested), Is.SameAs(retainedNested));
+                    Assert.That(this.owner.Viewport, Is.EqualTo(new DiagramViewport(-21.75, 40.5, 1.25, true)));
+                    Assert.That(root.OwnedRelationship, Is.EqualTo(relationships));
+                    Assert.That(attribute.owner, Is.SameAs(first));
+                }
+            });
         }
     }
 }

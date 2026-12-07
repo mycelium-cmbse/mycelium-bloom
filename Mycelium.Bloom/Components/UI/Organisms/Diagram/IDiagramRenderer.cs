@@ -19,5 +19,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 
         /// <summary>Gets the mount's input and runtime presentation contract.</summary>
         IDiagramPointerBehavior Pointer { get; }
+
+        /// <summary>Reveals measured focus through native pan without changing zoom or selection.</summary>
+        /// <param name="measurement">The current mount's validated browser measurement.</param>
+        void RevealFocus(DiagramFocusMeasurement measurement);
     }
 }
