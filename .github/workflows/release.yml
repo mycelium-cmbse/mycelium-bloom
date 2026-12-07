@@ -1,4 +1,4 @@
-name: GitHub pre-release
+name: GitHub release
 
 on:
   workflow_dispatch:
@@ -95,10 +95,11 @@ jobs:
           git tag -a "$VERSION" -m "Release $VERSION"
           git push origin "refs/tags/${VERSION}"
 
-      - name: Create GitHub pre-release
+      - name: Create draft GitHub release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228  # v3.0.2
         with:
-          prerelease: true
+          draft: true
+          prerelease: ${{ contains(env.VERSION, '-') }}
           name: Mycelium Bloom ${{ env.VERSION }}
           tag_name: ${{ env.VERSION }}
           body_path: RELEASE_NOTES.md
