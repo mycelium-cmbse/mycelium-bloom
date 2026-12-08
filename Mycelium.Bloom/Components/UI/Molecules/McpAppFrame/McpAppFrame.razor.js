@@ -1,20 +1,72 @@
 // An app only shows what its tool gave it: no network, no file, and no script but its own.
 const contentSecurityPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
+// An opened app covers the content of the workspace and its side panel, between the header and the status bar: the regions
+// of the WorkspaceShell organism, whose own script finds them the same way.
+const workspaceBody = ".mb-workspace-shell__body";
+const workspaceContent = ":scope > .mb-workspace-shell__main";
+
 /**
  * Shows an MCP App in its frame and relays what it asks to Bloom.
+ * @param {HTMLElement} page The page of the app, which holds its frame and covers the workspace content once a folded app is opened.
  * @param {HTMLIFrameElement} frame The isolated frame of the app.
  * @param {string} html The page of the app.
  * @param {object} toolInput The arguments of the tool that the app shows.
  * @param {object} toolResult The result of the tool that the app shows.
  * @param {{invokeMethodAsync: Function}} component The McpAppFrame component of the app.
  * @param {Function} [loadLibrary] Loads the MCP Apps host library.
- * @returns {Promise<{dispose: Function}>} The app shown, to dispose with its component.
+ * @returns {Promise<{open: Function, close: Function, dispose: Function}>} The app shown, to dispose with its component.
  */
-export async function showApp(frame, html, toolInput, toolResult, component, loadLibrary = loadHostLibrary) {
+export async function showApp(page, frame, html, toolInput, toolResult, component, loadLibrary = loadHostLibrary) {
     const { AppBridge, PostMessageTransport } = await loadLibrary();
     const capabilities = { serverTools: {}, updateModelContext: { text: {} }, message: { text: {} } };
-    const bridge = new AppBridge(null, { name: "Mycelium Bloom", version: "1.0.0" }, capabilities, { hostContext: describeBloom() });
+
+    // An opened page goes over the workspace in the top layer of the browser, which keeps the frame where it is in the
+    // document: a frame that moves loads its app again.
+    const canOpen = typeof page.showPopover === "function";
+
+    // The display mode of the app, and the requests for the full screen that wait until the user opens the app.
+    let displayMode = "inline";
+    const fullscreenRequests = [];
+    const bridge = new AppBridge(null, { name: "Mycelium Bloom", version: "1.0.0" }, capabilities, { hostContext: describeBloom(displayMode, canOpen) });
+    const setDisplayMode = mode => {
+        displayMode = mode;
+        bridge.setHostContext(describeBloom(displayMode, canOpen));
+        if (mode === "fullscreen") {
+            fullscreenRequests.splice(0).forEach(resolve => resolve({ mode }));
+        }
+    };
+
+    // The page follows the workspace while it is open, as when the navigation folds or the window changes size.
+    let placement = null;
+    const closeOnEscape = event => {
+        if (event.key === "Escape") {
+            close();
+        }
+    };
+    const open = () => {
+        if (!canOpen || displayMode === "fullscreen") {
+            return;
+        }
+
+        page.showPopover();
+        placement = followWorkspace(page);
+        document.addEventListener("keydown", closeOnEscape);
+        setDisplayMode("fullscreen");
+        page.querySelector(".mb-mcp-app-frame__back")?.focus();
+    };
+    const close = () => {
+        if (displayMode !== "fullscreen") {
+            return;
+        }
+
+        placement.disconnect();
+        document.removeEventListener("keydown", closeOnEscape);
+        page.hidePopover();
+        setDisplayMode("inline");
+        // Its card, right after the page.
+        page.nextElementSibling?.focus();
+    };
 
     bridge.oncalltool = ({ name, arguments: toolArguments }) => component.invokeMethodAsync("CallToolAsync", name, toStream(JSON.stringify(toolArguments ?? {})));
     bridge.onupdatemodelcontext = async ({ content }) => {
@@ -25,6 +77,20 @@ export async function showApp(frame, html, toolInput, toolResult, component, loa
     bridge.onmessage = async ({ content }) => {
         const isSent = await component.invokeMethodAsync("SendMessageAsync", toStream(toText(content)));
         return isSent ? {} : { isError: true };
+    };
+    // An app that asks for the full screen folds into a card of the conversation: it covers the workspace content once the
+    // user opens the card. Its Back button asks for the conversation again.
+    bridge.onrequestdisplaymode = async ({ mode }) => {
+        if (mode === "fullscreen" && displayMode !== "fullscreen" && canOpen) {
+            await component.invokeMethodAsync("FoldAsync", frame.title);
+            return new Promise(resolve => fullscreenRequests.push(resolve));
+        }
+
+        if (mode === "inline") {
+            close();
+        }
+
+        return { mode: displayMode };
     };
     bridge.addEventListener("sizechange", ({ height }) => {
         // An app has no height while the panel is hidden: it keeps the one it had.
@@ -39,19 +105,49 @@ export async function showApp(frame, html, toolInput, toolResult, component, loa
 
     // The app speaks first, as soon as its page is loaded.
     await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow));
-    const page = new DOMParser().parseFromString(html, "text/html");
-    frame.title = page.title;
-    frame.srcdoc = isolate(page);
+    const appDocument = new DOMParser().parseFromString(html, "text/html");
+    frame.title = appDocument.title;
+    frame.srcdoc = isolate(appDocument);
 
-    const themeObserver = new MutationObserver(() => bridge.setHostContext(describeBloom()));
+    const themeObserver = new MutationObserver(() => bridge.setHostContext(describeBloom(displayMode, canOpen)));
     themeObserver.observe(document.documentElement, { attributeFilter: ["class"] });
 
     return {
+        /** Shows a folded app over the workspace content, in the state the user left it. */
+        open,
+        /** Folds an opened app back into its card. */
+        close,
         dispose() {
             themeObserver.disconnect();
+            placement?.disconnect();
+            document.removeEventListener("keydown", closeOnEscape);
             return bridge.close();
         }
     };
+}
+
+/**
+ * Places an opened page over the workspace content and its side panel, and keeps it there while their size changes.
+ * @param {HTMLElement} page The opened page of an app.
+ * @returns {ResizeObserver} What follows the workspace, to disconnect once the page is closed.
+ */
+function followWorkspace(page) {
+    const body = page.closest(workspaceBody);
+    const content = body?.querySelector(workspaceContent);
+    const place = () => {
+        const area = body?.getBoundingClientRect() ?? { top: 0, left: 0, right: window.innerWidth, height: window.innerHeight };
+        const contentArea = content?.getBoundingClientRect();
+        // A narrow workspace shows the side panel in place of the content: the page covers the panel.
+        const left = contentArea?.width > 0 ? contentArea.left : area.left;
+
+        Object.assign(page.style, { top: `${area.top}px`, left: `${left}px`, width: `${area.right - left}px`, height: `${area.height}px` });
+    };
+    const observer = new ResizeObserver(place);
+
+    place();
+    [body, content].filter(Boolean).forEach(region => observer.observe(region));
+
+    return observer;
 }
 
 /**
@@ -64,12 +160,15 @@ function loadHostLibrary() {
 
 /**
  * Describes how Bloom shows the app.
+ * @param {string} displayMode The display mode of the app: inline, or fullscreen once it covers the workspace content.
+ * @param {boolean} canOpen Whether the browser can show the page of the app over the workspace.
  * @returns {object} The MCP Apps host context.
  */
-function describeBloom() {
+function describeBloom(displayMode, canOpen) {
     const theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    const availableDisplayModes = canOpen ? ["inline", "fullscreen"] : ["inline"];
 
-    return { theme, displayMode: "inline", availableDisplayModes: ["inline"] };
+    return { theme, displayMode, availableDisplayModes };
 }
 
 /**

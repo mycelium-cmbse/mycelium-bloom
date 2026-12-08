@@ -19,7 +19,8 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
     using Mycelium.Bloom.ViewModel.Hypha;
 
     /// <summary>
-    /// Shows an MCP App of Fabric in an isolated frame, as high as its content, and passes what the app asks to its ViewModel.
+    /// Shows an MCP App of Fabric in an isolated frame, as high as its content, and passes what the app asks to its ViewModel. An
+    /// app that asks for the full screen is folded into a card of the conversation, which opens it over the workspace content.
     /// </summary>
     /// <remarks>
     /// Synchronous disposal is inherited from ReactiveComponentBase; DisposeAsync calls it, then releases the app in the browser.
@@ -40,6 +41,11 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         /// Cancels the requests to Fabric when the app leaves the page.
         /// </summary>
         private readonly CancellationTokenSource lifetime = new();
+
+        /// <summary>
+        /// The page of the app, which holds its frame and covers the workspace content once a folded app is opened.
+        /// </summary>
+        private ElementReference page;
 
         /// <summary>
         /// The isolated frame of the app.
@@ -79,6 +85,11 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         /// </summary>
         [Inject]
         private IJSRuntime JsRuntime { get; set; }
+
+        /// <summary>
+        /// Gets a value indicating whether the app is folded into a card that opens it over the workspace content.
+        /// </summary>
+        private bool IsFolded => this.ViewModel.FoldedTitle is not null;
 
         /// <summary>
         /// Calls a tool of Fabric for the app.
@@ -123,6 +134,17 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
             await this.InvokeAsync(() => isSent = this.ViewModel.SendMessage(message));
 
             return isSent;
+        }
+
+        /// <summary>
+        /// Folds the app, which asks for the full screen, into a card of the conversation.
+        /// </summary>
+        /// <param name="title">The title of the page of the app, which names the card.</param>
+        /// <returns>The change of the ViewModel, which renders the card.</returns>
+        [JSInvokable]
+        public Task FoldAsync(string title)
+        {
+            return this.InvokeAsync(() => this.ViewModel.Fold(title));
         }
 
         /// <summary>
@@ -184,21 +206,55 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         }
 
         /// <summary>
+        /// Shows the folded app over the workspace content, in the state the user left it.
+        /// </summary>
+        /// <returns>The change of display.</returns>
+        private Task OpenAsync() => this.ChangeDisplayAsync("open");
+
+        /// <summary>
+        /// Folds the opened app back into its card, which shows the conversation again.
+        /// </summary>
+        /// <returns>The change of display.</returns>
+        private Task CloseAsync() => this.ChangeDisplayAsync("close");
+
+        /// <summary>
+        /// Opens or closes the folded app.
+        /// </summary>
+        /// <param name="change">The function of the shown app that makes the change: <c>open</c> or <c>close</c>.</param>
+        /// <returns>The change of display.</returns>
+        private async Task ChangeDisplayAsync(string change)
+        {
+            if (this.shownApp is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await this.shownApp.InvokeVoidAsync(change, this.lifetime.Token);
+            }
+            catch (JSException exception)
+            {
+                this.ViewModel.ReportDisplayChangeFailure(change, exception);
+            }
+        }
+
+        /// <summary>
         /// Gives the browser the page of the app with the result of its tool.
         /// </summary>
         /// <returns>The read and the first exchange with the browser.</returns>
         private async Task ShowAppAsync()
         {
-            var page = await this.ViewModel.ReadAppAsync(this.lifetime.Token);
+            var html = await this.ViewModel.ReadAppAsync(this.lifetime.Token);
 
-            if (page is null)
+            if (html is null)
             {
                 return;
             }
 
             this.module = await this.JsRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js");
             this.selfReference = DotNetObjectReference.Create(this);
-            this.shownApp = await this.module.InvokeAsync<IJSObjectReference>("showApp", this.frame, page, this.App.ToolInput, this.App.ToolResult, this.selfReference);
+            this.shownApp = await this.module.InvokeAsync<IJSObjectReference>("showApp", this.page, this.frame, html, this.App.ToolInput, this.App.ToolResult, this.selfReference);
 
             if (this.lifetime.IsCancellationRequested)
             {

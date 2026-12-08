@@ -48,12 +48,20 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
         private string problem;
 
+        private string foldedTitle;
+
         public McpAppFrameTestFixture()
         {
             BlueprintTestSetup.Configure(this);
 
             this.viewModel.SetupGet(model => model.App).Returns(App);
             this.viewModel.SetupGet(model => model.Problem).Returns(() => this.problem);
+            this.viewModel.SetupGet(model => model.FoldedTitle).Returns(() => this.foldedTitle);
+            this.viewModel.Setup(model => model.Fold(It.IsAny<string>())).Callback<string>(title =>
+            {
+                this.foldedTitle = title;
+                this.viewModel.Raise(model => model.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IMcpAppViewModel.FoldedTitle)));
+            });
             this.viewModel.Setup(model => model.ReadAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync("<!doctype html>");
             this.Services.AddSingleton<Func<HyphaApp, IMcpAppViewModel>>(app =>
             {
@@ -64,6 +72,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
             this.module = this.JSInterop.SetupModule("./Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js");
             this.shownApp = this.module.SetupModule("showApp", _ => true);
             this.shownApp.SetupVoid("dispose").SetVoidResult();
+            this.shownApp.SetupVoid("open").SetVoidResult();
+            this.shownApp.SetupVoid("close").SetVoidResult();
         }
 
         [TearDown]
@@ -82,7 +92,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
             {
                 Assert.That(this.createdFor, Is.EqualTo(new[] { App }), "Each app has its own ViewModel.");
                 Assert.That(frame.Find("iframe").GetAttribute("sandbox"), Is.EqualTo("allow-scripts"), "The app must not reach Bloom.");
-                Assert.That(arguments.Skip(1).Take(3), Is.EqualTo(new object[] { "<!doctype html>", App.ToolInput, App.ToolResult }));
+                Assert.That(arguments.Skip(2).Take(3), Is.EqualTo(new object[] { "<!doctype html>", App.ToolInput, App.ToolResult }));
                 Assert.That(this.shownApp.Invocations["dispose"], Is.Empty);
             }
 
@@ -165,9 +175,49 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
             using (Assert.EnterMultipleScope())
             {
+                Assert.That(() => frame.Instance.SendMessageAsync(new TextStream(new string('x', 17 * 1024))), Throws.InstanceOf<ArgumentOutOfRangeException>());
                 Assert.That(isSent, Is.True);
                 Assert.That(isBlankSent, Is.False);
                 this.viewModel.Verify(model => model.SendMessage(It.IsAny<string>()), Times.Exactly(2));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAnAppThatAsksForTheFullScreenIsFoldedIntoACardThatOpensIt()
+        {
+            var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
+            var cardsInTheConversation = frame.FindAll("[data-testid='mcp-app-open']").Count;
+
+            await frame.Instance.FoldAsync("Trade-off");
+            await frame.Find("[data-testid='mcp-app-open']").ClickAsync(new());
+            await frame.Find("[data-testid='mcp-app-back']").ClickAsync(new());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(cardsInTheConversation, Is.Zero, "An app shown in the conversation has no card.");
+                Assert.That(frame.Find("[data-testid='mcp-app-open']").TextContent, Does.Contain("Trade-off").And.Contain("Click to open"));
+                Assert.That(frame.Find("[data-testid='mcp-app-bar']").TextContent, Does.Contain("Trade-off").And.Contain("Back to conversation"));
+                Assert.That(frame.FindAll("iframe"), Has.Count.EqualTo(1), "A folded app must stay in the page to keep its state.");
+                Assert.That(this.shownApp.Invocations["open"], Has.Count.EqualTo(1));
+                Assert.That(this.shownApp.Invocations["close"], Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAnOpeningThatTheBrowserRefusesLeavesTheCardToTryAgain()
+        {
+            var failure = new JSException("The popover is not connected");
+            this.shownApp.SetupVoid("open").SetException(failure);
+            this.viewModel.Setup(model => model.ReportDisplayChangeFailure("open", It.IsAny<JSException>()));
+            var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
+
+            await frame.Instance.FoldAsync("Trade-off");
+            await frame.Find("[data-testid='mcp-app-open']").ClickAsync(new());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(frame.FindAll("[data-testid='mcp-app-open']"), Has.Count.EqualTo(1));
+                this.viewModel.Verify(model => model.ReportDisplayChangeFailure("open", It.IsAny<JSException>()), Times.Once);
             }
         }
 

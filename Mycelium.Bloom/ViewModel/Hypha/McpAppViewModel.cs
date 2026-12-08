@@ -19,13 +19,16 @@ namespace Mycelium.Bloom.ViewModel.Hypha
     using ReactiveUI;
 
     /// <summary>
-    /// Owns one MCP App of the Hypha conversation: reads its page from Fabric, relays the tool calls it makes and gives Hypha what
-    /// it has for the language model.
+    /// Owns one MCP App of the Hypha conversation: reads its page from Fabric, relays the tool calls it makes, gives Hypha what
+    /// it has for the language model and knows whether the app opens from a card.
     /// </summary>
     public sealed class McpAppViewModel : ReactiveObject, IMcpAppViewModel
     {
         /// <summary>The message shown in place of an app that the browser cannot show.</summary>
         public const string DisplayFailureMessage = "Bloom cannot show this app.";
+
+        /// <summary>The name of the card of a folded app whose page has no title.</summary>
+        public const string UntitledApp = "the app";
 
         /// <summary>The client that reads the app and calls its tools.</summary>
         private readonly IFabricAppClient client;
@@ -61,6 +64,13 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <inheritdoc />
         public string Problem
+        {
+            get;
+            private set => this.RaiseAndSetIfChanged(ref field, value);
+        }
+
+        /// <inheritdoc />
+        public string FoldedTitle
         {
             get;
             private set => this.RaiseAndSetIfChanged(ref field, value);
@@ -113,6 +123,18 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         {
             this.logger.LogError(exception, "The browser could not show the app {ResourceUri}", this.App.ResourceUri);
             this.Problem = DisplayFailureMessage;
+        }
+
+        /// <inheritdoc />
+        public void Fold(string title)
+        {
+            this.FoldedTitle = string.IsNullOrWhiteSpace(title) ? UntitledApp : title;
+        }
+
+        /// <inheritdoc />
+        public void ReportDisplayChangeFailure(string change, Exception exception)
+        {
+            this.logger.LogWarning(exception, "The browser could not {Change} the app {ResourceUri}", change, this.App.ResourceUri);
         }
 
         /// <summary>
