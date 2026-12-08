@@ -321,61 +321,72 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
             while (next.Text is not null && !this.lifetime.IsCancellationRequested)
             {
-                var context = this.CreateContext();
-                var sentAppContexts = this.appContexts.ToArray();
-                this.appContexts.Clear();
-
-                if (!next.IsFromApp)
-                {
-                    this.Add(new HyphaChatItem(HyphaChatItemKind.Question, next.Text));
-                }
-
-                this.currentAnswerIndex = -1;
-                this.IsAnswering = true;
-                this.IsThinking = true;
-
-                using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token);
-                this.answerCancellation = cancellation;
-
-                try
-                {
-                    var answer = next.IsFromApp
-                        ? this.client.SendAppMessageAsync(next.Text, context, cancellation.Token)
-                        : this.client.AskAsync(next.Text, context, cancellation.Token);
-
-                    await foreach (var update in answer.WithCancellation(cancellation.Token))
-                    {
-                        this.Apply(update, isLive: true);
-
-                        if (update.Kind == HyphaUpdateKind.Error)
-                        {
-                            this.RestoreAppContexts(sentAppContexts);
-                        }
-                        else
-                        {
-                            // Once Hypha has answered, the rows hold apps that the history does not give back.
-                            this.loadedThreadId ??= context.ThreadId;
-                        }
-                    }
-                }
-                catch (Exception exception)
-                {
-                    // The client turns the failures it knows into an error step: any other one must not lose the queue.
-                    var request = next.IsFromApp ? "message of an app" : "question of the user";
-                    this.logger.LogError(exception, "Hypha could not answer the {Request} in thread {ThreadId}", request, context.ThreadId);
-                    this.RestoreAppContexts(sentAppContexts);
-                    this.Apply(HyphaUpdate.Error(AnswerFailureMessage), isLive: true);
-                }
-                finally
-                {
-                    this.answerCancellation = null;
-                    this.CloseAnswer();
-                    this.IsThinking = false;
-                    this.IsAnswering = false;
-                }
+                await this.AnswerOneAsync(next.Text, next.IsFromApp);
 
                 next = this.TakeQueued();
                 this.answeredAppMessage = next.IsFromApp ? next.Text : null;
+            }
+        }
+
+        /// <summary>
+        /// Sends one question or app message and applies its answer. An answer that fails shows as an error row and is logged.
+        /// </summary>
+        /// <param name="text">The question of the user, or the message of an app.</param>
+        /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
+        /// <returns>The answer, which never fails.</returns>
+        private async Task AnswerOneAsync(string text, bool isFromApp)
+        {
+            var context = this.CreateContext();
+            var sentAppContexts = this.appContexts.ToArray();
+            this.appContexts.Clear();
+
+            if (!isFromApp)
+            {
+                this.Add(new HyphaChatItem(HyphaChatItemKind.Question, text));
+            }
+
+            this.currentAnswerIndex = -1;
+            this.IsAnswering = true;
+            this.IsThinking = true;
+
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token);
+            this.answerCancellation = cancellation;
+
+            try
+            {
+                var answer = isFromApp
+                    ? this.client.SendAppMessageAsync(text, context, cancellation.Token)
+                    : this.client.AskAsync(text, context, cancellation.Token);
+
+                await foreach (var update in answer.WithCancellation(cancellation.Token))
+                {
+                    this.Apply(update, isLive: true);
+
+                    if (update.Kind == HyphaUpdateKind.Error)
+                    {
+                        this.RestoreAppContexts(sentAppContexts);
+                    }
+                    else
+                    {
+                        // Once Hypha has answered, the rows hold apps that the history does not give back.
+                        this.loadedThreadId ??= context.ThreadId;
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                // The client turns the failures it knows into an error step: any other one must not lose the queue.
+                var request = isFromApp ? "message of an app" : "question of the user";
+                this.logger.LogError(exception, "Hypha could not answer the {Request} in thread {ThreadId}", request, context.ThreadId);
+                this.RestoreAppContexts(sentAppContexts);
+                this.Apply(HyphaUpdate.Error(AnswerFailureMessage), isLive: true);
+            }
+            finally
+            {
+                this.answerCancellation = null;
+                this.CloseAnswer();
+                this.IsThinking = false;
+                this.IsAnswering = false;
             }
         }
 
