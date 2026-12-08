@@ -110,7 +110,8 @@ namespace Mycelium.Bloom.Extensions
             }
 
             /// <summary>
-            /// Adds the Hypha chat: validated options, the AG-UI client of Fabric and the panel state of one circuit.
+            /// Adds the Hypha chat: validated options, the AG-UI and MCP Apps clients of Fabric, the panel state of one circuit and
+            /// the factory of the ViewModels of its apps.
             /// </summary>
             /// <param name="configuration">The application configuration containing the Hypha section.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
@@ -130,18 +131,23 @@ namespace Mycelium.Bloom.Extensions
                         $"{HyphaOptions.SectionName}:{nameof(HyphaOptions.Endpoint)} must be an absolute http or https address.")
                     .ValidateOnStart();
 
-                // An answer streams for as long as Fabric keeps producing it: Fabric stops a silent language model itself.
-                services.AddHttpClient<IHyphaClient, HyphaClient>((serviceProvider, httpClient) =>
+                services.AddHttpClient<IHyphaClient, HyphaClient>(ConfigureFabricClient);
+                services.AddHttpClient<IFabricAppClient, FabricAppClient>(ConfigureFabricClient);
+
+                services.TryAddSingleton(TimeProvider.System);
+                services.AddScoped<IHyphaPanelViewModel, HyphaPanelViewModel>();
+                services.AddScoped<Func<HyphaApp, IMcpAppViewModel>>(serviceProvider =>
+                    app => ActivatorUtilities.CreateInstance<McpAppViewModel>(serviceProvider, app));
+
+                return services;
+
+                // An answer, or a trade-off asked by an app, lasts for as long as Fabric works on it: Fabric stops a silent language model itself.
+                static void ConfigureFabricClient(IServiceProvider serviceProvider, HttpClient httpClient)
                 {
                     var endpoint = serviceProvider.GetRequiredService<IOptions<HyphaOptions>>().Value.Endpoint;
                     httpClient.BaseAddress = endpoint.AbsoluteUri.EndsWith('/') ? endpoint : new Uri($"{endpoint.AbsoluteUri}/");
                     httpClient.Timeout = Timeout.InfiniteTimeSpan;
-                });
-
-                services.TryAddSingleton(TimeProvider.System);
-                services.AddScoped<IHyphaPanelViewModel, HyphaPanelViewModel>();
-
-                return services;
+                }
             }
 
             /// <summary>

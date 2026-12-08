@@ -11,7 +11,7 @@
 
 @inherits BloomReactiveInjectableComponentBase<Mycelium.Bloom.ViewModel.Hypha.IHyphaPanelViewModel>
 
-<section class="@(this.GetCssClass())" aria-labelledby="@(this.headingId)" @attributes="this.AdditionalAttributes">
+<section class="@(this.GetCssClass())" aria-labelledby="@(this.headingId)" hidden="@this.IsHidden" @attributes="this.AdditionalAttributes">
     <header class="mb-hypha-panel__header">
         <span class="mb-hypha-panel__icon"><HyphaLogo /></span>
         <h2 id="@(this.headingId)" class="mb-hypha-panel__title">Hypha</h2>
@@ -67,6 +67,9 @@
                             }
                             <span>@item.Text</span>
                         </p>
+                        break;
+                    case HyphaChatItemKind.App:
+                        <McpAppFrame @key="item.App.Id" App="item.App" data-testid="hypha-app" />
                         break;
                     case HyphaChatItemKind.Error:
                         <p class="mb-hypha-panel__error" role="alert" data-testid="hypha-error">

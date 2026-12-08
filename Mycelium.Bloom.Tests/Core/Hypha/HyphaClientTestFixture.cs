@@ -61,6 +61,44 @@ namespace Mycelium.Bloom.Tests.Core.Hypha
                 Assert.That(context["Project"], Is.EqualTo("sample"));
                 Assert.That(context["User"], Is.EqualTo("Demo Account (id user-1)"));
                 Assert.That(context["Selected element"], Is.EqualTo("aocs (PartUsage, id 42)"));
+                Assert.That(context, Has.Count.EqualTo(3));
+                Assert.That(root.GetProperty("forwardedProps").GetProperty("mcpApps").GetProperty("mimeTypes")[0].GetString(), Is.EqualTo("text/html;profile=mcp-app"));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAskTellsHyphaWhatTheAppsSaid()
+        {
+            var handler = new StubHandler(_ => CreateEventStream(new RunFinishedEvent { ThreadId = Context.ThreadId, RunId = "run" }));
+
+            await ReadAllAsync(CreateClient(handler).AskAsync("What now?", Context with { AppContext = "The user applied the batch." }, CancellationToken.None));
+
+            using var body = JsonDocument.Parse(handler.Bodies.Single());
+            var context = body.RootElement.GetProperty("context").EnumerateArray().Select(entry => entry.GetProperty("value").GetString());
+
+            Assert.That(context, Does.Contain("The user applied the batch."));
+        }
+
+        [Test]
+        public async Task VerifyAskGivesTheAppOfAToolResultAndIgnoresTheOtherActivities()
+        {
+            var content = JsonSerializer.SerializeToElement(new { resourceUri = "ui://fabric/review-batch.html", toolInput = new { batch = 1 }, result = new { content = "3 changes" } });
+            var handler = new StubHandler(_ => CreateEventStream(
+                new ActivitySnapshotEvent { MessageId = "other", ActivityType = "plan", Content = content },
+                new ActivitySnapshotEvent { MessageId = "unreadable", ActivityType = "mcp-apps", Content = JsonSerializer.SerializeToElement(new { resourceUri = 12 }) },
+                new ActivitySnapshotEvent { MessageId = "app-1", ActivityType = "mcp-apps", Content = content },
+                new TextMessageContentEvent { MessageId = "answer", Delta = "Here is the batch." },
+                new RunFinishedEvent { ThreadId = Context.ThreadId, RunId = "run" }));
+
+            var updates = await ReadAllAsync(CreateClient(handler).AskAsync("Add a battery", Context, CancellationToken.None));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(updates.Select(update => update.Kind), Is.EqualTo(new[] { HyphaUpdateKind.App, HyphaUpdateKind.Text, HyphaUpdateKind.Finished }));
+                Assert.That(updates[0].App.Id, Is.EqualTo("app-1"));
+                Assert.That(updates[0].App.ResourceUri, Is.EqualTo("ui://fabric/review-batch.html"));
+                Assert.That(updates[0].App.ToolInput.GetProperty("batch").GetInt32(), Is.EqualTo(1));
+                Assert.That(updates[0].App.ToolResult.GetProperty("content").GetString(), Is.EqualTo("3 changes"));
             }
         }
 

@@ -19,6 +19,8 @@ namespace Mycelium.Bloom.Core.Hypha
 
     using ErrorOr;
 
+    using ModelContextProtocol.Extensions.Apps;
+
     using Mycelium.Bloom.Model.Enum;
 
     /// <summary>
@@ -38,6 +40,11 @@ namespace Mycelium.Bloom.Core.Hypha
         public const string ThreadPath = "hypha/threads/";
 
         /// <summary>
+        /// The type of the AG-UI activity that gives the app of a tool result.
+        /// </summary>
+        public const string AppActivityType = "mcp-apps";
+
+        /// <summary>
         /// The message shown when Fabric sends something that is not an AG-UI answer.
         /// </summary>
         private const string UnreadableAnswer = "Fabric sent an answer that Bloom cannot read.";
@@ -46,6 +53,11 @@ namespace Mycelium.Bloom.Core.Hypha
         /// Reads the AG-UI messages of a conversation history, as Fabric writes them.
         /// </summary>
         private static readonly JsonSerializerOptions SerializerOptions = CreateSerializerOptions();
+
+        /// <summary>
+        /// Tells Fabric that Bloom shows the MCP Apps, so that it sends the app of a tool result.
+        /// </summary>
+        private static readonly JsonElement ShowsApps = JsonSerializer.SerializeToElement(new { mcpApps = new { mimeTypes = new[] { McpApps.HtmlMimeType } } });
 
         /// <summary>
         /// The HTTP client whose base address is the Fabric host.
@@ -101,7 +113,8 @@ namespace Mycelium.Bloom.Core.Hypha
                 RunId = Guid.NewGuid().ToString("N"),
                 Messages = [new AGUIUserMessage { Id = Guid.NewGuid().ToString("N"), Content = question }],
                 Tools = [],
-                Context = context.ToAGUIContext()
+                Context = context.ToAGUIContext(),
+                ForwardedProperties = ShowsApps
             };
 
             return this.StreamAsync(input, cancellationToken);
@@ -217,6 +230,8 @@ namespace Mycelium.Bloom.Core.Hypha
                     return new HyphaUpdate(HyphaUpdateKind.ToolCallStarted, ToolCallId: start.ToolCallId, ToolName: start.ToolCallName);
                 case ToolCallResultEvent result:
                     return new HyphaUpdate(HyphaUpdateKind.ToolCallFinished, ToolCallId: result.ToolCallId, ToolName: toolNames.GetValueOrDefault(result.ToolCallId ?? string.Empty));
+                case ActivitySnapshotEvent { ActivityType: AppActivityType } activity:
+                    return ToApp(activity);
                 case RunErrorEvent error:
                     return HyphaUpdate.Error(string.IsNullOrWhiteSpace(error.Message) ? "Hypha could not answer." : error.Message);
                 case RunFinishedEvent:
@@ -224,6 +239,26 @@ namespace Mycelium.Bloom.Core.Hypha
                 default:
                     return null;
             }
+        }
+
+        /// <summary>
+        /// Converts the activity that gives the app of a tool result.
+        /// </summary>
+        /// <param name="activity">The activity.</param>
+        /// <returns>The app step, or <see langword="null" /> for an activity that gives no app: the answer goes on without it.</returns>
+        private static HyphaUpdate ToApp(ActivitySnapshotEvent activity)
+        {
+            var content = activity.Content;
+
+            if (content.ValueKind != JsonValueKind.Object
+                || !content.TryGetProperty("resourceUri", out var resourceUri) || resourceUri.ValueKind != JsonValueKind.String
+                || !content.TryGetProperty("toolInput", out var toolInput)
+                || !content.TryGetProperty("result", out var result))
+            {
+                return null;
+            }
+
+            return new HyphaUpdate(HyphaUpdateKind.App, App: new HyphaApp(activity.MessageId, resourceUri.GetString(), toolInput, result));
         }
 
         /// <summary>

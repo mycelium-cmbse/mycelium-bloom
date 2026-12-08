@@ -94,11 +94,13 @@
         </MainContent>
 
         <RightPanel>
-            @if (this.IsHyphaContent)
+            @if (this.isHyphaOpened)
             {
-                <HyphaPanel CloseRequested="this.ToggleHypha" data-testid="workspace-hypha-panel" />
+                @* Once opened, Hypha stays in the page behind Properties: an app would lose its state with its frame. *@
+                <HyphaPanel IsHidden="@(!this.IsHyphaContent)" CloseRequested="this.ToggleHypha" data-testid="workspace-hypha-panel" />
             }
-            else
+
+            @if (!this.IsHyphaContent)
             {
                 <DetailsPanel CloseRequested="this.ToggleDetailsPanel"
                               MinimumWidthChanged="this.HandlePropertiesMinimumWidthChanged"

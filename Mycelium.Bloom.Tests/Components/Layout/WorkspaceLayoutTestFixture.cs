@@ -795,11 +795,14 @@ namespace Mycelium.Bloom.Tests.Components.Layout
             this.Services.AddSingleton(hypha.Object);
             using var component = this.RenderLayout(CreateBody("Editor content", "Modelling"));
 
+            Assert.That(component.FindComponents<HyphaPanelComponent>(), Is.Empty, "The conversation is read back from Fabric only once the user opens Hypha.");
+
             component.Find("[data-testid='hypha-toggle']").Click();
+            var panel = component.FindComponent<HyphaPanelComponent>().Instance;
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(component.FindComponents<HyphaPanelComponent>(), Has.Count.EqualTo(1));
+                Assert.That(component.Find("[data-testid='workspace-hypha-panel']").HasAttribute("hidden"), Is.False);
                 Assert.That(component.FindComponents<DetailsPanelComponent>(), Is.Empty);
                 Assert.That(component.Find("[data-testid='hypha-toggle']").GetAttribute("aria-expanded"), Is.EqualTo("true"));
                 Assert.That(component.Find("[data-testid='properties-collapse']").GetAttribute("aria-label"), Is.EqualTo("Expand Properties"));
@@ -812,7 +815,8 @@ namespace Mycelium.Bloom.Tests.Components.Layout
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(component.FindComponents<DetailsPanelComponent>(), Has.Count.EqualTo(1));
-                Assert.That(component.FindComponents<HyphaPanelComponent>(), Is.Empty);
+                Assert.That(component.Find("[data-testid='workspace-hypha-panel']").HasAttribute("hidden"), Is.True);
+                Assert.That(component.FindComponent<HyphaPanelComponent>().Instance, Is.SameAs(panel), "The apps of the conversation must keep their state.");
                 Assert.That(component.Find("[data-testid='hypha-toggle']").GetAttribute("aria-label"), Is.EqualTo("Show Hypha"));
                 Assert.That(component.Find("[data-testid='properties-collapse']").GetAttribute("aria-expanded"), Is.EqualTo("true"));
             }

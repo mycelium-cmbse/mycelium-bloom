@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.ViewModel.Hypha
 {
+    using Mycelium.Bloom.Core.Hypha;
+
     using ReactiveUI;
 
     /// <summary>
@@ -42,6 +44,14 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>Sends the draft, or queues it while Hypha is answering.</summary>
         /// <returns>The answer, and the queued answers after it.</returns>
         Task SendAsync();
+
+        /// <summary>
+        /// Keeps what an app has for Hypha until the next question, under the URI of the app; it replaces what the app said
+        /// before, and an empty text says nothing.
+        /// </summary>
+        /// <param name="app">The app of the conversation.</param>
+        /// <param name="text">The text for Hypha, such as the decision of the user on a batch.</param>
+        void SetAppContext(HyphaApp app, string text);
 
         /// <summary>Stops the current answer and sends the queued question at once.</summary>
         void SendNow();

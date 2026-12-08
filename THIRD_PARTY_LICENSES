@@ -26,3 +26,13 @@ Z.Blazor.Diagrams 3.0.4.1
              Full text: Mycelium.Bloom/wwwroot/licenses/Z.Blazor.Diagrams.txt
 
 ------------------------------------------------------------------------
+
+MCP Apps host library (@modelcontextprotocol/ext-apps) 2.0.4
+  Location:  Mycelium.Bloom/wwwroot/lib/ext-apps/
+  Copyright: Copyright (c) 2024-2025 Model Context Protocol a Series of LF
+             Projects, LLC, and the authors of the packages it bundles
+  Source:    https://github.com/modelcontextprotocol/ext-apps
+  License:   MIT and Apache License, Version 2.0
+             Full text: Mycelium.Bloom/wwwroot/licenses/ext-apps.txt
+
+------------------------------------------------------------------------

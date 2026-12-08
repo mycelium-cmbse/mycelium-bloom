@@ -33,6 +33,8 @@
         <IsPackable>false</IsPackable>
         <PreserveCompilationContext>true</PreserveCompilationContext>
         <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+        <!-- The MCP Apps of the C# SDK are experimental (MCPEXP003): Hypha shows the apps of Fabric with them. -->
+        <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
     </PropertyGroup>
     <ItemGroup>
         <Using Include="BlazorBlueprint.Primitives" />
@@ -85,6 +87,8 @@
         <PackageReference Include="Humanizer.Core" Version="3.0.10" />
         <!-- Hypha chat: AG-UI client of the Fabric agent endpoint (MIT). -->
         <PackageReference Include="AGUI.Client" Version="1.0.1" />
+        <!-- Hypha apps: MCP client of the Fabric MCP server, with the MCP Apps extension (Apache-2.0). -->
+        <PackageReference Include="ModelContextProtocol.Extensions.Apps" Version="2.3.0" />
         <!-- Intentionally direct: renders Hypha answers and keeps the Markdig version already resolved through BlazorBlueprint.Components; reassess with Blueprint upgrades. -->
         <PackageReference Include="Markdig" Version="0.37.0" />
         <PackageReference Include="Mycelium.SDK" Version="0.2.0" />

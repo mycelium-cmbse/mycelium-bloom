@@ -13,6 +13,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
     using System.Collections.Generic;
     using System.ComponentModel;
     using System.Linq;
+    using System.Threading;
     using System.Threading.Tasks;
 
     using Bunit;
@@ -22,10 +23,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
 
     using Moq;
 
+    using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Hypha;
 
+    using McpAppFrameComponent = Mycelium.Bloom.Components.UI.Molecules.McpAppFrame.McpAppFrame;
     using HyphaPanelComponent = Mycelium.Bloom.Components.UI.Organisms.HyphaPanel.HyphaPanel;
 
     [TestFixture]
@@ -131,6 +134,35 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
                 Assert.That(panel.Find("[data-testid='hypha-answer']").TextContent.Trim(), Is.EqualTo("HTML of the row"));
                 Assert.That(panel.FindAll("[data-testid='hypha-answer'] strong"), Is.Empty);
             }
+        }
+
+        [Test]
+        public void VerifyAnAppIsShownInTheConversation()
+        {
+            var app = new HyphaApp("app-1", "ui://fabric/review-batch.html", default, default);
+            this.items = [new HyphaChatItem(HyphaChatItemKind.App, string.Empty, App: app)];
+            var appViewModel = new Mock<IMcpAppViewModel>();
+            appViewModel.Setup(model => model.ReadAppAsync(It.IsAny<CancellationToken>())).ReturnsAsync((string)null);
+            this.Services.AddSingleton<Func<HyphaApp, IMcpAppViewModel>>(_ => appViewModel.Object);
+
+            var frame = this.Render<HyphaPanelComponent>().FindComponent<McpAppFrameComponent>();
+
+            Assert.That(frame.Instance.App, Is.SameAs(app));
+        }
+
+        [Test]
+        public void VerifyTheConversationOpensEachTimeThePanelIsShown()
+        {
+            var panel = this.Render<HyphaPanelComponent>(parameters => parameters.Add(component => component.IsHidden, true));
+            this.viewModel.Verify(model => model.OpenAsync(), Times.Never);
+
+            panel.Render(parameters => parameters.Add(component => component.IsHidden, false));
+            panel.Render(parameters => parameters.Add(component => component.Class, "other"));
+            this.viewModel.Verify(model => model.OpenAsync(), Times.Once);
+
+            panel.Render(parameters => parameters.Add(component => component.IsHidden, true));
+            panel.Render(parameters => parameters.Add(component => component.IsHidden, false));
+            this.viewModel.Verify(model => model.OpenAsync(), Times.Exactly(2));
         }
 
         [Test]

@@ -20,7 +20,11 @@ namespace Mycelium.Bloom.Core.Hypha
     /// <param name="SelectedElement">
     /// The selected element as "name (metaclass, id)", or <see langword="null" /> when nothing is selected.
     /// </param>
-    public sealed record HyphaContext(string ProjectId, string UserId, string UserName, string SelectedElement)
+    /// <param name="AppContext">
+    /// What the apps of the conversation told Hypha since the last question, such as a batch that the user applied, or
+    /// <see langword="null" />.
+    /// </param>
+    public sealed record HyphaContext(string ProjectId, string UserId, string UserName, string SelectedElement, string AppContext = null)
     {
         /// <summary>
         /// Gets the conversation identifier: Fabric keeps one conversation per user and project.
@@ -33,12 +37,19 @@ namespace Mycelium.Bloom.Core.Hypha
         /// <returns>The context entries, in a stable order.</returns>
         public IList<AGUIContext> ToAGUIContext()
         {
-            return
+            List<AGUIContext> context =
             [
-                new AGUIContext { Description = "Project", Value = this.ProjectId },
-                new AGUIContext { Description = "User", Value = $"{this.UserName} (id {this.UserId})" },
-                new AGUIContext { Description = "Selected element", Value = this.SelectedElement ?? "none" }
+                new() { Description = "Project", Value = this.ProjectId },
+                new() { Description = "User", Value = $"{this.UserName} (id {this.UserId})" },
+                new() { Description = "Selected element", Value = this.SelectedElement ?? "none" }
             ];
+
+            if (this.AppContext is not null)
+            {
+                context.Add(new AGUIContext { Description = "From the apps since the last question", Value = this.AppContext });
+            }
+
+            return context;
         }
     }
 }
