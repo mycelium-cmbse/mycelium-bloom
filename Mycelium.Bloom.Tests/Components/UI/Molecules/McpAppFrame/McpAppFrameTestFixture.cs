@@ -154,9 +154,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
         }
 
         [Test]
-        public async Task VerifyWhatTheAppAsksTheLanguageModelGoesToHyphaUnlessItIsEmpty()
+        public async Task VerifyWhatTheAppAsksTheLanguageModelGoesToTheViewModelWhichSaysIfItIsSent()
         {
-            this.viewModel.Setup(model => model.SendMessage("Fix the mass of the camera."));
+            this.viewModel.Setup(model => model.SendMessage("Fix the mass of the camera.")).Returns(true);
+            this.viewModel.Setup(model => model.SendMessage(" \n ")).Returns(false);
             var frame = this.Render<McpAppFrameComponent>(parameters => parameters.Add(component => component.App, App));
 
             var isSent = await frame.Instance.SendMessageAsync(new TextStream("Fix the mass of the camera."));
@@ -164,9 +165,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.McpAppFrame
 
             using (Assert.EnterMultipleScope())
             {
-                this.viewModel.Verify(model => model.SendMessage(It.IsAny<string>()), Times.Once);
                 Assert.That(isSent, Is.True);
                 Assert.That(isBlankSent, Is.False);
+                this.viewModel.Verify(model => model.SendMessage(It.IsAny<string>()), Times.Exactly(2));
             }
         }
 

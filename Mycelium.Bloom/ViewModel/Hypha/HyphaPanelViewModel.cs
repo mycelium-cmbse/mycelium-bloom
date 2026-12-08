@@ -28,6 +28,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// </summary>
         public const string SampleProjectId = "sample";
 
+        /// <summary>The error row of an answer that failed in a way the client of Fabric does not turn into an error step.</summary>
+        public const string AnswerFailureMessage = "Hypha could not answer.";
+
         /// <summary>The client of the Fabric agent.</summary>
         private readonly IHyphaClient client;
 
@@ -42,6 +45,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <summary>The clock that times the reasoning of the model.</summary>
         private readonly TimeProvider timeProvider;
+
+        /// <summary>The logger of the answers that failed.</summary>
+        private readonly ILogger<HyphaPanelViewModel> logger;
 
         /// <summary>Cancels every exchange with Fabric when the circuit ends.</summary>
         private readonly CancellationTokenSource lifetime = new();
@@ -102,20 +108,23 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="mockedData">The source of the current user.</param>
         /// <param name="workspaceProject">The project open in the workspace.</param>
         /// <param name="timeProvider">The clock that times the reasoning of the model.</param>
+        /// <param name="logger">The logger of the answers that failed.</param>
         public HyphaPanelViewModel(IHyphaClient client, IElementSelectionService selection, IMockedDataService mockedData,
-            IWorkspaceProjectService workspaceProject, TimeProvider timeProvider)
+            IWorkspaceProjectService workspaceProject, TimeProvider timeProvider, ILogger<HyphaPanelViewModel> logger)
         {
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(mockedData);
             ArgumentNullException.ThrowIfNull(workspaceProject);
             ArgumentNullException.ThrowIfNull(timeProvider);
+            ArgumentNullException.ThrowIfNull(logger);
 
             this.client = client;
             this.selection = selection;
             this.mockedData = mockedData;
             this.workspaceProject = workspaceProject;
             this.timeProvider = timeProvider;
+            this.logger = logger;
         }
 
         /// <inheritdoc />
@@ -206,7 +215,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         }
 
         /// <inheritdoc />
-        public async Task SendAppMessageAsync(string message)
+        public void SendAppMessage(string message)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(message);
 
@@ -221,7 +230,8 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 return;
             }
 
-            await this.StartAnswerAsync(message, isFromApp: true);
+            // The answer never fails, and the app does not wait for it: the rows show it as it comes.
+            _ = this.StartAnswerAsync(message, isFromApp: true);
         }
 
         /// <inheritdoc />
@@ -278,7 +288,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// </summary>
         /// <param name="text">The question of the user, or the message of an app.</param>
         /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
-        /// <returns>The answer and the queued answers after it.</returns>
+        /// <returns>The answer and the queued answers after it, which never fail.</returns>
         private async Task StartAnswerAsync(string text, bool isFromApp)
         {
             // Answering from now on: what is sent while the history is still read waits in the queue.
@@ -299,11 +309,12 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <summary>
         /// Sends one question or app message, applies its answer, then sends what was queued meanwhile: the question of the
-        /// user first, then the messages of the apps in the order they came.
+        /// user first, then the messages of the apps in the order they came. An answer that fails shows as an error row and is
+        /// logged, and the queue goes on.
         /// </summary>
         /// <param name="text">The question of the user, or the message of an app.</param>
         /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
-        /// <returns>The answer and the queued answers after it.</returns>
+        /// <returns>The answer and the queued answers after it, which never fail.</returns>
         private async Task AnswerAsync(string text, bool isFromApp)
         {
             var next = (Text: text, IsFromApp: isFromApp);
@@ -326,12 +337,12 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token);
                 this.answerCancellation = cancellation;
 
-                var answer = next.IsFromApp
-                    ? this.client.SendAppMessageAsync(next.Text, context, cancellation.Token)
-                    : this.client.AskAsync(next.Text, context, cancellation.Token);
-
                 try
                 {
+                    var answer = next.IsFromApp
+                        ? this.client.SendAppMessageAsync(next.Text, context, cancellation.Token)
+                        : this.client.AskAsync(next.Text, context, cancellation.Token);
+
                     await foreach (var update in answer.WithCancellation(cancellation.Token))
                     {
                         this.Apply(update, isLive: true);
@@ -346,6 +357,14 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                             this.loadedThreadId ??= context.ThreadId;
                         }
                     }
+                }
+                catch (Exception exception)
+                {
+                    // The client turns the failures it knows into an error step: any other one must not lose the queue.
+                    var request = next.IsFromApp ? "message of an app" : "question of the user";
+                    this.logger.LogError(exception, "Hypha could not answer the {Request} in thread {ThreadId}", request, context.ThreadId);
+                    this.RestoreAppContexts(sentAppContexts);
+                    this.Apply(HyphaUpdate.Error(AnswerFailureMessage), isLive: true);
                 }
                 finally
                 {

@@ -42,7 +42,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         Task OpenAsync();
 
         /// <summary>Sends the draft, or queues it while Hypha is answering.</summary>
-        /// <returns>The answer, and the queued answers after it.</returns>
+        /// <returns>
+        /// The answer and the queued answers after it, which never fail: a failed answer shows as an error row. When the draft is
+        /// queued, the task ends at once.
+        /// </returns>
         Task SendAsync();
 
         /// <summary>
@@ -56,11 +59,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>
         /// Sends what an app asks Hypha, such as "Fix with Hypha", without showing it: only the answer shows. While Hypha
         /// answers, the message waits for the end of the answer, after the queued question; the same message sent again before
-        /// its answer is sent once.
+        /// its answer is sent once. A failed answer shows as an error row and is logged.
         /// </summary>
         /// <param name="message">The message of the app.</param>
-        /// <returns>The answer, and the queued answers after it.</returns>
-        Task SendAppMessageAsync(string message);
+        void SendAppMessage(string message);
 
         /// <summary>Stops the current answer and sends the queued question at once.</summary>
         void SendNow();

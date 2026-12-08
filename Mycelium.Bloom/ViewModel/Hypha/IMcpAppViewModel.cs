@@ -46,10 +46,11 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <summary>
         /// Sends what the app asks Hypha, such as "Fix with Hypha", without waiting for the answer: the app is told at once that
-        /// its message is sent, and the conversation shows the answer as it comes. An answer that fails is logged.
+        /// its message is sent, and the conversation shows the answer as it comes.
         /// </summary>
         /// <param name="message">The message of the app.</param>
-        void SendMessage(string message);
+        /// <returns>Whether the message is sent: an empty one is refused, so that the app does what it does with other hosts.</returns>
+        bool SendMessage(string message);
 
         /// <summary>Shows a message in place of an app that the browser cannot show.</summary>
         /// <param name="exception">Why the browser cannot show it.</param>

@@ -113,20 +113,16 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         /// tells the user so. The app is told that its message is sent without waiting for the answer.
         /// </summary>
         /// <param name="text">The message, in UTF-8.</param>
-        /// <returns>Whether the message is sent: an empty one is refused, so that the app does what it does with other hosts.</returns>
+        /// <returns>Whether the ViewModel has sent the message.</returns>
         [JSInvokable]
         public async Task<bool> SendMessageAsync(IJSStreamReference text)
         {
             var message = await this.ReadTextAsync(text);
+            var isSent = false;
 
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                return false;
-            }
+            await this.InvokeAsync(() => isSent = this.ViewModel.SendMessage(message));
 
-            await this.InvokeAsync(() => this.ViewModel.SendMessage(message));
-
-            return true;
+            return isSent;
         }
 
         /// <summary>

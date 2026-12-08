@@ -144,36 +144,28 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
-        public void VerifyAMessageOfTheAppGoesToHyphaWithoutWaitingForTheAnswer()
+        public void VerifyAMessageOfTheAppGoesToHypha()
         {
-            var answer = new TaskCompletionSource();
-            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(answer.Task);
+            this.conversation.Setup(panel => panel.SendAppMessage("Fix the mass of the camera."));
 
-            this.viewModel.SendMessage("Fix the mass of the camera.");
+            var isSent = this.viewModel.SendMessage("Fix the mass of the camera.");
 
-            this.conversation.Verify(panel => panel.SendAppMessageAsync("Fix the mass of the camera."), Times.Once);
-            answer.SetResult();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(isSent, Is.True);
+                this.conversation.Verify(panel => panel.SendAppMessage("Fix the mass of the camera."), Times.Once);
+            }
         }
 
         [Test]
-        public void VerifyAMessageThatHyphaCannotAnswerIsLogged()
+        public void VerifyAnEmptyMessageOfTheAppIsRefused()
         {
-            var failure = new InvalidOperationException("The answer failed.");
-            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(Task.FromException(failure));
-
-            this.viewModel.SendMessage("Fix the mass of the camera.");
-
-            this.logger.Verify(log => log.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
-        }
-
-        [Test]
-        public void VerifyAMessageWhoseAnswerIsStoppedIsNotLogged()
-        {
-            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(Task.FromCanceled(new CancellationToken(canceled: true)));
-
-            this.viewModel.SendMessage("Fix the mass of the camera.");
-
-            this.logger.VerifyNoOtherCalls();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.SendMessage(" \n "), Is.False);
+                Assert.That(this.viewModel.SendMessage(null), Is.False);
+                this.conversation.Verify(panel => panel.SendAppMessage(It.IsAny<string>()), Times.Never);
+            }
         }
 
         [Test]
