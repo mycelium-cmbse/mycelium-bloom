@@ -53,10 +53,19 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="text">The text for Hypha, such as the decision of the user on a batch.</param>
         void SetAppContext(HyphaApp app, string text);
 
+        /// <summary>
+        /// Sends what an app asks Hypha, such as "Fix with Hypha", without showing it: only the answer shows. While Hypha
+        /// answers, the message waits for the end of the answer, after the queued question; the same message sent again before
+        /// its answer is sent once.
+        /// </summary>
+        /// <param name="message">The message of the app.</param>
+        /// <returns>The answer, and the queued answers after it.</returns>
+        Task SendAppMessageAsync(string message);
+
         /// <summary>Stops the current answer and sends the queued question at once.</summary>
         void SendNow();
 
-        /// <summary>Stops the current answer; a queued question goes back to the draft.</summary>
+        /// <summary>Stops the current answer; a queued question goes back to the draft, and the waiting messages of the apps are dropped.</summary>
         void Stop();
     }
 }

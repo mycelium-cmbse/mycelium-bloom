@@ -32,7 +32,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         private const long MaximumMessageSize = 10 * 1024 * 1024;
 
         /// <summary>
-        /// The most that an app can give to the language model, in bytes: about 4,000 tokens, which goes with every next question.
+        /// The most that an app can give to the language model at once, as a context or a message, in bytes: about 4,000 tokens.
         /// </summary>
         private const long MaximumContextSize = 16 * 1024;
 
@@ -103,11 +103,30 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
         [JSInvokable]
         public async Task UpdateContextAsync(IJSStreamReference text)
         {
-            await using var stream = await text.OpenReadStreamAsync(MaximumContextSize, this.lifetime.Token);
-            using var reader = new StreamReader(stream);
-            var context = await reader.ReadToEndAsync(this.lifetime.Token);
+            var context = await this.ReadTextAsync(text);
 
             await this.InvokeAsync(() => this.ViewModel.UpdateContext(context));
+        }
+
+        /// <summary>
+        /// Receives what the app asks the language model, such as "Fix with Hypha"; a message over 16 KB is refused, and the app
+        /// tells the user so. The app is told that its message is sent without waiting for the answer.
+        /// </summary>
+        /// <param name="text">The message, in UTF-8.</param>
+        /// <returns>Whether the message is sent: an empty one is refused, so that the app does what it does with other hosts.</returns>
+        [JSInvokable]
+        public async Task<bool> SendMessageAsync(IJSStreamReference text)
+        {
+            var message = await this.ReadTextAsync(text);
+
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return false;
+            }
+
+            await this.InvokeAsync(() => this.ViewModel.SendMessage(message));
+
+            return true;
         }
 
         /// <summary>
@@ -189,6 +208,19 @@ namespace Mycelium.Bloom.Components.UI.Molecules.McpAppFrame
             {
                 await this.ReleaseAppAsync();
             }
+        }
+
+        /// <summary>
+        /// Reads a text that the app sends as a stream.
+        /// </summary>
+        /// <param name="text">The text, in UTF-8.</param>
+        /// <returns>The text.</returns>
+        private async Task<string> ReadTextAsync(IJSStreamReference text)
+        {
+            await using var stream = await text.OpenReadStreamAsync(MaximumContextSize, this.lifetime.Token);
+            using var reader = new StreamReader(stream);
+
+            return await reader.ReadToEndAsync(this.lifetime.Token);
         }
 
         /// <summary>

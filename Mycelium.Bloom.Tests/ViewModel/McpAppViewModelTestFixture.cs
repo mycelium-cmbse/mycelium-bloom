@@ -144,6 +144,39 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
+        public void VerifyAMessageOfTheAppGoesToHyphaWithoutWaitingForTheAnswer()
+        {
+            var answer = new TaskCompletionSource();
+            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(answer.Task);
+
+            this.viewModel.SendMessage("Fix the mass of the camera.");
+
+            this.conversation.Verify(panel => panel.SendAppMessageAsync("Fix the mass of the camera."), Times.Once);
+            answer.SetResult();
+        }
+
+        [Test]
+        public void VerifyAMessageThatHyphaCannotAnswerIsLogged()
+        {
+            var failure = new InvalidOperationException("The answer failed.");
+            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(Task.FromException(failure));
+
+            this.viewModel.SendMessage("Fix the mass of the camera.");
+
+            this.logger.Verify(log => log.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+        }
+
+        [Test]
+        public void VerifyAMessageWhoseAnswerIsStoppedIsNotLogged()
+        {
+            this.conversation.Setup(panel => panel.SendAppMessageAsync("Fix the mass of the camera.")).Returns(Task.FromCanceled(new CancellationToken(canceled: true)));
+
+            this.viewModel.SendMessage("Fix the mass of the camera.");
+
+            this.logger.VerifyNoOtherCalls();
+        }
+
+        [Test]
         public void VerifyAnAppThatTheBrowserCannotShowIsLoggedAndExplained()
         {
             var failure = new InvalidOperationException("No such module");

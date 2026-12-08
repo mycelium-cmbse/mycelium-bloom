@@ -34,6 +34,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
     [TestFixture]
     public sealed class HyphaPanelViewModelTestFixture
     {
+        private const string FixMessage = "Fix the mass of the camera.";
+
         private static readonly Guid UserId = Guid.Parse("6c0d1f43-6a8e-4b6c-9a51-3b3f2b1f9a10");
 
         private static readonly bool[] DotsThenReasoning = [true, false];
@@ -589,6 +591,115 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(contexts[0], Is.EqualTo("ui://fabric/review-batch.html: The user applied the batch.\n\nui://fabric/trade-off.html: The user chose option B.\nMass: 120 kg."));
                 Assert.That(contexts[1], Is.Null, "An app that has nothing more to say sends nothing.");
                 Assert.That(() => this.viewModel.SetAppContext(null, "text"), Throws.ArgumentNullException);
+            }
+        }
+
+        [Test]
+        public async Task VerifyAMessageOfAnAppGoesAtOnceAndOnlyItsAnswerShows()
+        {
+            this.client.Setup(client => client.SendAppMessageAsync(FixMessage, It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The batch waits for you."), Finished()));
+
+            await this.viewModel.SendAppMessageAsync(FixMessage);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Items, Is.EqualTo(new[] { Answer("The batch waits for you.") }));
+                Assert.That(this.viewModel.IsAnswering, Is.False);
+                Assert.That(() => this.viewModel.SendAppMessageAsync(" "), Throws.ArgumentException);
+                this.client.Verify(client => client.SendAppMessageAsync(FixMessage, It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Once);
+            }
+        }
+
+        [Test]
+        public async Task VerifyAMessageOfAnAppSentDuringAnAnswerWaitsUnseenAfterTheQueuedQuestion()
+        {
+            var sent = new List<string>();
+            this.client.Setup(client => client.AskAsync("First", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string question, HyphaContext _, CancellationToken _) => sent.Add(question))
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Text("The first answer"), token));
+            this.client.Setup(client => client.AskAsync("Second", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string question, HyphaContext _, CancellationToken _) => sent.Add(question))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The second answer"), Finished()));
+            this.client.Setup(client => client.SendAppMessageAsync(FixMessage, It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string message, HyphaContext _, CancellationToken _) => sent.Add(message))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The batch waits for you."), Finished()));
+
+            this.viewModel.Draft = "First";
+            var first = this.viewModel.SendAsync();
+            await this.viewModel.SendAppMessageAsync(FixMessage);
+            this.viewModel.Draft = "Second";
+            await this.viewModel.SendAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(sent, Is.EqualTo(new[] { "First" }));
+                Assert.That(this.viewModel.Items, Is.EqualTo(new[] { new HyphaChatItem(HyphaChatItemKind.Question, "First"), Answer("The first answer") }));
+                Assert.That(this.viewModel.QueuedQuestion, Is.EqualTo("Second"));
+            }
+
+            this.viewModel.SendNow();
+            await first;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(sent, Is.EqualTo(new[] { "First", "Second", FixMessage }));
+                Assert.That(this.viewModel.Items, Is.EqualTo(new[]
+                {
+                    new HyphaChatItem(HyphaChatItemKind.Question, "First"),
+                    Answer("The first answer"),
+                    new HyphaChatItem(HyphaChatItemKind.Question, "Second"),
+                    Answer("The second answer"),
+                    Answer("The batch waits for you.")
+                }));
+                Assert.That(this.viewModel.IsAnswering, Is.False);
+            }
+        }
+
+        [Test]
+        public async Task VerifyTheSameMessageOfAnAppSentAgainBeforeItsAnswerIsSentOnce()
+        {
+            const string RadioMessage = "Fix the power of the radio.";
+            var sent = new List<string>();
+            this.client.Setup(client => client.SendAppMessageAsync(FixMessage, It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string message, HyphaContext _, CancellationToken _) => sent.Add(message))
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Text("The batch waits for you."), token));
+            this.client.Setup(client => client.SendAppMessageAsync(RadioMessage, It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string message, HyphaContext _, CancellationToken _) => sent.Add(message))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The radio is fixed."), Finished()));
+            this.client.Setup(client => client.AskAsync("Second", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string question, HyphaContext _, CancellationToken _) => sent.Add(question))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("The second answer"), Finished()));
+
+            var fix = this.viewModel.SendAppMessageAsync(FixMessage);
+            await this.viewModel.SendAppMessageAsync(FixMessage);
+            await this.viewModel.SendAppMessageAsync(RadioMessage);
+            await this.viewModel.SendAppMessageAsync(RadioMessage);
+            this.viewModel.Draft = "Second";
+            await this.viewModel.SendAsync();
+            this.viewModel.SendNow();
+            await fix;
+
+            Assert.That(sent, Is.EqualTo(new[] { FixMessage, "Second", RadioMessage }));
+        }
+
+        [Test]
+        public async Task VerifyStopDropsTheMessagesOfTheAppsThatWait()
+        {
+            this.client.Setup(client => client.AskAsync("First", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Returns((string _, HyphaContext _, CancellationToken token) => StreamUntilStopped(Text("The first answer"), token));
+
+            this.viewModel.Draft = "First";
+            var first = this.viewModel.SendAsync();
+            await this.viewModel.SendAppMessageAsync(FixMessage);
+            this.viewModel.Stop();
+            await first;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.IsAnswering, Is.False);
+                Assert.That(this.viewModel.Items[^1], Is.EqualTo(Answer("The first answer")));
+                this.client.Verify(client => client.SendAppMessageAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Never);
             }
         }
 

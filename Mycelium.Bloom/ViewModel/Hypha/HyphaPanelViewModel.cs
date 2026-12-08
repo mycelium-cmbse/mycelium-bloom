@@ -52,6 +52,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// </summary>
         private readonly Dictionary<string, string> appContexts = new(StringComparer.Ordinal);
 
+        /// <summary>The messages of the apps waiting for the current answer, sent after the queued question without being shown.</summary>
+        private readonly Queue<string> appMessages = new();
+
         /// <summary>The rows of the conversation.</summary>
         private IReadOnlyList<HyphaChatItem> items = [];
 
@@ -66,6 +69,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <summary>The question waiting for the current answer.</summary>
         private string queuedQuestion;
+
+        /// <summary>The message of an app that Hypha is answering, or null when the answer is to a question of the user.</summary>
+        private string answeredAppMessage;
 
         /// <summary>Whether the conversation is being read back.</summary>
         private bool isLoadingHistory;
@@ -187,18 +193,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 return;
             }
 
-            // Answering from now on: a question sent while the history is still read waits in the queue.
-            this.IsAnswering = true;
-
-            try
-            {
-                await this.historyLoad;
-                await this.AnswerAsync(question);
-            }
-            finally
-            {
-                this.IsAnswering = false;
-            }
+            await this.StartAnswerAsync(question, isFromApp: false);
         }
 
         /// <inheritdoc />
@@ -208,6 +203,25 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
             // Several apps can be open at once: Hypha reads which one says what.
             this.appContexts[app.Id] = string.IsNullOrWhiteSpace(text) ? string.Empty : $"{app.ResourceUri}: {text}";
+        }
+
+        /// <inheritdoc />
+        public async Task SendAppMessageAsync(string message)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(message);
+
+            if (this.IsAnswering)
+            {
+                // The same request sent again before its answer, from a redrawn app or another card, is sent once.
+                if (!string.Equals(message, this.answeredAppMessage, StringComparison.Ordinal) && !this.appMessages.Contains(message))
+                {
+                    this.appMessages.Enqueue(message);
+                }
+
+                return;
+            }
+
+            await this.StartAnswerAsync(message, isFromApp: true);
         }
 
         /// <inheritdoc />
@@ -228,6 +242,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 this.QueuedQuestion = null;
             }
 
+            this.appMessages.Clear();
             this.answerCancellation?.Cancel();
         }
 
@@ -259,20 +274,51 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         }
 
         /// <summary>
-        /// Sends one question, applies its answer, then sends the question queued meanwhile.
+        /// Answers a first question or app message, once the conversation has been read back.
         /// </summary>
-        /// <param name="question">The question of the user.</param>
+        /// <param name="text">The question of the user, or the message of an app.</param>
+        /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
         /// <returns>The answer and the queued answers after it.</returns>
-        private async Task AnswerAsync(string question)
+        private async Task StartAnswerAsync(string text, bool isFromApp)
         {
-            var nextQuestion = question;
+            // Answering from now on: what is sent while the history is still read waits in the queue.
+            this.IsAnswering = true;
+            this.answeredAppMessage = isFromApp ? text : null;
 
-            while (nextQuestion is not null && !this.lifetime.IsCancellationRequested)
+            try
+            {
+                await this.historyLoad;
+                await this.AnswerAsync(text, isFromApp);
+            }
+            finally
+            {
+                this.IsAnswering = false;
+                this.answeredAppMessage = null;
+            }
+        }
+
+        /// <summary>
+        /// Sends one question or app message, applies its answer, then sends what was queued meanwhile: the question of the
+        /// user first, then the messages of the apps in the order they came.
+        /// </summary>
+        /// <param name="text">The question of the user, or the message of an app.</param>
+        /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
+        /// <returns>The answer and the queued answers after it.</returns>
+        private async Task AnswerAsync(string text, bool isFromApp)
+        {
+            var next = (Text: text, IsFromApp: isFromApp);
+
+            while (next.Text is not null && !this.lifetime.IsCancellationRequested)
             {
                 var context = this.CreateContext();
                 var sentAppContexts = this.appContexts.ToArray();
                 this.appContexts.Clear();
-                this.Add(new HyphaChatItem(HyphaChatItemKind.Question, nextQuestion));
+
+                if (!next.IsFromApp)
+                {
+                    this.Add(new HyphaChatItem(HyphaChatItemKind.Question, next.Text));
+                }
+
                 this.currentAnswerIndex = -1;
                 this.IsAnswering = true;
                 this.IsThinking = true;
@@ -280,9 +326,13 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                 using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token);
                 this.answerCancellation = cancellation;
 
+                var answer = next.IsFromApp
+                    ? this.client.SendAppMessageAsync(next.Text, context, cancellation.Token)
+                    : this.client.AskAsync(next.Text, context, cancellation.Token);
+
                 try
                 {
-                    await foreach (var update in this.client.AskAsync(nextQuestion, context, cancellation.Token))
+                    await foreach (var update in answer)
                     {
                         this.Apply(update, isLive: true);
 
@@ -305,9 +355,26 @@ namespace Mycelium.Bloom.ViewModel.Hypha
                     this.IsAnswering = false;
                 }
 
-                nextQuestion = this.QueuedQuestion;
-                this.QueuedQuestion = null;
+                next = this.TakeQueued();
+                this.answeredAppMessage = next.IsFromApp ? next.Text : null;
             }
+        }
+
+        /// <summary>
+        /// Takes what waits for the end of the answer: the question of the user first, then the oldest message of an app.
+        /// </summary>
+        /// <returns>The text to send and whether it comes from an app; no text when nothing waits.</returns>
+        private (string Text, bool IsFromApp) TakeQueued()
+        {
+            if (this.QueuedQuestion is not null)
+            {
+                var question = this.QueuedQuestion;
+                this.QueuedQuestion = null;
+
+                return (question, false);
+            }
+
+            return this.appMessages.TryDequeue(out var message) ? (message, true) : (null, false);
         }
 
         /// <summary>

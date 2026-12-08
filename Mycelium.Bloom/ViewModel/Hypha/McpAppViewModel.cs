@@ -33,7 +33,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>The conversation that shows the app.</summary>
         private readonly IHyphaPanelViewModel conversation;
 
-        /// <summary>The logger of the apps that the browser cannot show.</summary>
+        /// <summary>The logger of the failures of the app: in the browser, or in the answer to its messages.</summary>
         private readonly ILogger<McpAppViewModel> logger;
 
         /// <summary>
@@ -42,7 +42,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="app">The app, as the tool of Fabric gave it.</param>
         /// <param name="client">The client that reads the app and calls its tools.</param>
         /// <param name="conversation">The conversation that shows the app.</param>
-        /// <param name="logger">The logger of the apps that the browser cannot show.</param>
+        /// <param name="logger">The logger of the failures of the app: in the browser, or in the answer to its messages.</param>
         public McpAppViewModel(HyphaApp app, IFabricAppClient client, IHyphaPanelViewModel conversation, ILogger<McpAppViewModel> logger)
         {
             ArgumentNullException.ThrowIfNull(app);
@@ -96,10 +96,34 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         }
 
         /// <inheritdoc />
+        public void SendMessage(string message)
+        {
+            _ = this.AnswerMessageAsync(message);
+        }
+
+        /// <inheritdoc />
         public void ReportDisplayFailure(Exception exception)
         {
             this.logger.LogError(exception, "The browser could not show the app {ResourceUri}", this.App.ResourceUri);
             this.Problem = DisplayFailureMessage;
+        }
+
+        /// <summary>
+        /// Waits for the answer to a message of the app, so that a failure is logged instead of lost: the app has already been
+        /// told that its message is sent.
+        /// </summary>
+        /// <param name="message">The message of the app.</param>
+        /// <returns>The answer, which never fails.</returns>
+        private async Task AnswerMessageAsync(string message)
+        {
+            try
+            {
+                await this.conversation.SendAppMessageAsync(message);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                this.logger.LogError(exception, "Hypha could not answer the message of the app {ResourceUri}", this.App.ResourceUri);
+            }
         }
 
         /// <summary>

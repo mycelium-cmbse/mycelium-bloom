@@ -13,13 +13,18 @@ const contentSecurityPolicy = "default-src 'none'; script-src 'unsafe-inline'; s
  */
 export async function showApp(frame, html, toolInput, toolResult, component, loadLibrary = loadHostLibrary) {
     const { AppBridge, PostMessageTransport } = await loadLibrary();
-    const bridge = new AppBridge(null, { name: "Mycelium Bloom", version: "1.0.0" }, { serverTools: {}, updateModelContext: { text: {} } }, { hostContext: describeBloom() });
+    const capabilities = { serverTools: {}, updateModelContext: { text: {} }, message: { text: {} } };
+    const bridge = new AppBridge(null, { name: "Mycelium Bloom", version: "1.0.0" }, capabilities, { hostContext: describeBloom() });
 
     bridge.oncalltool = ({ name, arguments: toolArguments }) => component.invokeMethodAsync("CallToolAsync", name, toStream(JSON.stringify(toolArguments ?? {})));
     bridge.onupdatemodelcontext = async ({ content }) => {
-        const text = (content ?? []).filter(block => block.type === "text").map(block => block.text).join("\n");
-        await component.invokeMethodAsync("UpdateContextAsync", toStream(text));
+        await component.invokeMethodAsync("UpdateContextAsync", toStream(toText(content)));
         return {};
+    };
+    // The app is answered as soon as Bloom has its message, not once Hypha has answered it.
+    bridge.onmessage = async ({ content }) => {
+        const isSent = await component.invokeMethodAsync("SendMessageAsync", toStream(toText(content)));
+        return isSent ? {} : { isError: true };
     };
     bridge.addEventListener("sizechange", ({ height }) => {
         // An app has no height while the panel is hidden: it keeps the one it had.
@@ -79,6 +84,15 @@ function isolate(page) {
     page.head.prepend(policy);
 
     return `<!doctype html>${page.documentElement.outerHTML}`;
+}
+
+/**
+ * Joins the text blocks of what an app sends; Bloom declares no other kind of block.
+ * @param {Array<{type: string, text?: string}>} [content] The content blocks.
+ * @returns {string} The text.
+ */
+function toText(content) {
+    return (content ?? []).filter(block => block.type === "text").map(block => block.text).join("\n");
 }
 
 /**

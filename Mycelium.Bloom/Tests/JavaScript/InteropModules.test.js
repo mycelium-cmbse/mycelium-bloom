@@ -1814,6 +1814,22 @@ test("an app calls a tool and tells the language model something through its com
     await app.view.dispose();
 });
 
+test("an app sends a message to Hypha through its component, which can refuse it", async () => {
+    const calls = [];
+    const isSent = [true, false];
+    const app = await showTestApp({ async invokeMethodAsync(...call) { calls.push(call); return isSent.shift(); } });
+
+    await app.send({ id: 2, method: "ui/message", params: { role: "user", content: [{ type: "text", text: "Fix the mass of the camera." }] } });
+    await app.send({ id: 3, method: "ui/message", params: { role: "user", content: [{ type: "text", text: " " }] } });
+
+    assert.ok(app.answer(1).result.hostCapabilities.message.text);
+    assert.deepEqual(app.answer(2).result, {});
+    assert.equal(app.answer(3).result.isError, true);
+    assert.deepEqual(calls, [["SendMessageAsync", "Fix the mass of the camera."], ["SendMessageAsync", " "]]);
+
+    await app.view.dispose();
+});
+
 test("an app follows its content height and the theme until it is disposed", async () => {
     const app = await showTestApp();
 

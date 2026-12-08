@@ -58,11 +58,46 @@ namespace Mycelium.Bloom.Tests.Core.Hypha
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].GetProperty("role").GetString(), Is.EqualTo("user"));
                 Assert.That(messages[0].GetProperty("content").GetString(), Is.EqualTo("Give me the mass"));
+                Assert.That(messages[0].TryGetProperty("name", out _), Is.False);
                 Assert.That(context["Project"], Is.EqualTo("sample"));
                 Assert.That(context["User"], Is.EqualTo("Demo Account (id user-1)"));
                 Assert.That(context["Selected element"], Is.EqualTo("aocs (PartUsage, id 42)"));
                 Assert.That(context, Has.Count.EqualTo(3));
                 Assert.That(root.GetProperty("forwardedProps").GetProperty("mcpApps").GetProperty("mimeTypes")[0].GetString(), Is.EqualTo("text/html;profile=mcp-app"));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAMessageOfAnAppIsPostedAsAUserMessageMarkedAsFromAnApp()
+        {
+            var handler = new StubHandler(_ => CreateEventStream(
+                new TextMessageContentEvent { MessageId = "answer", Delta = "Fixed." },
+                new RunFinishedEvent { ThreadId = Context.ThreadId, RunId = "run" }));
+
+            var updates = await ReadAllAsync(CreateClient(handler).SendAppMessageAsync("Fix the mass of the camera.", Context, CancellationToken.None));
+
+            using var body = JsonDocument.Parse(handler.Bodies.Single());
+            var message = body.RootElement.GetProperty("messages").EnumerateArray().Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(body.RootElement.GetProperty("threadId").GetString(), Is.EqualTo("user-1:sample"));
+                Assert.That(message.GetProperty("role").GetString(), Is.EqualTo("user"));
+                Assert.That(message.GetProperty("content").GetString(), Is.EqualTo("Fix the mass of the camera."));
+                Assert.That(message.GetProperty("name").GetString(), Is.EqualTo(HyphaClient.AppMessageAuthor));
+                Assert.That(updates, Is.EqualTo(new[] { new HyphaUpdate(HyphaUpdateKind.Text, "Fixed."), new HyphaUpdate(HyphaUpdateKind.Finished) }));
+            }
+        }
+
+        [Test]
+        public void VerifyAnEmptyMessageOfAnAppIsRejected()
+        {
+            var client = CreateClient(new StubHandler(_ => CreateEventStream()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => client.SendAppMessageAsync(" ", Context, CancellationToken.None), Throws.ArgumentException);
+                Assert.That(() => client.SendAppMessageAsync("Fix the mass of the camera.", null, CancellationToken.None), Throws.ArgumentNullException);
             }
         }
 
@@ -266,6 +301,31 @@ namespace Mycelium.Bloom.Tests.Core.Hypha
                     new HyphaUpdate(HyphaUpdateKind.Finished)
                 }));
             }
+        }
+
+        [Test]
+        public async Task VerifyHistoryHidesTheMessagesOfTheAppsAndKeepsTheirAnswers()
+        {
+            const string history = """
+                [
+                  { "id": "1", "role": "user", "content": "Is the model healthy?" },
+                  { "id": "2", "role": "assistant", "content": "The camera is too heavy." },
+                  { "id": "3", "role": "user", "content": "Fix the mass of the camera.", "name": "mcp-app" },
+                  { "id": "4", "role": "assistant", "content": "The batch waits for you." }
+                ]
+                """;
+            var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(history, Encoding.UTF8, "application/json") });
+
+            var result = await CreateClient(handler).GetHistoryAsync("user-1:sample", CancellationToken.None);
+
+            Assert.That(result.Value, Is.EqualTo(new[]
+            {
+                new HyphaUpdate(HyphaUpdateKind.Question, "Is the model healthy?"),
+                new HyphaUpdate(HyphaUpdateKind.Text, "The camera is too heavy."),
+                new HyphaUpdate(HyphaUpdateKind.Finished),
+                new HyphaUpdate(HyphaUpdateKind.Text, "The batch waits for you."),
+                new HyphaUpdate(HyphaUpdateKind.Finished)
+            }));
         }
 
         [Test]
