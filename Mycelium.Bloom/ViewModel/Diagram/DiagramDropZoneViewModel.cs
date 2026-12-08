@@ -40,7 +40,7 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         public DiagramDropZoneViewModel(IDragSession session, IDiagramViewModel target) : base(session, target)
         {
             this.currentDropHint = this.PresentationChanges.Select(_ => this.CurrentPayload is not null && !this.AcceptsCurrent
-                    ? this.Target.ElementDropRejectionReason : null)
+                    ? this.Target.GetElementDropRejectionReason(this.CurrentPayload) : null)
                 .ToProperty(this, value => value.CurrentDropHint, scheduler: ImmediateSequencer.Instance);
             this.Disposables.Add(this.currentDropHint);
             this.previewSize = this.PresentationChanges.Select(_ => this.CreatePreviewSize()).DistinctUntilChanged()

@@ -20,11 +20,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     using Mycelium.Bloom.ViewModel.Diagram;
 
     using SysML2.NET.Core.POCO.Core.Features;
+    using SysML2.NET.Core.POCO.Core.Types;
     using SysML2.NET.Core.POCO.Kernel.Packages;
     using SysML2.NET.Core.POCO.Root.Annotations;
     using SysML2.NET.Core.POCO.Root.Dependencies;
     using SysML2.NET.Core.POCO.Root.Elements;
     using SysML2.NET.Core.POCO.Root.Namespaces;
+    using SysML2.NET.Core.POCO.Systems.Attributes;
     using SysML2.NET.Core.POCO.Systems.Parts;
     using SysML2.NET.Core.POCO.Systems.Ports;
 
@@ -32,6 +34,103 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
     [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
     public sealed class DiagramDropProjectionTestFixture
     {
+        [Test]
+        public void VerifyRepeatedPlacementIsRejectedBeforeProjectionWork()
+        {
+            using var provider = DiagramTestServices.CreateCollection().BuildServiceProvider();
+            var projector = new CountingProjector(provider.GetServices<IDiagramNodeFactory>(), provider.GetServices<IDiagramEdgeFactory>());
+            var element = new PartUsage();
+            var projection = projector.Create([element]);
+            projector.EdgePasses = 0;
+
+            var result = projector.AddElement(projection, element, new DiagramPoint(40, 50), out var occurrenceId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(projector.CanAddElement(projection, element), Is.False);
+                Assert.That(projector.GetElementDropRejectionReason(projection, element), Is.EqualTo("This element is already present in this diagram."));
+                Assert.That(result, Is.Null);
+                Assert.That(occurrenceId, Is.EqualTo(Guid.Empty));
+                Assert.That(projector.EdgePasses, Is.Zero);
+                Assert.That(projection.Nodes, Has.Length.EqualTo(1));
+                Assert.That(projection.Nodes[0].Occurrence.Element, Is.SameAs(element));
+                Assert.That(element.OwnedRelationship, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void VerifyInlineNotationAndNestedDiagramsDoNotReserveStandaloneNodes()
+        {
+            using var provider = DiagramTestServices.CreateCollection().BuildServiceProvider();
+            var projector = provider.GetRequiredService<IGeneralViewProjector>();
+            var parent = new PartUsage();
+            var port = new PortUsage();
+            var attribute = new AttributeUsage();
+            var child = new PartUsage();
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(parent, port);
+            BrowserAcceptanceModelTestFactory.Own<FeatureMembership>(parent, attribute);
+            var shell = (DiagramShellPresentation)projector.Node(parent);
+            var nested = projector.Create([child]);
+            var compartmentView = projector.Create([attribute]);
+            shell = shell with
+            {
+                NestedView = nested,
+                Compartments = shell.Compartments.Add(new("graphical", [], GraphicalView: compartmentView))
+            };
+            var projection = new DiagramProjection([shell], []);
+
+            foreach (var element in new IElement[] { port, attribute, child })
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(projector.CanAddElement(projection, element), Is.True);
+                    Assert.That(projector.GetElementDropRejectionReason(projection, element), Is.Null);
+                }
+
+                var placed = projector.AddElement(projection, element, new DiagramPoint(40, 50), out var id);
+                Assert.That(placed, Is.Not.Null);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(placed.Nodes[1].Occurrence.Element, Is.SameAs(element));
+                    Assert.That(placed.Nodes[1].Occurrence.Id, Is.EqualTo(id));
+                    Assert.That(projector.CanAddElement(placed, element), Is.False);
+                    Assert.That(projector.GetElementDropRejectionReason(placed, element), Is.EqualTo("This element is already present in this diagram."));
+                    Assert.That(() => DiagramProjectionValidator.Validate(placed), Throws.Nothing);
+                    Assert.That(placed.Nodes[0], Is.SameAs(shell));
+                }
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(shell.Boundary[0].Element, Is.SameAs(port));
+                Assert.That(shell.Compartments[0].Rows[0].Element, Is.SameAs(attribute));
+                Assert.That(shell.NestedView, Is.SameAs(nested));
+                Assert.That(shell.Compartments[1].GraphicalView, Is.SameAs(compartmentView));
+            }
+        }
+
+        [Test]
+        public void VerifyEqualIdentifiersFromDifferentCanonicalModelsRemainPlaceable()
+        {
+            using var provider = DiagramTestServices.CreateCollection().BuildServiceProvider();
+            var projector = provider.GetRequiredService<IGeneralViewProjector>();
+            var first = new PartUsage { ElementId = "shared-id" };
+            var second = new PartUsage { Id = first.Id, ElementId = first.ElementId };
+            var projection = projector.Create([first]);
+
+            var placed = projector.AddElement(projection, second, new DiagramPoint(40, 50), out _);
+
+            Assert.That(placed, Is.Not.Null);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(placed.Nodes[0].Occurrence.Element, Is.SameAs(first));
+                Assert.That(placed.Nodes[1].Occurrence.Element, Is.SameAs(second));
+                Assert.That(projector.GetElementDropRejectionReason(projection, second), Is.Null);
+                Assert.That(() => DiagramProjectionValidator.Validate(placed), Throws.Nothing);
+            }
+        }
+
         [Test]
         public void VerifyNullElementIsRejectedBeforeOccurrenceConstruction()
         {
@@ -42,17 +141,18 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(projector.CanAddElement(projection, null), Is.False);
+                Assert.That(projector.GetElementDropRejectionReason(projection, null), Is.Null);
                 Assert.That(projector.AddElement(projection, null, new DiagramPoint(10, 20), out _), Is.Null);
                 Assert.That(projection.Nodes, Is.Empty);
                 Assert.That(projection.Edges, Is.Empty);
             }
         }
 
-        [TestCase(24, 1, 0, TestName = "VerifySinglePassForNormalDiagram")]
-        [TestCase(10, 9, 0, TestName = "VerifySinglePassForRepeatedOccurrences")]
-        [TestCase(199, 1, 0, TestName = "VerifySinglePassAtSupportedNodeLimit")]
-        [TestCase(24, 1, 5000, TestName = "VerifySinglePassStillTraversesUnrepresentedOwnedElements")]
-        public void VerifyOccurrenceProjectionUsesOnePass(int uniqueElements, int repetitions, int unrepresentedElements)
+        [TestCase(24, 0, TestName = "VerifySinglePassForNormalDiagram")]
+        [TestCase(90, 0, TestName = "VerifySinglePassForLargerDiagram")]
+        [TestCase(199, 0, TestName = "VerifySinglePassAtSupportedNodeLimit")]
+        [TestCase(24, 5000, TestName = "VerifySinglePassStillTraversesUnrepresentedOwnedElements")]
+        public void VerifyOccurrenceProjectionUsesOnePass(int uniqueElements, int unrepresentedElements)
         {
             using var provider = DiagramTestServices.CreateCollection().BuildServiceProvider();
             var factoryCalls = 0;
@@ -77,11 +177,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             }
 
             var initial = projector.Create(sources);
-            initial = initial with
-            {
-                Nodes = initial.Nodes.SelectMany(node => Enumerable.Range(0, repetitions).Select(index => index == 0 ? node
-                    : node with { Occurrence = node.Occurrence with { Id = Guid.NewGuid(), X = index * 10 } })).ToImmutableArray()
-            };
             projector.EdgePasses = 0;
             factoryCalls = 0;
             var ownedElements = CountingProjector.CountOwnedElements(package);
@@ -94,8 +189,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(projector.EdgePasses, Is.EqualTo(1));
                 Assert.That(ownedElements, Is.EqualTo(uniqueElements + unrepresentedElements + 2));
                 Assert.That(factoryCalls, Is.LessThanOrEqualTo(uniqueElements * 2));
-                Assert.That(result.Nodes, Has.Length.EqualTo(uniqueElements * repetitions + 1));
-                Assert.That(result.Edges, Has.Length.EqualTo(uniqueElements * repetitions));
+                Assert.That(result.Nodes, Has.Length.EqualTo(uniqueElements + 1));
+                Assert.That(result.Edges, Has.Length.EqualTo(uniqueElements));
                 Assert.That(result.Edges.Select(edge => (edge.Element, edge.Source, edge.Target)).Distinct().Count(), Is.EqualTo(result.Edges.Length));
                 Assert.That(result.Nodes.Take(initial.Nodes.Length), Is.EqualTo(initial.Nodes));
             }
@@ -140,11 +235,18 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var first = new PartUsage();
             var second = new PartUsage();
             var relationship = new Redefinition { RedefiningFeature = first, RedefinedFeature = second };
+            var third = new PartUsage();
+            var additional = new Redefinition { RedefiningFeature = third, RedefinedFeature = second };
+            var root = new Package();
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, first);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, second);
+            BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, third);
+            BrowserAcceptanceModelTestFactory.AddRelationship(third, additional);
             var initial = projector.Create([first, second, relationship]);
             var retained = initial.Edges.Single() with { Bends = [new DiagramPoint(100, 200)] };
             initial = initial with { Edges = [retained] };
 
-            var result = projector.AddElement(initial, first, new DiagramPoint(20, 30), out _);
+            var result = projector.AddElement(initial, third, new DiagramPoint(20, 30), out _);
 
             Assert.That(result, Is.Not.Null);
             using (Assert.EnterMultipleScope())
@@ -152,7 +254,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(result.Edges, Has.Length.EqualTo(2));
                 Assert.That(result.Edges[0], Is.SameAs(retained));
                 Assert.That(result.Edges[0].Bends, Is.EqualTo(retained.Bends));
-                Assert.That(result.Edges[1].Element, Is.SameAs(relationship));
+                Assert.That(result.Edges[1].Element, Is.SameAs(additional));
                 Assert.That(result.Edges[1].Source, Is.EqualTo(result.Nodes[2].Occurrence.Id));
                 Assert.That(result.Edges[1].Target, Is.EqualTo(result.Nodes[1].Occurrence.Id));
                 Assert.That(first.OwnedRelationship, Is.Empty);
@@ -191,7 +293,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             Assert.That(withoutEndpoint.Edges, Is.Empty);
             var connected = projector.AddElement(withoutEndpoint, currentTarget, new DiagramPoint(40, 50), out _);
             var edge = connected.Edges.Single();
-            var repeated = projector.AddElement(connected, source, new DiagramPoint(60, 70), out _);
+            var repeated = projector.AddElement(connected, source, new DiagramPoint(60, 70), out var rejectedId);
 
             using (Assert.EnterMultipleScope())
             {
@@ -202,11 +304,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 Assert.That(edge.Element, Is.SameAs(relationship));
                 Assert.That(edge.Source, Is.EqualTo(connected.Nodes[0].Occurrence.Id));
                 Assert.That(edge.Target, Is.EqualTo(connected.Nodes[2].Occurrence.Id));
-                Assert.That(repeated.Edges, Has.Length.EqualTo(2));
-                Assert.That(repeated.Edges[0], Is.SameAs(edge));
-                Assert.That(repeated.Edges[1].Element, Is.SameAs(relationship));
-                Assert.That(repeated.Edges[1].Source, Is.EqualTo(repeated.Nodes[3].Occurrence.Id));
-                Assert.That(repeated.Edges[1].Target, Is.EqualTo(repeated.Nodes[2].Occurrence.Id));
+                Assert.That(repeated, Is.Null);
+                Assert.That(rejectedId, Is.EqualTo(Guid.Empty));
+                Assert.That(connected.Edges.Single(), Is.SameAs(edge));
                 Assert.That(relationship.Supplier.Single(), Is.SameAs(currentTarget));
             }
         }

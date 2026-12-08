@@ -174,25 +174,26 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         }
 
         [Test]
-        public void VerifySelectionUpdatesRepeatedOccurrencesWithoutCrossingCanonicalModels()
+        public void VerifySelectionUpdatesIndependentDiagramsWithoutCrossingCanonicalModels()
         {
             var selection = new CountingSelectionService();
             var first = DiagramTestFactory.Node(new PartUsage { Id = Guid.NewGuid(), ElementId = "overlap" });
             var repeated = first with { Occurrence = first.Occurrence with { Id = Guid.NewGuid(), X = 500 } };
             var other = DiagramTestFactory.Node(new PartUsage { Id = first.Occurrence.Element.Id, ElementId = "overlap" });
-            var owner = this.CreateOwner(new([first, repeated, other], []), selection);
+            var owner = this.CreateOwner(new([first, other], []), selection);
+            var secondOwner = this.CreateOwner(new([repeated], []), selection);
             owner.Select(first.Occurrence.Element);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(owner.GetNodeViewModel(first.Occurrence.Id).IsSelected, Is.True);
-                Assert.That(owner.GetNodeViewModel(repeated.Occurrence.Id).IsSelected, Is.True);
+                Assert.That(secondOwner.GetNodeViewModel(repeated.Occurrence.Id).IsSelected, Is.True);
                 Assert.That(owner.GetNodeViewModel(other.Occurrence.Id).IsSelected, Is.False);
             }
             owner.Select(other.Occurrence.Element);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(owner.GetNodeViewModel(first.Occurrence.Id).IsSelected, Is.False);
-                Assert.That(owner.GetNodeViewModel(repeated.Occurrence.Id).IsSelected, Is.False);
+                Assert.That(secondOwner.GetNodeViewModel(repeated.Occurrence.Id).IsSelected, Is.False);
                 Assert.That(owner.GetNodeViewModel(other.Occurrence.Id).IsSelected, Is.True);
             }
         }

@@ -262,9 +262,27 @@ namespace Mycelium.Bloom.ViewModel.Diagram
 
         /// <summary>Checks live capability and node-projection policy without altering presentation.</summary>
         /// <param name="payload">The canonical element offered by the circuit's source.</param>
-        /// <returns>Whether this diagram currently supports another occurrence of the payload.</returns>
+        /// <returns>Whether this diagram currently supports a first node occurrence of the payload.</returns>
         public bool CanAccept(ElementDragPayload payload) => this.CanAddElements && payload is not null
             && this.elementProjector.CanAddElement(this.Projection, payload.Element);
+
+        /// <summary>Combines the current tool explanation with the projector's contextual placement rejection.</summary>
+        /// <param name="payload">The canonical element offered by the drag session, or null.</param>
+        /// <returns>The current rejection hint, suppressed when no payload or editing permission is available.</returns>
+        public string GetElementDropRejectionReason(ElementDragPayload payload)
+        {
+            if (payload is null)
+            {
+                return null;
+            }
+
+            if (!this.CanAddElements)
+            {
+                return this.ElementDropRejectionReason;
+            }
+
+            return this.elementProjector.GetElementDropRejectionReason(this.Projection, payload.Element);
+        }
 
         /// <summary>Accepts a typed element drop through the existing guarded placement operation.</summary>
         /// <param name="payload">The borrowed canonical object.</param>

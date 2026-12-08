@@ -197,8 +197,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
         {
             using var selection = new ContextAwareService();
             var original = DiagramTestFactory.Node(new PartUsage());
-            var repeated = original with { Occurrence = original.Occurrence with { Id = Guid.NewGuid() } };
-            var projection = new DiagramProjection([original, repeated], []);
+            var other = DiagramTestFactory.Node(new PartUsage());
+            var projection = new DiagramProjection([original, other], []);
             using var first = this.diagrams.CreateViewModel(projection, selection);
             using var second = this.diagrams.CreateViewModel(projection, selection);
             first.ResizeNode(original.Occurrence.Id, 400, 300);
@@ -207,12 +207,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.Diagram
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(first.GetNodeViewModel(original.Occurrence.Id).Size, Is.EqualTo(new DiagramSize(400, 300)));
-                Assert.That(first.GetNodeViewModel(repeated.Occurrence.Id).Size, Is.EqualTo(new DiagramSize(240, 160)));
+                Assert.That(first.GetNodeViewModel(other.Occurrence.Id).Size, Is.EqualTo(new DiagramSize(240, 160)));
                 Assert.That(second.GetNodeViewModel(original.Occurrence.Id).Size, Is.EqualTo(new DiagramSize(240, 160)));
             }
 
             var replacement = original with { Occurrence = original.Occurrence with { Element = new PartUsage() } };
-            first.UpdateProjection(projection with { Nodes = [replacement, repeated] });
+            first.UpdateProjection(projection with { Nodes = [replacement, other] });
             Assert.That(first.GetNodeViewModel(original.Occurrence.Id).Size, Is.EqualTo(new DiagramSize(240, 160)));
         }
 
