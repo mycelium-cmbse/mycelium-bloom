@@ -42,6 +42,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
         private static readonly string[] TwoQuestionsAnswered = ["First", "Answer", "Second", "Answer"];
 
+        private static readonly string[] FirstQuestionOnly = ["First"];
+
         private static readonly HyphaApp ReviewApp = new("app-1", "ui://fabric/review-batch.html", default, default);
 
         private Mock<IHyphaClient> client;
@@ -633,7 +635,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(sent, Is.EqualTo(new[] { "First" }));
+                Assert.That(sent, Is.EqualTo(FirstQuestionOnly));
                 Assert.That(this.viewModel.Items, Is.EqualTo(new[] { new HyphaChatItem(HyphaChatItemKind.Question, "First"), Answer("The first answer") }));
                 Assert.That(this.viewModel.QueuedQuestion, Is.EqualTo("Second"));
             }

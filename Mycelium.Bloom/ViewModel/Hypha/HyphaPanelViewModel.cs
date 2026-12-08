@@ -332,7 +332,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
                 try
                 {
-                    await foreach (var update in answer)
+                    await foreach (var update in answer.WithCancellation(cancellation.Token))
                     {
                         this.Apply(update, isLive: true);
 

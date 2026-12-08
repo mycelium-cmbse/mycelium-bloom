@@ -205,16 +205,7 @@ namespace Mycelium.Bloom.Core.Hypha
                 switch (message)
                 {
                     case AGUIUserMessage user:
-                        if (updates.Count > 0)
-                        {
-                            updates.Add(new HyphaUpdate(HyphaUpdateKind.Finished));
-                        }
-
-                        if (!string.Equals(user.Name, AppMessageAuthor, StringComparison.Ordinal))
-                        {
-                            updates.Add(new HyphaUpdate(HyphaUpdateKind.Question, user.Content.ToString()));
-                        }
-
+                        AddUserMessage(updates, user);
                         break;
                     case AGUIReasoningMessage reasoning when !string.IsNullOrWhiteSpace(reasoning.Content):
                         updates.Add(new HyphaUpdate(HyphaUpdateKind.Reasoning, reasoning.Content));
@@ -245,6 +236,25 @@ namespace Mycelium.Bloom.Core.Hypha
             }
 
             return updates;
+        }
+
+        /// <summary>
+        /// Adds a message sent to Hypha to the steps of a history: it closes the answer before it, and shows as a question unless
+        /// an app sent it.
+        /// </summary>
+        /// <param name="updates">The steps read so far, oldest first.</param>
+        /// <param name="message">The message of the user or of an app.</param>
+        private static void AddUserMessage(List<HyphaUpdate> updates, AGUIUserMessage message)
+        {
+            if (updates.Count > 0)
+            {
+                updates.Add(new HyphaUpdate(HyphaUpdateKind.Finished));
+            }
+
+            if (!string.Equals(message.Name, AppMessageAuthor, StringComparison.Ordinal))
+            {
+                updates.Add(new HyphaUpdate(HyphaUpdateKind.Question, message.Content.ToString()));
+            }
         }
 
         /// <summary>
