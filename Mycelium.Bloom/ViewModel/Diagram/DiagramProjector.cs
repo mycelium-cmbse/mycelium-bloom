@@ -295,19 +295,28 @@ namespace Mycelium.Bloom.ViewModel.Diagram
             return new DiagramEndLabel(end.DeclaredName, ElementPresentation.GetMultiplicity(end), end.IsOrdered ? "{ordered}" : null);
         }
 
-        /// <summary>Checks node support and the occurrence limit without allocating presentation.</summary>
+        /// <summary>Checks node support, diagram-local uniqueness and capacity without allocating presentation.</summary>
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The borrowed canonical object.</param>
-        /// <returns>Whether the element supports another graphical occurrence.</returns>
+        /// <returns>Whether the element supports its first node occurrence in this projection.</returns>
         public bool CanAddElement(DiagramProjection projection, IElement element) => element is not null
-            and not (IRelationship and not IDefinition) and not IConnector && projection.Nodes.Length < this.Layout.MaximumElements;
+            and not (IRelationship and not IDefinition) and not IConnector && projection.Nodes.Length < this.Layout.MaximumElements
+            && this.GetElementDropRejectionReason(projection, element) is null;
+
+        /// <summary>Explains why an offered canonical element cannot be placed again in this diagram.</summary>
+        /// <param name="projection">The immutable slice defining node placement uniqueness.</param>
+        /// <param name="element">The borrowed canonical element, or null when no element is offered.</param>
+        /// <returns>The duplicate-placement message, or null when the element is not already a node.</returns>
+        public string GetElementDropRejectionReason(DiagramProjection projection, IElement element) => element is not null
+            && projection.Nodes.Any(node => ReferenceEquals(node.Occurrence.Element, element))
+                ? "This element is already present in this diagram." : null;
 
         /// <summary>Adds graphical notation using the existing SDK-type policies and canonical relationship projection.</summary>
         /// <param name="projection">The retained immutable slice.</param>
         /// <param name="element">The canonical object borrowed from the Browser.</param>
         /// <param name="position">The finite model-space position.</param>
         /// <param name="occurrenceId">The exact newly created occurrence identity, or an empty identity on rejection.</param>
-        /// <returns>The extended projection, or null for unsupported elements or a full view.</returns>
+        /// <returns>The extended projection, or null for an unsupported, already placed element or a full view.</returns>
         public virtual DiagramProjection AddElement(DiagramProjection projection, IElement element, DiagramPoint position, out Guid occurrenceId)
         {
             occurrenceId = Guid.Empty;

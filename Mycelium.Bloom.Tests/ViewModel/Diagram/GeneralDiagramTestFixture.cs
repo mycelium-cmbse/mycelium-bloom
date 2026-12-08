@@ -58,6 +58,63 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         public void DisposeDiagramServices() => this.diagrams.Dispose();
 
         [Test]
+        public void VerifyDuplicateNodeProjectionIsRejectedBeforeReplacingRetainedState()
+        {
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var projection = DiagramTestFactory.Create([element]);
+            var original = projection.Nodes[0];
+            var repeated = original with { Occurrence = original.Occurrence with { Id = Guid.NewGuid(), X = 600 } };
+            var invalid = projection with { Nodes = projection.Nodes.Add(repeated) };
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            var state = owner.GetNodeViewModel(original.Occurrence.Id);
+            owner.MoveNode(original.Occurrence.Id, 320, 180);
+            owner.ResizeNode(original.Occurrence.Id, 400, 300);
+            owner.SetViewport(10, 20, 1.5, false);
+            owner.Select(element);
+            var viewport = owner.Viewport;
+
+            Assert.That(() => owner.UpdateProjection(invalid), Throws.ArgumentException);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(owner.GetNodeViewModel(original.Occurrence.Id), Is.SameAs(state));
+                Assert.That(state.Position, Is.EqualTo(new DiagramPoint(320, 180)));
+                Assert.That(state.Size, Is.EqualTo(new DiagramSize(400, 300)));
+                Assert.That(owner.Viewport, Is.SameAs(viewport));
+                Assert.That(selection.SelectedElement, Is.SameAs(element));
+                Assert.That(element.OwnedRelationship, Is.Empty);
+                Assert.That(() => DiagramProjectionValidator.Validate(invalid), Throws.ArgumentException);
+                Assert.That(() => this.diagrams.CreateViewModel(invalid, selection), Throws.ArgumentException);
+            }
+        }
+
+        [Test]
+        public void VerifyNestedDiagramValidatesItsOwnNodeUniqueness()
+        {
+            using var selection = new ContextAwareService();
+            var element = new PartUsage();
+            var projection = DiagramTestFactory.Create([element]);
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            var parentId = projection.Nodes[0].Occurrence.Id;
+            var child = owner.GetNestedView(parentId, projection);
+            var repeated = projection.Nodes[0] with { Occurrence = projection.Nodes[0].Occurrence with { Id = Guid.NewGuid() } };
+            var invalid = projection with { Nodes = projection.Nodes.Add(repeated) };
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(child.Projection.Nodes[0].Occurrence.Element, Is.SameAs(element));
+                Assert.That(child.GetNodeViewModel(parentId), Is.Not.SameAs(owner.GetNodeViewModel(parentId)));
+                Assert.That(child.IsReadOnly, Is.True);
+                Assert.That(() => child.UpdateProjection(invalid), Throws.ArgumentException);
+                Assert.That(() => owner.GetNestedView(Guid.NewGuid(), invalid), Throws.ArgumentException);
+                Assert.That(owner.Projection, Is.SameAs(projection));
+                Assert.That(child.Projection, Is.SameAs(projection));
+            }
+        }
+
+        [Test]
         public void VerifyReviewOwnedDefinitionDoesNotSilentlyLoseNamespaceMembership()
         {
             var package = new Package { Id = Guid.NewGuid() };
@@ -528,16 +585,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var part = projection.Nodes.OfType<DiagramShellPresentation>().Single(node => node.Occurrence.Element.ElementId == "example-part");
             var first = part.Boundary[0].Element;
             var second = part.Boundary[1].Element;
-            // Deliberately collide SDK IDs; anchors must still follow exact canonical references.
             second.Id = first.Id;
-            var repeated = part with
-            {
-                Occurrence = part.Occurrence with
-                {
-                    Id = Guid.NewGuid()
-                }
-            };
-            using var owner = this.diagrams.CreateViewModel(projection with { Nodes = projection.Nodes.Add(repeated) }, new ContextAwareService());
+            using var owner = this.diagrams.CreateViewModel(projection, new ContextAwareService());
             using var renderer = this.diagrams.CreateRenderer(owner);
             var ports = renderer.Diagram.Nodes.SelectMany(node => node.Ports).ToArray();
             using (Assert.EnterMultipleScope())
@@ -665,7 +714,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyRepeatedOccurrencesKeepGraphicalIdentityAndCanonicalObjectsUnchanged()
+        public void VerifyIndependentDiagramsKeepGraphicalIdentityAndCanonicalObjectsUnchanged()
         {
             var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
             var original = projection.Nodes.First(node => node.Occurrence.Element.ElementId == "example-part");
@@ -680,20 +729,30 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                     X = 1800
                 }
             };
-            using var owner = this.diagrams.CreateViewModel(projection with { Nodes = projection.Nodes.Add(repeated) }, new ContextAwareService());
+            using var selection = new ContextAwareService();
+            using var owner = this.diagrams.CreateViewModel(projection, selection);
+            using var secondOwner = this.diagrams.CreateViewModel(new DiagramProjection([repeated], []), selection);
             using var renderer = this.diagrams.CreateRenderer(owner);
+            using var secondRenderer = this.diagrams.CreateRenderer(secondOwner);
             owner.Select(element);
-            var occurrences = renderer.Diagram.Nodes.OfType<DiagramNodeModel>().Where(node => ReferenceEquals(node.Presentation.Occurrence.Element, element)).ToArray();
+            var occurrences = renderer.Diagram.Nodes.Concat(secondRenderer.Diagram.Nodes).OfType<DiagramNodeModel>()
+                .Where(node => ReferenceEquals(node.Presentation.Occurrence.Element, element)).ToArray();
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(occurrences, Has.Length.EqualTo(2));
                 Assert.That(occurrences.All(node => node.IsSelected), Is.True);
-                renderer.Diagram.SetPan(321, 123);
-                renderer.Diagram.SetZoom(2);
+            }
+
+            renderer.Diagram.SetPan(321, 123);
+            renderer.Diagram.SetZoom(2);
+
+            using (Assert.EnterMultipleScope())
+            {
                 Assert.That(element.OwnedRelationship, Is.EqualTo(relationships));
                 Assert.That(DiagramNotation.Declaration(element), Is.EqualTo(declaration));
                 Assert.That(renderer.Diagram.GetBehavior<Blazor.Diagrams.Core.Behaviors.DragMovablesBehavior>(), Is.Not.Null);
                 Assert.That(renderer.Diagram.GetBehavior<Blazor.Diagrams.Core.Behaviors.KeyboardShortcutsBehavior>(), Is.Null);
+                Assert.That(secondOwner.Viewport.Zoom, Is.EqualTo(1));
             }
         }
 
@@ -1013,7 +1072,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         }
 
         [Test]
-        public void VerifyCompartmentSelectionDecoratesRepeatedCanonicalOccurrences()
+        public void VerifyCompartmentSelectionDecoratesIndependentDiagrams()
         {
             var part = new PartUsage { Id = Guid.NewGuid(), ElementId = "part", DeclaredName = "part" };
             var attribute = new AttributeUsage { Id = Guid.NewGuid(), ElementId = "attribute", DeclaredName = "value" };
@@ -1021,9 +1080,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var shell = DiagramTestFactory.Node(part);
             var repeated = shell with { Occurrence = shell.Occurrence with { Id = Guid.NewGuid(), X = 400 } };
             using var selection = new ContextAwareService();
-            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell, repeated], []), selection);
+            using var owner = this.diagrams.CreateViewModel(new DiagramProjection([shell], []), selection);
+            using var secondOwner = this.diagrams.CreateViewModel(new DiagramProjection([repeated], []), selection);
             var first = owner.GetNodeViewModel(shell.Occurrence.Id).Compartments[0].Rows[0].Selection;
-            var second = owner.GetNodeViewModel(repeated.Occurrence.Id).Compartments[0].Rows[0].Selection;
+            var second = secondOwner.GetNodeViewModel(repeated.Occurrence.Id).Compartments[0].Rows[0].Selection;
 
             selection.SelectedElement = new AttributeUsage { Id = attribute.Id, ElementId = attribute.ElementId };
 

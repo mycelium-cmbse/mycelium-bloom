@@ -1,6 +1,12 @@
 # mycelium-bloom
 mycelium bloom is the end user application that allows users to create and manipulate SysML v2 models
 
+## Diagram element placement
+
+Each diagram permits one standalone node per canonical model element. Inline
+compartment and boundary notation remains available, and nested or independent
+diagram views maintain separate placement scopes.
+
 ## Container hosting
 
 Bloom consumes the official `Mycelium.Design.Bloom` NuGet package. See
