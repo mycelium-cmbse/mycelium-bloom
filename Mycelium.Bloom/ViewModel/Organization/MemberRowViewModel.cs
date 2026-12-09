@@ -30,7 +30,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         {
             ArgumentNullException.ThrowIfNull(user);
 
-            var membership = user.IsPartOfOrganizations.FirstOrDefault(member => member.Organization.Id == organizationId);
+            var membership = user.IsPartOfOrganizations.FirstOrDefault(member => member.OwningOrganization.Id == organizationId);
             var joinedOn = membership?.CreatedOn ?? user.IsPartOfProjects.Select(member => member.CreatedOn).DefaultIfEmpty(user.CreatedOn).Min();
 
             this.User = user;

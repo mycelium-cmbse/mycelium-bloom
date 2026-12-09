@@ -42,7 +42,7 @@ namespace Mycelium.Bloom.Extensions
             {
                 ArgumentNullException.ThrowIfNull(user);
 
-                var words = user.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var words = user.UserName.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
                 if (words.Length == 0)
                 {
