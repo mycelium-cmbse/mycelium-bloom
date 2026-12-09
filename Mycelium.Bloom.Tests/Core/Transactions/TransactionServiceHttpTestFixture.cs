@@ -45,10 +45,10 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             string body = null;
             Uri destination = null;
             handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.Is<HttpRequestMessage>(x => x.Method == HttpMethod.Post), ItExpr.IsAny<CancellationToken>())
-                .Returns(async (HttpRequestMessage request, CancellationToken _) =>
+                .Returns(async (HttpRequestMessage request, CancellationToken cancellationToken) =>
                 {
                     destination = request.RequestUri;
-                    body = await request.Content.ReadAsStringAsync();
+                    body = await request.Content.ReadAsStringAsync(cancellationToken);
                     return new HttpResponseMessage(rejected ? HttpStatusCode.Conflict : HttpStatusCode.Created)
                     {
                         Content = new StringContent(rejected ? "{\"@type\":\"Error\",\"description\":\"The branch changed.\"}" : $"{{\"@type\":\"Commit\",\"@id\":\"{commit}\"}}", Encoding.UTF8, "application/json")
