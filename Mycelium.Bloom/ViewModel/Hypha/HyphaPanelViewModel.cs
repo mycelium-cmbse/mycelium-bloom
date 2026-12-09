@@ -288,7 +288,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// </summary>
         /// <param name="text">The question of the user, or the message of an app.</param>
         /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
-        /// <returns>The answer and the queued answers after it, which never fail.</returns>
+        /// <returns>
+        /// The answer and the queued answers after it. The read of the history and each answer catch their own failures, so the
+        /// task does not fault.
+        /// </returns>
         private async Task StartAnswerAsync(string text, bool isFromApp)
         {
             // Answering from now on: what is sent while the history is still read waits in the queue.
@@ -314,7 +317,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// </summary>
         /// <param name="text">The question of the user, or the message of an app.</param>
         /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
-        /// <returns>The answer and the queued answers after it, which never fail.</returns>
+        /// <returns>The answer and the queued answers after it. Each answer catches its own failures, so the task does not fault.</returns>
         private async Task AnswerAsync(string text, bool isFromApp)
         {
             var next = (Text: text, IsFromApp: isFromApp);
@@ -329,16 +332,16 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         }
 
         /// <summary>
-        /// Sends one question or app message and applies its answer. An answer that fails shows as an error row and is logged.
+        /// Sends one question or app message and applies its answer. Reading the context, calling Hypha and reading the answer
+        /// all run in the <c>try</c>: whatever fails there shows as an error row and is logged.
         /// </summary>
         /// <param name="text">The question of the user, or the message of an app.</param>
         /// <param name="isFromApp">Whether the text comes from an app, so that it is not shown.</param>
-        /// <returns>The answer, which never fails.</returns>
+        /// <returns>The answer, which does not fault: outside the <c>try</c>, only the state of this ViewModel is read and changed.</returns>
         private async Task AnswerOneAsync(string text, bool isFromApp)
         {
-            var context = this.CreateContext();
             var sentAppContexts = this.appContexts.ToArray();
-            this.appContexts.Clear();
+            HyphaContext context = null;
 
             if (!isFromApp)
             {
@@ -354,6 +357,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
             try
             {
+                context = this.CreateContext();
+                this.appContexts.Clear();
+
                 var answer = isFromApp
                     ? this.client.SendAppMessageAsync(text, context, cancellation.Token)
                     : this.client.AskAsync(text, context, cancellation.Token);
@@ -375,9 +381,10 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             }
             catch (Exception exception)
             {
-                // The client turns the failures it knows into an error step: any other one must not lose the queue.
+                // The client turns the failures it knows into an error step: any other one, or a context that cannot be read, must
+                // not lose the queue.
                 var request = isFromApp ? "message of an app" : "question of the user";
-                this.logger.LogError(exception, "Hypha could not answer the {Request} in thread {ThreadId}", request, context.ThreadId);
+                this.logger.LogError(exception, "Hypha could not answer the {Request} in thread {ThreadId}", request, context?.ThreadId);
                 this.RestoreAppContexts(sentAppContexts);
                 this.Apply(HyphaUpdate.Error(AnswerFailureMessage), isLive: true);
             }

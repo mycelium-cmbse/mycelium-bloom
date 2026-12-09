@@ -754,6 +754,35 @@ namespace Mycelium.Bloom.Tests.ViewModel
             }
         }
 
+        [Test]
+        public async Task VerifyAMessageOfAnAppWhoseContextCannotBeReadShowsAnErrorIsLoggedAndTheNextQuestionStillGoes()
+        {
+            var failure = new InvalidOperationException("The project could not be read.");
+            var appContexts = new List<string>();
+            this.workspaceProject.SetupSequence(project => project.ProjectId).Throws(failure).Returns((string)null);
+            this.client.Setup(client => client.AskAsync("First", It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, HyphaContext context, CancellationToken _) => appContexts.Add(context.AppContext))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Text("Answer"), Finished()));
+
+            this.viewModel.SetAppContext(ReviewApp, "The user rejected the batch.");
+            this.viewModel.SendAppMessage(FixMessage);
+            await this.AskAsync("First");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Items, Is.EqualTo(new[]
+                {
+                    new HyphaChatItem(HyphaChatItemKind.Error, HyphaPanelViewModel.AnswerFailureMessage),
+                    new HyphaChatItem(HyphaChatItemKind.Question, "First"),
+                    Answer("Answer")
+                }));
+                Assert.That(this.viewModel.IsAnswering, Is.False);
+                Assert.That(appContexts, Is.EqualTo(new[] { $"{ReviewApp.ResourceUri}: The user rejected the batch." }), "What the failed message could not tell Hypha goes with the next question.");
+                this.logger.Verify(log => log.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+                this.client.Verify(client => client.SendAppMessageAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()), Times.Never);
+            }
+        }
+
         private static HyphaUpdate Text(string text) => new(HyphaUpdateKind.Text, text);
 
         private static HyphaChatItem Answer(string markdown) => new(HyphaChatItemKind.Answer, markdown, Html: HyphaMarkdown.ToSafeHtml(markdown));
