@@ -1,6 +1,18 @@
+/**
+ * The regions of the workspace shell: the only place that names them, for this script and for the scripts that place
+ * something over them.
+ */
+export const workspaceRegions = Object.freeze({
+    body: '.mb-workspace-shell__body',
+    main: '.mb-workspace-shell__main',
+    leftPanel: '.mb-workspace-shell__left-panel',
+    rightPanel: '.mb-workspace-shell__right-panel',
+    rightSplitter: '.mb-workspace-shell__right-splitter'
+});
+
 export function create(root, receiver) {
-    const body = root.querySelector('.mb-workspace-shell__body');
-    const main = body.querySelector('.mb-workspace-shell__main');
+    const body = root.querySelector(workspaceRegions.body);
+    const main = body.querySelector(workspaceRegions.main);
     const listeners = new AbortController();
     let settings;
     let drag = null;
@@ -11,12 +23,12 @@ export function create(root, receiver) {
     let lastFocus = null;
     let observedLeft = null;
 
-    const panel = () => body.querySelector('.mb-workspace-shell__right-panel');
-    const splitter = () => body.querySelector('.mb-workspace-shell__right-splitter');
+    const panel = () => body.querySelector(workspaceRegions.rightPanel);
+    const splitter = () => body.querySelector(workspaceRegions.rightSplitter);
     const compact = () => getComputedStyle(body).display === 'block';
 
     function bounds() {
-        const left = body.querySelector('.mb-workspace-shell__left-panel');
+        const left = body.querySelector(workspaceRegions.leftPanel);
         const available = body.clientWidth - (left?.getBoundingClientRect().width ?? 0)
             - (splitter()?.getBoundingClientRect().width ?? 0);
         return [settings.minimum, Math.max(settings.minimum, Math.min(settings.maximum, available - settings.center))];
@@ -81,7 +93,7 @@ export function create(root, receiver) {
 
     root.addEventListener('focusin', event => { lastFocus = event.target; }, { signal: listeners.signal });
     root.addEventListener('pointerdown', event => {
-        const handle = event.target.closest('.mb-workspace-shell__right-splitter');
+        const handle = event.target.closest(workspaceRegions.rightSplitter);
         if (!handle || event.button !== 0 || !event.isPrimary || compact() || drag) return;
         event.preventDefault();
         handle.focus({ preventScroll: true });
@@ -113,7 +125,7 @@ export function create(root, receiver) {
     }
 
     root.addEventListener('keydown', async event => {
-        if (!event.target.matches('.mb-workspace-shell__right-splitter') || compact()) return;
+        if (!event.target.matches(workspaceRegions.rightSplitter) || compact()) return;
         const [minimum, maximum] = bounds();
         const step = event.shiftKey ? 50 : 10;
         const current = measuredWidth ?? panel().getBoundingClientRect().width;
@@ -136,7 +148,7 @@ export function create(root, receiver) {
         update(preferred, minimum, maximum, center, returnFocusId) {
             settings = { preferred, minimum, maximum, center, returnFocusId };
             if (pendingWidth === preferred) pendingWidth = null;
-            const left = body.querySelector('.mb-workspace-shell__left-panel');
+            const left = body.querySelector(workspaceRegions.leftPanel);
             if (left !== observedLeft) {
                 if (observedLeft) observer.unobserve(observedLeft);
                 if (left) observer.observe(left);

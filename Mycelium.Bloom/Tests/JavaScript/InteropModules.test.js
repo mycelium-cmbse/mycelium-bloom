@@ -1747,11 +1747,13 @@ async function showTestApp({ invokeMethodAsync = async () => {} } = {}) {
     globalThis.DOMParser = window.DOMParser;
     globalThis.DotNet = { createJSStreamReference: bytes => new TextDecoder().decode(bytes) };
 
-    // As in Bloom: the page of the app, with its frame and its bar, then its card, in the side panel of the workspace.
+    // As in Bloom: the page of the app, with its frame and its bar, then its card, in the side panel of the workspace, after
+    // an earlier question of the conversation.
     document.body.innerHTML = `<div class="mb-workspace-shell__body">
-        <aside class="mb-workspace-shell__left-panel"></aside>
+        <aside class="mb-workspace-shell__left-panel"><button class="test-navigation">Project</button></aside>
         <div class="mb-workspace-shell__main"></div>
         <aside class="mb-workspace-shell__right-panel">
+            <button class="test-question">Check the mass budget</button>
             <div class="mb-mcp-app-frame"><iframe></iframe><button class="mb-mcp-app-frame__back">Back</button></div>
             <button class="mb-mcp-app-frame__card">Trade-off</button>
         </aside>
@@ -1959,6 +1961,35 @@ test("an opened app goes back to the conversation by its Back button or by Escap
 
     await app.view.dispose();
     document.documentElement.classList.remove("dark");
+});
+
+test("an opened app keeps the focus off what it covers: Tab and Shift+Tab go round its bar and its frame", async () => {
+    playTopLayer();
+    const app = await showTestApp();
+    const [back, card, question, navigation] = [".mb-mcp-app-frame__back", ".mb-mcp-app-frame__card", ".test-question", ".test-navigation"]
+        .map(selector => document.querySelector(selector));
+    await app.send({ id: 2, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+    app.view.open();
+    await app.settle();
+
+    // Tab from the bar: the browser moves the focus on to the card, under the page.
+    card.focus();
+    assert.equal(document.activeElement, app.frame, "Tab from the bar goes on to the app.");
+
+    // Shift+Tab from the start of the app: the browser moves the focus back to the question, under the page.
+    question.focus();
+    assert.equal(document.activeElement, back, "Shift+Tab from the app goes back to the bar.");
+
+    // The page does not cover the navigation of the workspace.
+    navigation.focus();
+    assert.equal(document.activeElement, navigation);
+
+    // Folded back into its card, the app leaves the focus alone.
+    app.view.close();
+    question.focus();
+    assert.equal(document.activeElement, question);
+
+    await app.view.dispose();
 });
 
 test("an app stays in the conversation when the browser has no top layer", async () => {

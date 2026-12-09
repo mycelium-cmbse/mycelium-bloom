@@ -1,10 +1,9 @@
+// An opened app covers the content of the workspace and its side panel, between the header and the status bar: the regions
+// of the WorkspaceShell organism, which names them.
+import { workspaceRegions } from "../../Organisms/WorkspaceShell/WorkspaceShell.razor.js";
+
 // An app only shows what its tool gave it: no network, no file, and no script but its own.
 const contentSecurityPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
-
-// An opened app covers the content of the workspace and its side panel, between the header and the status bar: the regions
-// of the WorkspaceShell organism, whose own script finds them the same way.
-const workspaceBody = ".mb-workspace-shell__body";
-const workspaceContent = ":scope > .mb-workspace-shell__main";
 
 /**
  * Shows an MCP App in its frame and relays what it asks to Bloom.
@@ -44,6 +43,16 @@ export async function showApp(page, frame, html, toolInput, toolResult, componen
             close();
         }
     };
+    // The focus stays in the page while it is open: what the page covers is hidden from the user. The keys typed in the app
+    // never reach Bloom, so the page takes back the focus once it has left: Tab from the bar goes on to the app, and
+    // Shift+Tab from the app goes back to the bar.
+    const backButton = () => page.querySelector(".mb-mcp-app-frame__back");
+    const keepFocus = ({ target, relatedTarget }) => {
+        if (placement.covers(target)) {
+            const isFromBar = page.contains(relatedTarget) && relatedTarget !== frame;
+            (isFromBar ? frame : backButton())?.focus();
+        }
+    };
     const open = () => {
         if (!canOpen || displayMode === "fullscreen") {
             return;
@@ -52,8 +61,9 @@ export async function showApp(page, frame, html, toolInput, toolResult, componen
         page.showPopover();
         placement = followWorkspace(page);
         document.addEventListener("keydown", closeOnEscape);
+        document.addEventListener("focusin", keepFocus);
         setDisplayMode("fullscreen");
-        page.querySelector(".mb-mcp-app-frame__back")?.focus();
+        backButton()?.focus();
     };
     const close = () => {
         if (displayMode !== "fullscreen") {
@@ -62,6 +72,7 @@ export async function showApp(page, frame, html, toolInput, toolResult, componen
 
         placement.disconnect();
         document.removeEventListener("keydown", closeOnEscape);
+        document.removeEventListener("focusin", keepFocus);
         page.hidePopover();
         setDisplayMode("inline");
         // Its card, right after the page.
@@ -121,6 +132,7 @@ export async function showApp(page, frame, html, toolInput, toolResult, componen
             themeObserver.disconnect();
             placement?.disconnect();
             document.removeEventListener("keydown", closeOnEscape);
+            document.removeEventListener("focusin", keepFocus);
             return bridge.close();
         }
     };
@@ -129,11 +141,13 @@ export async function showApp(page, frame, html, toolInput, toolResult, componen
 /**
  * Places an opened page over the workspace content and its side panel, and keeps it there while their size changes.
  * @param {HTMLElement} page The opened page of an app.
- * @returns {ResizeObserver} What follows the workspace, to disconnect once the page is closed.
+ * @returns {{covers: Function, disconnect: Function}} What tells whether the page covers an element, and what stops following
+ * the workspace once the page is closed.
  */
 function followWorkspace(page) {
-    const body = page.closest(workspaceBody);
-    const content = body?.querySelector(workspaceContent);
+    const body = page.closest(workspaceRegions.body);
+    const content = body?.querySelector(`:scope > ${workspaceRegions.main}`);
+    const navigation = body?.querySelector(`:scope > ${workspaceRegions.leftPanel}`);
     const place = () => {
         const area = body?.getBoundingClientRect() ?? { top: 0, left: 0, right: window.innerWidth, height: window.innerHeight };
         const contentArea = content?.getBoundingClientRect();
@@ -147,7 +161,11 @@ function followWorkspace(page) {
     place();
     [body, content].filter(Boolean).forEach(region => observer.observe(region));
 
-    return observer;
+    return {
+        // All the workspace but its navigation, or the whole window outside a workspace.
+        covers: element => !page.contains(element) && (!body || (body.contains(element) && !navigation?.contains(element))),
+        disconnect: () => observer.disconnect()
+    };
 }
 
 /**
