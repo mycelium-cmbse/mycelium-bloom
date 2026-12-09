@@ -1,7 +1,143 @@
-.mb-mcp-app-frame {
+.mb-mcp-app-frame__view {
     display: block;
     width: 100%;
     border: 0;
+}
+
+/* A folded page stays hidden in the conversation until its card opens it: the browser shows it in its top layer, over the
+   workspace content, at the place that the script of the component gives it. */
+.mb-mcp-app-frame--folded {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    background: var(--background);
+    color: var(--foreground);
+}
+
+.mb-mcp-app-frame--folded:popover-open {
+    display: flex;
+    flex-direction: column;
+}
+
+/* The app fills the page, whatever the height it had in the conversation. */
+.mb-mcp-app-frame--folded .mb-mcp-app-frame__view {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.mb-mcp-app-frame__bar {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-8);
+    order: -1;
+    min-height: var(--spacing-44);
+    padding: var(--spacing-8) var(--spacing-16);
+    border-bottom: var(--border-width-default) solid var(--border);
+    background: var(--card);
+    font-size: var(--text-13);
+}
+
+.mb-mcp-app-frame__trail {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-6);
+    min-width: 0;
+    color: var(--muted-foreground);
+}
+
+.mb-mcp-app-frame__logo {
+    display: inline-flex;
+    color: var(--primary);
+}
+
+.mb-mcp-app-frame__name {
+    overflow: hidden;
+    color: var(--foreground);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mb-mcp-app-frame__bar ::deep .mb-mcp-app-frame__badge {
+    font-size: var(--text-10);
+}
+
+.mb-mcp-app-frame__bar ::deep .mb-mcp-app-frame__back {
+    margin-left: auto;
+}
+
+/* The card of a folded app, as the card of a document in a chat: an icon, the name of the app, and what a click does. */
+.mb-mcp-app-frame__card {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-12);
+    width: 100%;
+    padding: var(--spacing-10) var(--spacing-12);
+    border: var(--border-width-default) solid var(--border);
+    border-radius: var(--radius-12);
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease-out, background-color 0.15s ease-out;
+}
+
+.mb-mcp-app-frame__card:hover {
+    border-color: var(--primary);
+    background: var(--accent);
+}
+
+.mb-mcp-app-frame__card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: var(--spacing-2);
+}
+
+.mb-mcp-app-frame__card-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: var(--spacing-40);
+    height: var(--spacing-40);
+    border: var(--border-width-default) solid var(--border);
+    border-radius: var(--radius-8);
+    background: var(--muted);
+    color: var(--primary);
+}
+
+.mb-mcp-app-frame__card-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    min-width: 0;
+}
+
+.mb-mcp-app-frame__card-title {
+    overflow: hidden;
+    font-size: var(--text-13);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mb-mcp-app-frame__card-subtitle {
+    color: var(--muted-foreground);
+    font-size: var(--text-12);
+}
+
+.mb-mcp-app-frame__card-open {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--muted-foreground);
+}
+
+.mb-mcp-app-frame__card:hover .mb-mcp-app-frame__card-open {
+    color: var(--primary);
 }
 
 .mb-mcp-app-frame__problem {
@@ -11,4 +147,10 @@
     margin: 0;
     color: var(--destructive);
     font-size: var(--text-12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mb-mcp-app-frame__card {
+        transition: none;
+    }
 }

@@ -27,7 +27,7 @@
         }
     </header>
 
-    <div class="mb-hypha-panel__transcript" role="log" aria-label="Conversation with Hypha"
+    <div @ref="this.transcript" class="mb-hypha-panel__transcript" role="log" aria-label="Conversation with Hypha"
          aria-busy="@(this.ViewModel.IsAnswering ? "true" : "false")" data-testid="hypha-transcript">
         <div class="mb-hypha-panel__rows">
             @if (this.ViewModel.Items.Count == 0 && !this.ViewModel.IsLoadingHistory)

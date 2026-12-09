@@ -29,6 +29,8 @@ import { observeTrail, stopObserving } from "../../Components/UI/Organisms/Detai
 
 import { showApp } from "../../Components/UI/Molecules/McpAppFrame/McpAppFrame.razor.js";
 
+import { followAnswers } from "../../Components/UI/Organisms/HyphaPanel/HyphaPanel.razor.js";
+
 let dom;
 let animationFrameQueue;
 let nextAnimationFrameId;
@@ -1745,17 +1747,30 @@ async function showTestApp({ invokeMethodAsync = async () => {} } = {}) {
     globalThis.DOMParser = window.DOMParser;
     globalThis.DotNet = { createJSStreamReference: bytes => new TextDecoder().decode(bytes) };
 
-    const frame = document.body.appendChild(document.createElement("iframe"));
+    // As in Bloom: the page of the app, with its frame and its bar, then its card, in the side panel of the workspace, after
+    // an earlier question of the conversation.
+    document.body.innerHTML = `<div class="mb-workspace-shell__body">
+        <aside class="mb-workspace-shell__left-panel"><button class="test-navigation">Project</button></aside>
+        <div class="mb-workspace-shell__main"></div>
+        <aside class="mb-workspace-shell__right-panel">
+            <button class="test-question">Check the mass budget</button>
+            <div class="mb-mcp-app-frame"><iframe></iframe><button class="mb-mcp-app-frame__back">Back</button></div>
+            <button class="mb-mcp-app-frame__card">Trade-off</button>
+        </aside>
+    </div>`;
+    const page = document.querySelector(".mb-mcp-app-frame");
+    const frame = page.querySelector("iframe");
     const app = frame.contentWindow;
     const received = [];
     app.postMessage = message => received.push(message);
 
     const html = "<!doctype html><html><head><title>Batch review</title><script>start();</script></head><body></body></html>";
     const loadLibrary = () => import("../../wwwroot/lib/ext-apps/app-bridge.min.js");
-    const view = await showApp(frame, html, { batch: 1 }, { content: [{ type: "text", text: "3 changes" }] }, { invokeMethodAsync }, loadLibrary);
+    const view = await showApp(page, frame, html, { batch: 1 }, { content: [{ type: "text", text: "3 changes" }] }, { invokeMethodAsync }, loadLibrary);
     const settle = () => new Promise(resolve => setImmediate(resolve));
 
     const harness = {
+        page,
         frame,
         view,
         async send(message) {
@@ -1846,4 +1861,332 @@ test("an app follows its content height and the theme until it is disposed", asy
     await app.settle();
 
     assert.equal(app.notification("ui/notifications/host-context-changed").theme, "dark");
+});
+
+/**
+ * Plays the top layer of the browser, which jsdom does not have, and the regions of the workspace that an opened app covers.
+ * @returns {{isOpen: Function, resize: Function, observers: Array}} What tells whether a page is open, and changes the workspace.
+ */
+function playTopLayer() {
+    const openPages = new Set();
+    const observers = [];
+    let contentArea = { left: 56, width: 800 };
+    const areas = new Map([["mb-workspace-shell__body", () => ({ top: 48, left: 0, right: 1200, height: 800 })], ["mb-workspace-shell__main", () => contentArea]]);
+
+    window.HTMLElement.prototype.showPopover = function () { openPages.add(this); };
+    window.HTMLElement.prototype.hidePopover = function () { openPages.delete(this); };
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+        return areas.get(this.className)?.() ?? { top: 0, left: 0, right: 0, width: 0, height: 0 };
+    };
+    globalThis.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; this.regions = []; observers.push(this); }
+        observe(region) { this.regions.push(region); }
+        disconnect() { this.regions = []; }
+    };
+
+    return {
+        isOpen: page => openPages.has(page),
+        observers,
+        resize(area) {
+            contentArea = area;
+            observers.filter(observer => observer.regions.some(region => region.className === "mb-workspace-shell__main")).forEach(observer => observer.callback());
+        }
+    };
+}
+
+test("an app that asks for the full screen is folded, and covers the workspace content once the user opens it", async () => {
+    const calls = [];
+    const browser = playTopLayer();
+    const app = await showTestApp({ async invokeMethodAsync(...call) { calls.push(call); } });
+
+    await app.send({ id: 2, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+
+    assert.deepEqual(app.answer(1).result.hostContext.availableDisplayModes, ["inline", "fullscreen"]);
+    assert.deepEqual(calls, [["FoldAsync", "Batch review"]]);
+    assert.equal(app.answer(2), undefined, "The app must wait for the user.");
+
+    app.view.open();
+    await app.settle();
+
+    assert.equal(browser.isOpen(app.page), true);
+    assert.deepEqual([app.page.style.top, app.page.style.left, app.page.style.width, app.page.style.height], ["48px", "56px", "1144px", "800px"]);
+    assert.equal(document.activeElement, app.page.querySelector(".mb-mcp-app-frame__back"));
+    assert.deepEqual(app.answer(2).result, { mode: "fullscreen" });
+    assert.equal(app.notification("ui/notifications/host-context-changed").displayMode, "fullscreen");
+
+    // The navigation unfolds: the page follows the content. In a narrow workspace, it covers the side panel shown alone.
+    browser.resize({ left: 320, width: 536 });
+    assert.deepEqual([app.page.style.left, app.page.style.width], ["320px", "880px"]);
+    browser.resize({ left: 0, width: 0 });
+    assert.deepEqual([app.page.style.left, app.page.style.width], ["0px", "1200px"]);
+
+    await app.view.dispose();
+    assert.deepEqual(browser.observers.map(observer => observer.regions), [[]]);
+});
+
+test("an opened app goes back to the conversation by its Back button or by Escape, and opens again as it was", async () => {
+    const browser = playTopLayer();
+    const app = await showTestApp();
+    await app.send({ id: 2, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+    app.view.open();
+    await app.settle();
+
+    await app.send({ id: 3, method: "ui/request-display-mode", params: { mode: "inline" } });
+
+    assert.deepEqual(app.answer(3).result, { mode: "inline" });
+    assert.equal(browser.isOpen(app.page), false);
+    assert.equal(document.activeElement, document.querySelector(".mb-mcp-app-frame__card"), "The focus goes back to the card.");
+    assert.equal(app.notification("ui/notifications/host-context-changed").displayMode, "inline");
+
+    app.view.open();
+    app.view.open();
+    document.documentElement.classList.add("dark");
+    await app.settle();
+
+    assert.equal(browser.isOpen(app.page), true);
+    assert.equal(browser.observers.length, 2, "A page opened twice follows the workspace once.");
+    assert.deepEqual(app.notification("ui/notifications/host-context-changed"), { theme: "dark" }, "The theme must not change the display.");
+
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }));
+    assert.equal(browser.isOpen(app.page), true);
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+    await app.settle();
+
+    assert.equal(browser.isOpen(app.page), false);
+    assert.equal(app.notification("ui/notifications/host-context-changed").displayMode, "inline");
+
+    // Closed already: the Back button of the bar changes nothing.
+    app.view.close();
+    assert.equal(browser.isOpen(app.page), false);
+
+    await app.view.dispose();
+    document.documentElement.classList.remove("dark");
+});
+
+test("an opened app keeps the focus off what it covers: Tab and Shift+Tab go round its bar and its frame", async () => {
+    playTopLayer();
+    const app = await showTestApp();
+    const [back, card, question, navigation] = [".mb-mcp-app-frame__back", ".mb-mcp-app-frame__card", ".test-question", ".test-navigation"]
+        .map(selector => document.querySelector(selector));
+    await app.send({ id: 2, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+    app.view.open();
+    await app.settle();
+
+    // Tab from the bar: the browser moves the focus on to the card, under the page.
+    card.focus();
+    assert.equal(document.activeElement, app.frame, "Tab from the bar goes on to the app.");
+
+    // Shift+Tab from the start of the app: the browser moves the focus back to the question, under the page.
+    question.focus();
+    assert.equal(document.activeElement, back, "Shift+Tab from the app goes back to the bar.");
+
+    // The page does not cover the navigation of the workspace.
+    navigation.focus();
+    assert.equal(document.activeElement, navigation);
+
+    // Folded back into its card, the app leaves the focus alone.
+    app.view.close();
+    question.focus();
+    assert.equal(document.activeElement, question);
+
+    await app.view.dispose();
+});
+
+test("an app stays in the conversation when the browser has no top layer", async () => {
+    const calls = [];
+    const app = await showTestApp({ async invokeMethodAsync(...call) { calls.push(call); } });
+
+    await app.send({ id: 2, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+    app.view.open();
+
+    assert.deepEqual(app.answer(1).result.hostContext.availableDisplayModes, ["inline"]);
+    assert.deepEqual(app.answer(2).result, { mode: "inline" });
+    assert.deepEqual(calls, []);
+
+    await app.view.dispose();
+});
+
+const hyphaQuestion = "mb-hypha-panel__question";
+const hyphaAnswer = "mb-hypha-panel__answer";
+
+/**
+ * Renders the transcript of the Hypha panel with the layout that jsdom lacks: a view 300 px high with a 12 px padding, and
+ * rows stacked 10 px apart in the order of the conversation.
+ * @returns {object} The transcript, and what changes it as Blazor and the browser would.
+ */
+function createHyphaTranscript() {
+    document.body.innerHTML = `<div class="mb-hypha-panel__transcript" aria-busy="false" style="padding-top: 12px">
+        <div class="mb-hypha-panel__rows"></div></div>`;
+    globalThis.AbortController = window.AbortController;
+    const sizes = [];
+    globalThis.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; sizes.push(this); }
+        observe() {}
+        disconnect() { this.disconnected = true; }
+    };
+
+    const transcript = document.body.firstElementChild;
+    const rows = transcript.firstElementChild;
+    const heights = new WeakMap();
+    let viewHeight = 300;
+    let scrollTop = 0;
+    const rowTop = row => [...rows.children].slice(0, [...rows.children].indexOf(row)).reduce((top, child) => top + heights.get(child) + 10, 12);
+    const contentHeight = () => [...rows.children].reduce((height, child) => height + heights.get(child) + 10, 14);
+    const maximum = () => Math.max(0, contentHeight() - viewHeight);
+
+    Object.defineProperty(transcript, "clientHeight", { get: () => viewHeight });
+    Object.defineProperty(transcript, "scrollHeight", { get: () => Math.max(viewHeight, contentHeight()) });
+    Object.defineProperty(transcript, "scrollTop", { get: () => scrollTop, set: value => { scrollTop = Math.max(0, Math.min(value, maximum())); } });
+    transcript.getBoundingClientRect = () => ({ top: 0, bottom: viewHeight });
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+        const top = rowTop(this) - scrollTop;
+        return { top, bottom: top + heights.get(this) };
+    };
+
+    const resize = () => sizes.filter(observer => !observer.disconnected).forEach(observer => observer.callback([]));
+    const render = async () => {
+        await new Promise(resolve => setTimeout(resolve));
+        resize();
+    };
+    const create = (className, height) => {
+        const row = document.createElement(className.endsWith("__dots") ? "div" : "p");
+        row.className = className;
+        heights.set(row, height);
+        return row;
+    };
+
+    return {
+        transcript,
+        maximum,
+        /** @returns {number} The scroll that puts the top of the row at the top of the view. */
+        top: row => rowTop(row) - 12,
+        /** @returns {number} The scroll that puts the bottom of the row at the top of the view. */
+        bottom: row => rowTop(row) + heights.get(row) - 12,
+        /** @returns {Promise<HTMLElement>} A row added by Blazor, once laid out. */
+        async add(className, height) {
+            const row = create(className, height);
+            rows.append(row);
+            await render();
+            return row;
+        },
+        /** @returns {Promise<HTMLElement>} The question of the user, rendered with the dots while Hypha thinks. */
+        async send(height) {
+            const row = create(hyphaQuestion, height);
+            rows.append(row, create("mb-hypha-panel__dots", 20));
+            transcript.setAttribute("aria-busy", "true");
+            await render();
+            return row;
+        },
+        /** An app asks Hypha: the dots come, and no question. */
+        async ask() {
+            rows.append(create("mb-hypha-panel__dots", 20));
+            transcript.setAttribute("aria-busy", "true");
+            await render();
+        },
+        /** @returns {Promise<HTMLElement>} The first text of the answer, which takes the place of the dots. */
+        async answer(height) {
+            rows.querySelector(".mb-hypha-panel__dots").remove();
+            return this.add(hyphaAnswer, height);
+        },
+        async finish() {
+            transcript.setAttribute("aria-busy", "false");
+            await render();
+        },
+        grow(row, height) {
+            heights.set(row, height);
+            resize();
+        },
+        show(height) {
+            viewHeight = height;
+            resize();
+        },
+        /** The user scrolls the transcript by hand. */
+        scroll(gesture, to) {
+            transcript.dispatchEvent(new window.Event(gesture));
+            transcript.scrollTop = to;
+        }
+    };
+}
+
+test("the transcript follows an answer until its question reaches the top, then stays at the start of the answer", async () => {
+    const view = createHyphaTranscript();
+    await view.add(hyphaQuestion, 40);
+    await view.add(hyphaAnswer, 400);
+    const follow = followAnswers(view.transcript);
+    view.scroll("wheel", view.maximum());
+
+    const question = await view.send(40);
+    assert.equal(view.transcript.scrollTop, view.maximum(), "The question just sent shows, with the dots.");
+
+    const answer = await view.answer(100);
+    assert.equal(view.transcript.scrollTop, view.maximum(), "A short answer shows whole.");
+
+    view.grow(answer, 1000);
+    assert.equal(view.transcript.scrollTop, view.top(question), "The question reaches the top.");
+
+    view.grow(answer, 2000);
+    assert.equal(view.transcript.scrollTop, view.top(question), "The view stays at the start of the answer.");
+
+    follow.dispose();
+});
+
+test("a user who scrolls reads where they scrolled until the next question", async () => {
+    const view = createHyphaTranscript();
+    await view.add(hyphaQuestion, 40);
+    await view.add(hyphaAnswer, 400);
+    const follow = followAnswers(view.transcript);
+
+    await view.send(40);
+    const answer = await view.answer(100);
+    view.scroll("pointerdown", 0);
+    view.grow(answer, 1000);
+    assert.equal(view.transcript.scrollTop, 0);
+
+    await view.finish();
+    const next = await view.send(40);
+    const nextAnswer = await view.answer(1000);
+    assert.equal(view.transcript.scrollTop, view.top(next), "The next question is followed again.");
+
+    view.scroll("keydown", 0);
+    view.grow(nextAnswer, 2000);
+    assert.equal(view.transcript.scrollTop, 0);
+
+    follow.dispose();
+});
+
+test("the answer to an app is followed from the bottom of the app", async () => {
+    const view = createHyphaTranscript();
+    await view.add(hyphaQuestion, 40);
+    const app = await view.add("mb-mcp-app-frame", 500);
+    const follow = followAnswers(view.transcript);
+    await view.finish();
+
+    await view.ask();
+    await view.answer(1000);
+
+    assert.equal(view.transcript.scrollTop, view.bottom(app));
+
+    follow.dispose();
+});
+
+test("the panel shown again starts at its last question, and a disposed follow changes nothing", async () => {
+    const view = createHyphaTranscript();
+    await view.add(hyphaQuestion, 40);
+    await view.add(hyphaAnswer, 400);
+    const last = await view.add(hyphaQuestion, 40);
+    await view.add(hyphaAnswer, 400);
+    const follow = followAnswers(view.transcript);
+    assert.equal(view.transcript.scrollTop, view.top(last), "The panel opens at the last question.");
+
+    view.scroll("touchstart", 0);
+    view.show(0);
+    view.show(300);
+    assert.equal(view.transcript.scrollTop, view.top(last), "Shown again, the panel starts at the last question.");
+
+    follow.dispose();
+    view.transcript.scrollTop = 0;
+    await view.send(40);
+    view.show(0);
+    view.show(300);
+    assert.equal(view.transcript.scrollTop, 0);
 });

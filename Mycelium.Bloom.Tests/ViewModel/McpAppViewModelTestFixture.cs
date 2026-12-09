@@ -181,5 +181,44 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 this.logger.Verify(log => log.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
             }
         }
+
+        [Test]
+        public void VerifyAFoldedAppIsNamedByTheTitleOfItsPage()
+        {
+            var changes = new List<string>();
+            this.viewModel.PropertyChanged += (_, arguments) => changes.Add(arguments.PropertyName);
+            var foldedAtFirst = this.viewModel.FoldedTitle;
+
+            this.viewModel.Fold("Trade-off");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(foldedAtFirst, Is.Null, "An app is shown in the conversation until it asks for the full screen.");
+                Assert.That(this.viewModel.FoldedTitle, Is.EqualTo("Trade-off"));
+                Assert.That(changes, Is.EqualTo(new[] { nameof(IMcpAppViewModel.FoldedTitle) }));
+            }
+        }
+
+        [Test]
+        public void VerifyAFoldedAppWithoutATitleIsStillNamed()
+        {
+            this.viewModel.Fold("  ");
+
+            Assert.That(this.viewModel.FoldedTitle, Is.EqualTo(McpAppViewModel.UntitledApp));
+        }
+
+        [Test]
+        public void VerifyAnOpeningThatTheBrowserRefusesIsLoggedWithoutAProblem()
+        {
+            var failure = new InvalidOperationException("The popover is not connected");
+
+            this.viewModel.ReportDisplayChangeFailure("open", failure);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Problem, Is.Null, "The card stays, so that the user can try again.");
+                this.logger.Verify(log => log.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            }
+        }
     }
 }

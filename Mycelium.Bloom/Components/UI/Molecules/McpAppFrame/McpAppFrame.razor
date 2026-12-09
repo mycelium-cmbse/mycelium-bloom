@@ -11,8 +11,47 @@
 
 @if (this.ViewModel.Problem is null)
 {
-    @* No access to Bloom: the app runs without an origin of its own and only exchanges messages with the script of this component. *@
-    <iframe @attributes="this.AdditionalAttributes" @ref="this.frame" class="@(this.BuildRootCssClass("mb-mcp-app-frame"))" sandbox="allow-scripts"></iframe>
+    @* The page of the app: in the conversation, or, for an app that opens from its card, over the workspace content once
+       opened. Its frame never moves in the document, which would load the app again and lose what the user has done in it. *@
+    <div @attributes="this.AdditionalAttributes" @ref="this.page" popover="@(this.IsFolded ? "manual" : null)"
+         class="@(this.BuildRootCssClass("mb-mcp-app-frame", this.IsFolded ? "mb-mcp-app-frame--folded" : null))"
+         aria-label="@(this.IsFolded ? this.ViewModel.FoldedTitle : null)" role="@(this.IsFolded ? "region" : null)">
+        @* No access to Bloom: the app runs without an origin of its own and only exchanges messages with the script of this component. *@
+        <iframe @ref="this.frame" sandbox="allow-scripts" class="mb-mcp-app-frame__view"></iframe>
+
+        @if (this.IsFolded)
+        {
+            @* After the frame in the document, so that adding it does not touch the frame; shown above it. *@
+            <div class="mb-mcp-app-frame__bar" data-testid="mcp-app-bar">
+                <span class="mb-mcp-app-frame__trail">
+                    <span class="mb-mcp-app-frame__logo"><HyphaLogo /></span>
+                    <span>Hypha</span>
+                    <span class="mb-mcp-app-frame__separator" aria-hidden="true">/</span>
+                    <span class="mb-mcp-app-frame__name">@this.ViewModel.FoldedTitle</span>
+                </span>
+                <BbBadge Variant="BlazorBlueprint.Components.BadgeVariant.Secondary" Class="mb-mcp-app-frame__badge">MCP App</BbBadge>
+                <BbButton Type="BlazorBlueprint.Components.ButtonType.Button"
+                          Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                          Size="BlazorBlueprint.Components.ButtonSize.Small"
+                          Class="mb-mcp-app-frame__back" data-testid="mcp-app-back" OnClick="this.CloseAsync">
+                    <LucideIcon Name="minimize-2" Size="14" aria-hidden="true" />
+                    <span>Back to conversation</span>
+                </BbButton>
+            </div>
+        }
+    </div>
+
+    @if (this.IsFolded)
+    {
+        <button type="button" class="mb-mcp-app-frame__card" data-testid="mcp-app-open" @onclick="this.OpenAsync">
+            <span class="mb-mcp-app-frame__card-icon"><LucideIcon Name="app-window" Size="18" aria-hidden="true" /></span>
+            <span class="mb-mcp-app-frame__card-text">
+                <span class="mb-mcp-app-frame__card-title">@this.ViewModel.FoldedTitle</span>
+                <span class="mb-mcp-app-frame__card-subtitle">Interactive app · Click to open</span>
+            </span>
+            <span class="mb-mcp-app-frame__card-open"><LucideIcon Name="maximize-2" Size="14" aria-hidden="true" /></span>
+        </button>
+    }
 }
 else
 {

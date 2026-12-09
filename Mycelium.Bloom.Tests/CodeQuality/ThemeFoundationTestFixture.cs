@@ -104,6 +104,7 @@ namespace Mycelium.Bloom.Tests.CodeQuality
 
         private static readonly string[] RequiredLucideIconNames =
         [
+            "app-window",
             "arrow-right",
             "arrow-up",
             "check",
@@ -119,7 +120,9 @@ namespace Mycelium.Bloom.Tests.CodeQuality
             "link-2",
             "log-out",
             "maximize",
+            "maximize-2",
             "menu",
+            "minimize-2",
             "minus",
             "mouse-pointer-2",
             "move",

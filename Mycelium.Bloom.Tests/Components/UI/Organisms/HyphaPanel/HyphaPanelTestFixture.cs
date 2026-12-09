@@ -18,8 +18,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
 
     using Bunit;
 
+    using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.JSInterop;
 
     using Moq;
 
@@ -39,7 +42,13 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
 
         private static readonly string[] ToolCallsDone = ["true", "false"];
 
+        private const string FollowModule = "./Components/UI/Organisms/HyphaPanel/HyphaPanel.razor.js";
+
         private readonly Mock<IHyphaPanelViewModel> viewModel = new(MockBehavior.Strict);
+
+        private readonly BunitJSModuleInterop module;
+
+        private readonly BunitJSModuleInterop answerFollow;
 
         private IReadOnlyList<HyphaChatItem> items = [];
 
@@ -67,6 +76,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
             this.viewModel.Setup(model => model.Stop());
 
             this.Services.AddSingleton(this.viewModel.Object);
+
+            this.module = this.JSInterop.SetupModule(FollowModule);
+            this.answerFollow = this.module.SetupModule("followAnswers", _ => true);
+            this.answerFollow.SetupVoid("dispose").SetVoidResult();
         }
 
         [TearDown]
@@ -163,6 +176,44 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.HyphaPanel
             panel.Render(parameters => parameters.Add(component => component.IsHidden, true));
             panel.Render(parameters => parameters.Add(component => component.IsHidden, false));
             this.viewModel.Verify(model => model.OpenAsync(), Times.Exactly(2));
+        }
+
+        [Test]
+        public async Task VerifyTheTranscriptFollowsTheAnswersUntilThePanelLeaves()
+        {
+            var panel = this.Render<HyphaPanelComponent>();
+            panel.Render(parameters => parameters.Add(component => component.IsHidden, true));
+            var follows = this.module.Invocations["followAnswers"];
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(follows, Has.Count.EqualTo(1), "The follow starts once, at the first render.");
+                Assert.That(follows[0].Arguments[0], Is.TypeOf<ElementReference>(), "The transcript, the only element that the panel refers to.");
+                Assert.That(this.answerFollow.Invocations["dispose"], Is.Empty);
+            }
+
+            await panel.Instance.DisposeAsync();
+
+            Assert.That(this.answerFollow.Invocations["dispose"], Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void VerifyAFollowThatTheBrowserRefusesLeavesTheConversationAsItIs()
+        {
+            var logger = new Mock<ILogger<HyphaPanelComponent>>();
+            var browser = new Mock<IJSRuntime>();
+            browser.Setup(runtime => runtime.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>())).ThrowsAsync(new JSException("The module cannot load."));
+            this.Services.AddSingleton(logger.Object);
+            this.Services.AddSingleton(browser.Object);
+            this.items = [new HyphaChatItem(HyphaChatItemKind.Question, "Give me the dry mass")];
+
+            var panel = this.Render<HyphaPanelComponent>();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(panel.Find("[data-testid='hypha-question']").TextContent, Is.EqualTo("Give me the dry mass"));
+                logger.Verify(log => log.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<JSException>(), It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            }
         }
 
         [Test]
