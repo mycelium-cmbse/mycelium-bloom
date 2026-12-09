@@ -144,6 +144,31 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
+        public void VerifyAMessageOfTheAppGoesToHypha()
+        {
+            this.conversation.Setup(panel => panel.SendAppMessage("Fix the mass of the camera."));
+
+            var isSent = this.viewModel.SendMessage("Fix the mass of the camera.");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(isSent, Is.True);
+                this.conversation.Verify(panel => panel.SendAppMessage("Fix the mass of the camera."), Times.Once);
+            }
+        }
+
+        [Test]
+        public void VerifyAnEmptyMessageOfTheAppIsRefused()
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.SendMessage(" \n "), Is.False);
+                Assert.That(this.viewModel.SendMessage(null), Is.False);
+                this.conversation.Verify(panel => panel.SendAppMessage(It.IsAny<string>()), Times.Never);
+            }
+        }
+
+        [Test]
         public void VerifyAnAppThatTheBrowserCannotShowIsLoggedAndExplained()
         {
             var failure = new InvalidOperationException("No such module");

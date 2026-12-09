@@ -24,6 +24,11 @@ RUN test -s "/app/publish/Resources/Domain Libraries/Quantities and Units/Quanti
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
 
+# Takes the security fixes that Ubuntu released after the .NET image was built.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=build /app/publish .

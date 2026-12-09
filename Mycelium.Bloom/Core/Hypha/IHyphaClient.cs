@@ -27,6 +27,16 @@ namespace Mycelium.Bloom.Core.Hypha
         IAsyncEnumerable<HyphaUpdate> AskAsync(string question, HyphaContext context, CancellationToken cancellationToken);
 
         /// <summary>
+        /// Sends what an app asks Hypha, such as "Fix with Hypha", and streams the answer. The message is marked as coming
+        /// from an app, so that the conversation read back does not show it as a question of the user.
+        /// </summary>
+        /// <param name="message">The message of the app.</param>
+        /// <param name="context">The project, user and selection sent with the message.</param>
+        /// <param name="cancellationToken">Stops the answer.</param>
+        /// <returns>The steps of the answer, ending with <see cref="Model.Enum.HyphaUpdateKind.Finished" /> or an error.</returns>
+        IAsyncEnumerable<HyphaUpdate> SendAppMessageAsync(string message, HyphaContext context, CancellationToken cancellationToken);
+
+        /// <summary>
         /// Reads back the conversation Fabric keeps for one thread.
         /// </summary>
         /// <param name="threadId">The conversation identifier.</param>

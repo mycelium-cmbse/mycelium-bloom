@@ -45,6 +45,12 @@ namespace Mycelium.Bloom.Core.Hypha
         public const string AppActivityType = "mcp-apps";
 
         /// <summary>
+        /// The author name of a message sent by an app. Fabric keeps it in the history; it has no slash, because some
+        /// language model APIs refuse one in a name.
+        /// </summary>
+        public const string AppMessageAuthor = "mcp-app";
+
+        /// <summary>
         /// The message shown when Fabric sends something that is not an AG-UI answer.
         /// </summary>
         private const string UnreadableAnswer = "Fabric sent an answer that Bloom cannot read.";
@@ -107,17 +113,25 @@ namespace Mycelium.Bloom.Core.Hypha
             ArgumentException.ThrowIfNullOrWhiteSpace(question);
             ArgumentNullException.ThrowIfNull(context);
 
-            var input = new RunAgentInput
-            {
-                ThreadId = context.ThreadId,
-                RunId = Guid.NewGuid().ToString("N"),
-                Messages = [new AGUIUserMessage { Id = Guid.NewGuid().ToString("N"), Content = question }],
-                Tools = [],
-                Context = context.ToAGUIContext(),
-                ForwardedProperties = ShowsApps
-            };
+            return this.StreamAsync(CreateRun(new AGUIUserMessage { Id = Guid.CreateVersion7().ToString("N"), Content = question }, context), cancellationToken);
+        }
 
-            return this.StreamAsync(input, cancellationToken);
+        /// <summary>
+        /// Sends what an app asks Hypha, such as "Fix with Hypha", and streams the answer. The message is marked as coming
+        /// from an app, so that the conversation read back does not show it as a question of the user.
+        /// </summary>
+        /// <param name="message">The message of the app.</param>
+        /// <param name="context">The project, user and selection sent with the message.</param>
+        /// <param name="cancellationToken">Stops the answer.</param>
+        /// <returns>The steps of the answer, ending with <see cref="HyphaUpdateKind.Finished" /> or an error.</returns>
+        public IAsyncEnumerable<HyphaUpdate> SendAppMessageAsync(string message, HyphaContext context, CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(message);
+            ArgumentNullException.ThrowIfNull(context);
+
+            var appMessage = new AGUIUserMessage { Id = Guid.CreateVersion7().ToString("N"), Content = message, Name = AppMessageAuthor };
+
+            return this.StreamAsync(CreateRun(appMessage, context), cancellationToken);
         }
 
         /// <summary>
@@ -157,7 +171,27 @@ namespace Mycelium.Bloom.Core.Hypha
         }
 
         /// <summary>
-        /// Converts the AG-UI messages of a history to conversation steps, closing each answer.
+        /// Creates the AG-UI run of one message.
+        /// </summary>
+        /// <param name="message">The message of the user or of an app.</param>
+        /// <param name="context">The project, user and selection sent with the message.</param>
+        /// <returns>The run to post.</returns>
+        private static RunAgentInput CreateRun(AGUIUserMessage message, HyphaContext context)
+        {
+            return new RunAgentInput
+            {
+                ThreadId = context.ThreadId,
+                RunId = Guid.CreateVersion7().ToString("N"),
+                Messages = [message],
+                Tools = [],
+                Context = context.ToAGUIContext(),
+                ForwardedProperties = ShowsApps
+            };
+        }
+
+        /// <summary>
+        /// Converts the AG-UI messages of a history to conversation steps, closing each answer. The messages of the apps
+        /// are not shown: they only close the answer before them.
         /// </summary>
         /// <param name="messages">The messages of the history, oldest first.</param>
         /// <returns>The steps, oldest first.</returns>
@@ -171,12 +205,7 @@ namespace Mycelium.Bloom.Core.Hypha
                 switch (message)
                 {
                     case AGUIUserMessage user:
-                        if (updates.Count > 0)
-                        {
-                            updates.Add(new HyphaUpdate(HyphaUpdateKind.Finished));
-                        }
-
-                        updates.Add(new HyphaUpdate(HyphaUpdateKind.Question, user.Content.ToString()));
+                        AddUserMessage(updates, user);
                         break;
                     case AGUIReasoningMessage reasoning when !string.IsNullOrWhiteSpace(reasoning.Content):
                         updates.Add(new HyphaUpdate(HyphaUpdateKind.Reasoning, reasoning.Content));
@@ -207,6 +236,25 @@ namespace Mycelium.Bloom.Core.Hypha
             }
 
             return updates;
+        }
+
+        /// <summary>
+        /// Adds a message sent to Hypha to the steps of a history: it closes the answer before it, and shows as a question unless
+        /// an app sent it.
+        /// </summary>
+        /// <param name="updates">The steps read so far, oldest first.</param>
+        /// <param name="message">The message of the user or of an app.</param>
+        private static void AddUserMessage(List<HyphaUpdate> updates, AGUIUserMessage message)
+        {
+            if (updates.Count > 0)
+            {
+                updates.Add(new HyphaUpdate(HyphaUpdateKind.Finished));
+            }
+
+            if (!string.Equals(message.Name, AppMessageAuthor, StringComparison.Ordinal))
+            {
+                updates.Add(new HyphaUpdate(HyphaUpdateKind.Question, message.Content.ToString()));
+            }
         }
 
         /// <summary>

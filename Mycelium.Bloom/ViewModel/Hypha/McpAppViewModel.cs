@@ -33,7 +33,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>The conversation that shows the app.</summary>
         private readonly IHyphaPanelViewModel conversation;
 
-        /// <summary>The logger of the apps that the browser cannot show.</summary>
+        /// <summary>The logger of an app that the browser cannot show.</summary>
         private readonly ILogger<McpAppViewModel> logger;
 
         /// <summary>
@@ -42,7 +42,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="app">The app, as the tool of Fabric gave it.</param>
         /// <param name="client">The client that reads the app and calls its tools.</param>
         /// <param name="conversation">The conversation that shows the app.</param>
-        /// <param name="logger">The logger of the apps that the browser cannot show.</param>
+        /// <param name="logger">The logger of an app that the browser cannot show.</param>
         public McpAppViewModel(HyphaApp app, IFabricAppClient client, IHyphaPanelViewModel conversation, ILogger<McpAppViewModel> logger)
         {
             ArgumentNullException.ThrowIfNull(app);
@@ -93,6 +93,19 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         public void UpdateContext(string text)
         {
             this.conversation.SetAppContext(this.App, text);
+        }
+
+        /// <inheritdoc />
+        public bool SendMessage(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return false;
+            }
+
+            this.conversation.SendAppMessage(message);
+
+            return true;
         }
 
         /// <inheritdoc />
