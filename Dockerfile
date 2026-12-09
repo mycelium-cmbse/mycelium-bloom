@@ -24,6 +24,10 @@ RUN test -s "/app/publish/Resources/Domain Libraries/Quantities and Units/Quanti
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
 
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --only-upgrade libc6 libc-bin \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=build /app/publish .
