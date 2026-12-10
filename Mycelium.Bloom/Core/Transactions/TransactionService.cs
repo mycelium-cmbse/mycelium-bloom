@@ -9,9 +9,12 @@
 
 namespace Mycelium.Bloom.Core.Transactions
 {
+    using System.Threading.Channels;
+
     using ErrorOr;
 
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Model;
     using Mycelium.SDK.REST;
 
     using ReactiveUI;
@@ -19,7 +22,7 @@ namespace Mycelium.Bloom.Core.Transactions
     using Commit = SysML2.NET.PSM.DTO.Commit;
 
     /// <summary>Adds the active workspace target to SDK submissions without owning pending edits or model publication.</summary>
-    public sealed class TransactionService : ReactiveObject, ITransactionService, IDisposable
+    public sealed class TransactionService : ReactiveObject, ITransactionService, IDisposable, IAsyncDisposable
     {
         /// <summary>The authority for the active workspace target.</summary>
         private readonly IWorkspaceContextService workspace;
@@ -27,20 +30,11 @@ namespace Mycelium.Bloom.Core.Transactions
         /// <summary>The SDK owner of commit construction and submission.</summary>
         private readonly ICommitService commits;
 
-        /// <summary>Serializes in-flight count changes and their reactive publication.</summary>
-        private readonly object gate = new();
+        /// <summary>The native counted queue consumed exclusively by the processing loop.</summary>
+        private readonly Channel<Submission> queue = Channel.CreateUnbounded<Submission>(new UnboundedChannelOptions { AllowSynchronousContinuations = true });
 
-        /// <summary>Allows only one SDK submission at a time for this circuit.</summary>
-        private readonly SemaphoreSlim submissionGate = new(1, 1);
-
-        /// <summary>Completes once shutdown has been requested and all accepted calls have left.</summary>
-        private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        /// <summary>The number of accepted calls, including those waiting to submit.</summary>
-        private int submissions;
-
-        /// <summary>Prevents new submissions and publication after the circuit scope ends.</summary>
-        private bool isDisposed;
+        /// <summary>The lifetime of the single sequential processing loop.</summary>
+        private readonly Task processing;
 
         /// <summary>Gets whether at least one submission is still in progress.</summary>
         public bool IsCommitting
@@ -57,6 +51,7 @@ namespace Mycelium.Bloom.Core.Transactions
         {
             this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
             this.commits = commits ?? throw new ArgumentNullException(nameof(commits));
+            this.processing = this.ProcessQueueAsync();
         }
 
         /// <summary>Forwards one submission and returns its result without clearing changes or publishing model notifications.</summary>
@@ -73,61 +68,23 @@ namespace Mycelium.Bloom.Core.Transactions
                 return Error.Validation(ErrorCodes.Validation, "Open a project and branch before submitting model edits.");
             }
 
-            this.BeginSubmission();
-            var entered = false;
-
-            try
-            {
-                await this.submissionGate.WaitAsync().ConfigureAwait(false);
-                entered = true;
-                Task<ErrorOr<Commit>> submission;
-
-                lock (this.gate)
-                {
-                    ObjectDisposedException.ThrowIf(this.isDisposed, this);
-                    this.IsCommitting = true;
-                    ObjectDisposedException.ThrowIf(this.isDisposed, this);
-
-                    if (!ReferenceEquals(target, this.workspace.ActiveBranch))
-                    {
-                        return Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
-                    }
-
-                    submission = this.commits.CommitAsync(target.ProjectId, target.BranchId, changes, description);
-                }
-
-                return await submission.ConfigureAwait(false);
-            }
-            finally
-            {
-                if (entered)
-                {
-                    this.submissionGate.Release();
-                }
-
-                this.EndSubmission();
-            }
+            var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ObjectDisposedException.ThrowIf(!this.queue.Writer.TryWrite(new Submission(target, changes, description, completion)), this);
+            return await completion.Task.ConfigureAwait(false);
         }
 
-        /// <summary>Stops accepting work and releases synchronization after all accepted calls leave.</summary>
+        /// <summary>Closes admission without blocking an in-flight SDK call.</summary>
         public void Dispose()
         {
-            lock (this.gate)
-            {
-                if (this.isDisposed)
-                {
-                    return;
-                }
+            this.queue.Writer.TryComplete();
+            this.IsCommitting = false;
+        }
 
-                this.isDisposed = true;
-                this.IsCommitting = false;
-
-                if (this.submissions == 0)
-                {
-                    this.submissionGate.Dispose();
-                    this.stopped.TrySetResult();
-                }
-            }
+        /// <summary>Closes admission and asynchronously waits for the processing loop to leave the SDK boundary.</summary>
+        /// <returns>The completion of the sequential processing loop.</returns>
+        public ValueTask DisposeAsync()
+        {
+            return new ValueTask(this.StopAsync());
         }
 
         /// <summary>Stops admission and asynchronously waits for accepted submissions to finish cleanup.</summary>
@@ -135,37 +92,56 @@ namespace Mycelium.Bloom.Core.Transactions
         public Task StopAsync()
         {
             this.Dispose();
-            return this.stopped.Task;
+            return this.processing;
         }
 
-        /// <summary>Reserves the submission lifetime before notifying observers or awaiting the SDK.</summary>
-        /// <exception cref="ObjectDisposedException">The circuit scope has ended.</exception>
-        private void BeginSubmission()
+        /// <summary>Processes queued actions in order without holding synchronization across SDK calls or notifications.</summary>
+        /// <returns>The completion of all accepted result deliveries after the queue closes.</returns>
+        private async Task ProcessQueueAsync()
         {
-            lock (this.gate)
+            await foreach (var submission in this.queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                ObjectDisposedException.ThrowIf(this.isDisposed, this);
-                this.submissions++;
-            }
-        }
-
-        /// <summary>Completes one accepted call without publishing after circuit disposal.</summary>
-        private void EndSubmission()
-        {
-            lock (this.gate)
-            {
-                this.submissions--;
-
-                if (!this.isDisposed)
+                try
                 {
-                    this.IsCommitting = this.submissions > 0;
+                    submission.Completion.TrySetResult(await this.ProcessSubmissionAsync(submission).ConfigureAwait(false));
                 }
-                else if (this.submissions == 0)
+                catch (Exception exception)
                 {
-                    this.submissionGate.Dispose();
-                    this.stopped.TrySetResult();
+                    submission.Completion.TrySetException(exception);
                 }
             }
         }
+
+        /// <summary>Submits one captured action and projects the remaining work before delivering its result.</summary>
+        /// <param name="submission">The queued action whose target must still be current.</param>
+        /// <returns>The SDK result or a conflict when the workspace changed.</returns>
+        /// <exception cref="ObjectDisposedException">Admission closed before the SDK call began.</exception>
+        private async Task<ErrorOr<Commit>> ProcessSubmissionAsync(Submission submission)
+        {
+            try
+            {
+                ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false), this);
+                this.IsCommitting = true;
+                ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false), this);
+
+                return ReferenceEquals(submission.Target, this.workspace.ActiveBranch)
+                    ? await this.commits.CommitAsync(submission.Target.ProjectId, submission.Target.BranchId, submission.Changes, submission.Description).ConfigureAwait(false)
+                    : Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
+            }
+            finally
+            {
+                if (await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false))
+                {
+                    this.IsCommitting = this.queue.Reader.Count > 0;
+                }
+            }
+        }
+
+        /// <summary>Captures one caller-owned action and the result awaited by its caller.</summary>
+        /// <param name="Target">The immutable workspace opening captured at admission.</param>
+        /// <param name="Changes">The caller-owned SDK change set.</param>
+        /// <param name="Description">The commit description.</param>
+        /// <param name="Completion">The result delivery for this action only.</param>
+        private sealed record Submission(WorkspaceBranch Target, ChangeSet Changes, string Description, TaskCompletionSource<ErrorOr<Commit>> Completion);
     }
 }

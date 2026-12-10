@@ -34,6 +34,8 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
     {
         private static readonly bool[] ExpectedBusyStates = [false, true, false];
 
+        private static readonly string[] ExpectedSubmissionOrder = ["First", "Second", "Third"];
+
         [TestCase(1)]
         [TestCase(3)]
         public async Task VerifySubmitAsyncForwardsOneActionAsOneCommit(int edits)
@@ -112,7 +114,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(result.Errors, Is.EqualTo(new[] { rejection }));
+                Assert.That(result.Errors, Is.EqualTo([rejection]));
                 Assert.That(result.FirstError.Metadata, Is.SameAs(rejection.Metadata));
                 Assert.That(changes.Count, Is.EqualTo(1));
                 Assert.That(service.IsCommitting, Is.False);
@@ -288,6 +290,108 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
 
             Assert.That(async () => await service.SubmitAsync(new ChangeSet(), "Disposed"), Throws.TypeOf<ObjectDisposedException>());
             Assert.That(service.IsCommitting, Is.False);
+            commits.VerifyNoOtherCalls();
+        }
+
+        [Test]
+        public async Task VerifySubmitAsyncProcessesPendingActionsInOrder()
+        {
+            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
+            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
+            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var commits = new Mock<ICommitService>(MockBehavior.Strict);
+            var firstCompletion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var order = new List<string>();
+            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, It.IsAny<ChangeSet>(), It.IsAny<string>(), CancellationToken.None))
+                .Returns((Guid _, Guid _, ChangeSet _, string description, CancellationToken _) =>
+                {
+                    order.Add(description);
+                    return description == "First" ? firstCompletion.Task : Task.FromResult<ErrorOr<Commit>>(new Commit());
+                });
+            using var service = new TransactionService(workspace.Object, commits.Object);
+            var busy = new List<bool>();
+            using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(busy.Add);
+
+            var first = service.SubmitAsync(new ChangeSet(), "First");
+            var second = service.SubmitAsync(new ChangeSet(), "Second");
+            var third = service.SubmitAsync(new ChangeSet(), "Third");
+
+            try
+            {
+                Assert.That(order, Has.Count.EqualTo(1));
+            }
+            finally
+            {
+                firstCompletion.TrySetResult(new Commit());
+            }
+            await Task.WhenAll(first, second, third);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(order, Is.EqualTo(ExpectedSubmissionOrder));
+                Assert.That(busy, Is.EqualTo(ExpectedBusyStates));
+                Assert.That(service.IsCommitting, Is.False);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifySubmitAsyncContinuesAfterSdkFailure(bool cancelled)
+        {
+            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
+            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
+            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var commits = new Mock<ICommitService>(MockBehavior.Strict);
+            var changes = new ChangeSet();
+            Exception failure = cancelled ? new OperationCanceledException() : new InvalidOperationException();
+            var expected = new Commit { Id = Guid.NewGuid() };
+            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Throws(failure);
+            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Second", CancellationToken.None)).ReturnsAsync(expected);
+            using var service = new TransactionService(workspace.Object, commits.Object);
+
+            await Assert.ThatAsync(async () => await service.SubmitAsync(changes, "First"), Throws.TypeOf(failure.GetType()));
+            var result = await service.SubmitAsync(changes, "Second");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Value, Is.SameAs(expected));
+                Assert.That(service.IsCommitting, Is.False);
+            }
+            commits.Verify(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Second", CancellationToken.None), Times.Once);
+        }
+
+        [Test]
+        public async Task VerifyDisposeAsyncWaitsForActiveSubmissionAndRejectsQueuedWork()
+        {
+            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
+            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
+            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var commits = new Mock<ICommitService>(MockBehavior.Strict);
+            var changes = new ChangeSet();
+            var expected = new Commit { Id = Guid.NewGuid() };
+            var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
+            using var service = new TransactionService(workspace.Object, commits.Object);
+            var first = service.SubmitAsync(changes, "First");
+            var queued = service.SubmitAsync(new ChangeSet(), "Queued");
+
+            var stopped = service.DisposeAsync().AsTask();
+
+            try
+            {
+                Assert.That(stopped.IsCompleted, Is.False);
+            }
+            finally
+            {
+                completion.TrySetResult(expected);
+            }
+            var result = await first;
+            await Assert.ThatAsync(async () => await queued, Throws.TypeOf<ObjectDisposedException>());
+            await stopped;
+            await Assert.ThatAsync(async () => await service.DisposeAsync(), Throws.Nothing);
+
+            Assert.That(result.Value, Is.SameAs(expected));
+            commits.Verify(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None), Times.Once);
             commits.VerifyNoOtherCalls();
         }
     }
