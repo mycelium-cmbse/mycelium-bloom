@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mycelium-cmbse-bloom
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: mycelium-bloom
+
+resources:
+  - bloom.yaml
+  - nginx.yaml
+  - route.yaml
+  - network-policies.yaml
+
+images:
+  - name: ghcr.io/mycelium-cmbse/mycelium-bloom
+    newTag: latest
+  - name: docker.io/nginxinc/nginx-unprivileged
+    newTag: 1.30-alpine
+
+configMapGenerator:
+  - name: bloom-settings
+    literals:
+      - PUBLIC_HOST=mycelium-bloom.apps.ocp4.innershift.sodigital.io
+      - POD_NETWORK_CIDR=10.128.0.0/14
+  - name: bloom-nginx
+    files:
+      - nginx.conf
+
+replacements:
+  - source:
+      kind: ConfigMap
+      name: bloom-settings
+      fieldPath: data.PUBLIC_HOST
+    targets:
+      - select:
+          kind: Route
+          name: bloom
+        fieldPaths:
+          - spec.host
+      - select:
+          kind: Deployment
+          name: bloom
+        fieldPaths:
+          - spec.template.spec.containers.[name=bloom].startupProbe.httpGet.httpHeaders.[name=Host].value
+          - spec.template.spec.containers.[name=bloom].readinessProbe.httpGet.httpHeaders.[name=Host].value
+          - spec.template.spec.containers.[name=bloom].livenessProbe.httpGet.httpHeaders.[name=Host].value

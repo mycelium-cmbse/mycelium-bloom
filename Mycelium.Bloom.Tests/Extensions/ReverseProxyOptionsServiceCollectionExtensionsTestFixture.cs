@@ -77,6 +77,51 @@ namespace Mycelium.Bloom.Tests.Extensions
             Assert.That(exception.Message, Does.Contain("ReverseProxy:KnownProxy"));
         }
 
+        [TestCase("10.128.0.0/14")]
+        [TestCase("fd00:10::/64")]
+        public void VerifyAddReverseProxyOptionsAddsConfiguredNetwork(string knownNetwork)
+        {
+            using var provider = CreateProvider(null, knownNetwork);
+
+            Assert.That(() => provider.GetRequiredService<IStartupValidator>().Validate(), Throws.Nothing);
+
+            var options = provider.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+
+            Assert.That(options.KnownIPNetworks, Does.Contain(System.Net.IPNetwork.Parse(knownNetwork)));
+            Assert.That(options.KnownIPNetworks, Has.Count.EqualTo(new ForwardedHeadersOptions().KnownIPNetworks.Count + 1));
+        }
+
+        [TestCase("invalid-network")]
+        [TestCase("10.128.0.0")]
+        [TestCase("10.128.0.0/33")]
+        public void VerifyAddReverseProxyOptionsRejectsInvalidNetworkAtStartup(string knownNetwork)
+        {
+            using var provider = CreateProvider(null, knownNetwork);
+            var validator = provider.GetRequiredService<IStartupValidator>();
+
+            var exception = Assert.Throws<OptionsValidationException>(() => validator.Validate());
+
+            Assert.That(exception.Message, Does.Contain("ReverseProxy:KnownNetwork"));
+        }
+
+        [TestCase("10.129.4.7", "https")]
+        [TestCase("10.132.0.1", "http")]
+        public async Task VerifyAddReverseProxyOptionsOnlyAcceptsForwardingFromTrustedNetwork(string remoteAddress, string expectedScheme)
+        {
+            using var provider = CreateProvider(null, "10.128.0.0/14");
+            var options = provider.GetRequiredService<IOptions<ForwardedHeadersOptions>>();
+            var middleware = new ForwardedHeadersMiddleware(_ => Task.CompletedTask, NullLoggerFactory.Instance, options);
+            var context = new DefaultHttpContext();
+            context.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
+            context.Request.Scheme = "http";
+            context.Request.Headers[ForwardedHeadersDefaults.XForwardedForHeaderName] = "198.51.100.20";
+            context.Request.Headers[ForwardedHeadersDefaults.XForwardedProtoHeaderName] = "https";
+
+            await middleware.Invoke(context);
+
+            Assert.That(context.Request.Scheme, Is.EqualTo(expectedScheme));
+        }
+
         [TestCase("192.0.2.10", "https")]
         [TestCase("192.0.2.11", "http")]
         public async Task VerifyAddReverseProxyOptionsOnlyAcceptsForwardingFromTrustedProxy(
@@ -131,12 +176,13 @@ namespace Mycelium.Bloom.Tests.Extensions
             Assert.That(() => services.AddReverseProxyOptions(null), Throws.ArgumentNullException);
         }
 
-        private static ServiceProvider CreateProvider(string knownProxy)
+        private static ServiceProvider CreateProvider(string knownProxy, string knownNetwork = null)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string>
                 {
-                    ["ReverseProxy:KnownProxy"] = knownProxy
+                    ["ReverseProxy:KnownProxy"] = knownProxy,
+                    ["ReverseProxy:KnownNetwork"] = knownNetwork
                 })
                 .Build();
             var services = new ServiceCollection();
