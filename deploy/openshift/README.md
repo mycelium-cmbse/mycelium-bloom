@@ -60,11 +60,42 @@ The certificate Secret `bloom-tls` is created by hand and never committed.
    ```
    The first must return `200` and a `Strict-Transport-Security` header; Bloom only sends that header when it trusts nginx's `X-Forwarded-Proto: https`, so its presence proves the proxy chain is correct. The second must redirect to `https://`. Then open the site in a browser and open a project: the page must stay interactive, which requires the WebSocket to pass.
 
+## Let's Encrypt certificate with certbot
+
+Let's Encrypt validates the host name by fetching `http://<PUBLIC_HOST>/.well-known/acme-challenge/<token>` from the internet; the Route redirects it to HTTPS and nginx answers it from `/tmp/acme` in its own pod. Certificates last 90 days and Let's Encrypt sends no expiry reminders: renew every 60 days by repeating steps 2–4. Check the current expiry with `oc get secret bloom-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -enddate`.
+
+In Git Bash, run `export MSYS_NO_PATHCONV=1` first so container paths are not rewritten as Windows paths.
+
+1. **Once:** `podman volume create certbot`. The volume keeps the Let's Encrypt account and certificates between renewals.
+
+2. **Request the certificate.** Add `--dry-run` to rehearse against the Let's Encrypt staging service first; failed real attempts count against rate limits. The first run asks for an e-mail address and acceptance of the terms.
+   ```bash
+   HOST=mycelium-bloom.apps.ocp4.innershift.sodigital.io
+   podman run -it --rm -v certbot:/etc/letsencrypt docker.io/certbot/certbot certonly --manual --preferred-challenges http -d "$HOST"
+   ```
+
+3. **Publish the challenge.** certbot prints a line of data and a URL ending in a token, then waits: do not press Enter yet. In a second terminal, write the data into nginx and check it is served:
+   ```bash
+   oc exec deploy/bloom-nginx -- sh -c 'mkdir -p /tmp/acme/.well-known/acme-challenge && printf %s "<data>" > /tmp/acme/.well-known/acme-challenge/<token>'
+   curl -sL http://mycelium-bloom.apps.ocp4.innershift.sodigital.io/.well-known/acme-challenge/<token>
+   ```
+   When `curl` prints the data, press Enter in certbot. The file is lost if the nginx pod restarts in between; write it again. With more than one nginx replica, write it into every pod.
+
+4. **Install it.**
+   ```bash
+   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST/fullchain.pem > fullchain.pem
+   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST/privkey.pem > privkey.pem
+   oc create secret tls bloom-tls --cert=fullchain.pem --key=privkey.pem --dry-run=client -o yaml | oc apply -f -
+   oc rollout restart deployment/bloom-nginx
+   rm fullchain.pem privkey.pem
+   ```
+   `curl -sI https://$HOST/` now succeeds without `-k`.
+
 ## Day-to-day operations
 
 - **Upgrade Bloom.** With `newTag: latest`, publishing a stable release moves the tag but does not touch the cluster: run `oc rollout restart deployment/bloom` to pull it. With a pinned tag, change `newTag`, then `oc apply -k deploy/openshift`. Connected users see Blazor's reconnect prompt and must reload.
 - **Roll back.** `latest` cannot be rolled back, because it already names the new image: pin `newTag` to the previous release and apply. With a pinned tag, `oc rollout undo deployment/bloom`, then restore the previous `newTag` in Git so the next apply does not redo the upgrade.
-- **Renew the certificate.** Replace the Secret and restart nginx, which reads the certificate only at start-up:
+- **Renew the certificate.** For Let's Encrypt, follow [the certbot steps](#lets-encrypt-certificate-with-certbot). Otherwise replace the Secret and restart nginx, which reads the certificate only at start-up:
   ```bash
   oc create secret tls bloom-tls --cert=fullchain.pem --key=privkey.pem --dry-run=client -o yaml | oc apply -f -
   oc rollout restart deployment/bloom-nginx
