@@ -62,34 +62,54 @@ The certificate Secret `bloom-tls` is created by hand and never committed.
 
 ## Let's Encrypt certificate with certbot
 
-Let's Encrypt validates the host name by fetching `http://<PUBLIC_HOST>/.well-known/acme-challenge/<token>` from the internet; the Route redirects it to HTTPS and nginx answers it from `/tmp/acme` in its own pod. Certificates last 90 days and Let's Encrypt sends no expiry reminders: renew every 60 days by repeating steps 2–4. Check the current expiry with `oc get secret bloom-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -enddate`.
+Let's Encrypt validates the host name by fetching `http://<PUBLIC_HOST>/.well-known/acme-challenge/<token>` from the internet; the Route redirects it to HTTPS and nginx answers it from `/tmp/acme` in its own pod. Certificates last 90 days and Let's Encrypt sends no expiry reminders: renew every 60 days by repeating steps 2–4.
 
-In Git Bash, run `export MSYS_NO_PATHCONV=1` first so container paths are not rewritten as Windows paths.
+Each step is given for bash (Linux, macOS) and Windows PowerShell; run them from a folder outside the repository. `docker` works in place of `podman`. In Git Bash, use the bash commands after `export MSYS_NO_PATHCONV=1`, and prefix the interactive certbot command with `winpty`.
 
 1. **Once:** `podman volume create certbot`. The volume keeps the Let's Encrypt account and certificates between renewals.
 
 2. **Request the certificate.** Add `--dry-run` to rehearse against the Let's Encrypt staging service first; failed real attempts count against rate limits. The first run asks for an e-mail address and acceptance of the terms.
    ```bash
-   HOST=mycelium-bloom.apps.ocp4.innershift.sodigital.io
-   podman run -it --rm -v certbot:/etc/letsencrypt docker.io/certbot/certbot certonly --manual --preferred-challenges http -d "$HOST"
+   HOST_NAME=mycelium-bloom.apps.ocp4.innershift.sodigital.io
+   podman run -it --rm -v certbot:/etc/letsencrypt docker.io/certbot/certbot certonly --manual --preferred-challenges http -d "$HOST_NAME"
+   ```
+   ```powershell
+   $HostName = 'mycelium-bloom.apps.ocp4.innershift.sodigital.io'
+   podman run -it --rm -v certbot:/etc/letsencrypt docker.io/certbot/certbot certonly --manual --preferred-challenges http -d $HostName
    ```
 
 3. **Publish the challenge.** certbot prints a line of data and a URL ending in a token, then waits: do not press Enter yet. In a second terminal, write the data into nginx and check it is served:
    ```bash
-   oc exec deploy/bloom-nginx -- sh -c 'mkdir -p /tmp/acme/.well-known/acme-challenge && printf %s "<data>" > /tmp/acme/.well-known/acme-challenge/<token>'
-   curl -sL http://mycelium-bloom.apps.ocp4.innershift.sodigital.io/.well-known/acme-challenge/<token>
+   HOST_NAME=mycelium-bloom.apps.ocp4.innershift.sodigital.io
+   TOKEN='<token, the last part of the URL>'
+   DATA='<data>'
+   oc exec deploy/bloom-nginx -- sh -c "mkdir -p /tmp/acme/.well-known/acme-challenge && printf %s $DATA > /tmp/acme/.well-known/acme-challenge/$TOKEN"
+   curl -skL "http://$HOST_NAME/.well-known/acme-challenge/$TOKEN"
+   ```
+   ```powershell
+   $HostName = 'mycelium-bloom.apps.ocp4.innershift.sodigital.io'
+   $Token = '<token, the last part of the URL>'
+   $Data = '<data>'
+   oc exec deploy/bloom-nginx -- sh -c "mkdir -p /tmp/acme/.well-known/acme-challenge && printf %s $Data > /tmp/acme/.well-known/acme-challenge/$Token"
+   curl.exe -skL "http://$HostName/.well-known/acme-challenge/$Token"
    ```
    When `curl` prints the data, press Enter in certbot. The file is lost if the nginx pod restarts in between; write it again. With more than one nginx replica, write it into every pod.
 
-4. **Install it.**
+4. **Install it.** certbot stores the files as links inside the volume; read them through a container, which follows the links. PowerShell copies them through a mounted folder because its `>` would re-encode them.
    ```bash
-   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST/fullchain.pem > fullchain.pem
-   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST/privkey.pem > privkey.pem
+   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST_NAME/fullchain.pem > fullchain.pem
+   podman run --rm -v certbot:/le --entrypoint cat docker.io/certbot/certbot /le/live/$HOST_NAME/privkey.pem > privkey.pem
    oc create secret tls bloom-tls --cert=fullchain.pem --key=privkey.pem --dry-run=client -o yaml | oc apply -f -
    oc rollout restart deployment/bloom-nginx
    rm fullchain.pem privkey.pem
    ```
-   `curl -sI https://$HOST/` now succeeds without `-k`.
+   ```powershell
+   podman run --rm -v certbot:/le -v "${PWD}:/out" --entrypoint sh docker.io/certbot/certbot -c "cp -L /le/live/$HostName/fullchain.pem /le/live/$HostName/privkey.pem /out/"
+   oc create secret tls bloom-tls --cert=fullchain.pem --key=privkey.pem --dry-run=client -o yaml | oc apply -f -
+   oc rollout restart deployment/bloom-nginx
+   Remove-Item fullchain.pem, privkey.pem
+   ```
+   The site now passes `curl -sI https://<PUBLIC_HOST>/` without `-k`. `podman run --rm -v certbot:/etc/letsencrypt docker.io/certbot/certbot certificates` shows the expiry date.
 
 ## Day-to-day operations
 
