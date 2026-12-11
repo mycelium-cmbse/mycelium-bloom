@@ -49,9 +49,9 @@ namespace Mycelium.Bloom.Extensions
         extension(IServiceCollection services)
         {
             /// <summary>
-            /// Configures forwarded headers from the optional trusted reverse proxy and validates its address at startup.
+            /// Configures forwarded headers from the optional trusted reverse proxy address or network and validates both at startup.
             /// </summary>
-            /// <param name="configuration">The application configuration containing the reverse proxy address.</param>
+            /// <param name="configuration">The application configuration containing the reverse proxy address or network.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
             public IServiceCollection AddReverseProxyOptions(IConfiguration configuration)
             {
@@ -60,6 +60,8 @@ namespace Mycelium.Bloom.Extensions
 
                 var knownProxyValue = configuration["ReverseProxy:KnownProxy"];
                 var isKnownProxyValid = IPAddress.TryParse(knownProxyValue, out var knownProxy);
+                var knownNetworkValue = configuration["ReverseProxy:KnownNetwork"];
+                var isKnownNetworkValid = System.Net.IPNetwork.TryParse(knownNetworkValue, out var knownNetwork);
 
                 services.AddOptions<ForwardedHeadersOptions>()
                     .Configure(options =>
@@ -71,10 +73,18 @@ namespace Mycelium.Bloom.Extensions
                         {
                             options.KnownProxies.Add(knownProxy);
                         }
+
+                        if (isKnownNetworkValid)
+                        {
+                            options.KnownIPNetworks.Add(knownNetwork);
+                        }
                     })
                     .Validate(
                         _ => string.IsNullOrWhiteSpace(knownProxyValue) || isKnownProxyValid,
                         "ReverseProxy:KnownProxy must be a valid IP address.")
+                    .Validate(
+                        _ => string.IsNullOrWhiteSpace(knownNetworkValue) || isKnownNetworkValid,
+                        "ReverseProxy:KnownNetwork must be a valid CIDR network.")
                     .ValidateOnStart();
 
                 return services;
