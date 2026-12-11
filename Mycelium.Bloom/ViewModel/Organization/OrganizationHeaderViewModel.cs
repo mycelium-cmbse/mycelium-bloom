@@ -103,7 +103,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             var accountPresentation = new OrganizationHeaderPresentation
             {
                 Kind = location.Kind,
-                AccountName = account.Name,
+                AccountName = account.UserName,
                 AccountEmail = account.Email,
                 AccountItems = AccountItems
             };

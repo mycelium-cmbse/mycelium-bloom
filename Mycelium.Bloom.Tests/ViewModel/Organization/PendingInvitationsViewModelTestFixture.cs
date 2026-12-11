@@ -54,7 +54,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             SynchronizationContext.SetSynchronizationContext(null);
             this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
             this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
-            this.invitation = new InvitationSummary("a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), Name = "Jean Dupont", Email = "j.dupont@example.org" }, this.now.UtcDateTime.AddDays(-2), this.now.UtcDateTime.AddDays(5));
+            this.invitation = new InvitationSummary("a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "j.dupont@example.org" }, this.now.UtcDateTime.AddDays(-2), this.now.UtcDateTime.AddDays(5));
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
             this.invitationService = new Mock<IOrganizationInvitationService>();
