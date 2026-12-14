@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.ViewModel.DetailsPanel
     using System.Reactive.Disposables;
     using System.Reactive.Linq;
 
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
 
     using ReactiveUI;
@@ -44,11 +45,24 @@ namespace Mycelium.Bloom.ViewModel.DetailsPanel
         /// <summary>Observes shared selection and initializes the presentation.</summary>
         /// <param name="selection">The circuit-owned selection authority.</param>
         public DetailsPanelViewModel(IElementSelectionService selection)
+            : this(selection, null)
+        {
+        }
+
+        /// <summary>Observes shared selection and the changes of the server project, and initializes the presentation.</summary>
+        /// <param name="selection">The circuit-owned selection authority.</param>
+        /// <param name="projectModel">The model of the server project, or <see langword="null" /> when Bloom shows its sample model.</param>
+        public DetailsPanelViewModel(IElementSelectionService selection, IProjectModelService projectModel)
         {
             ArgumentNullException.ThrowIfNull(selection);
             this.selection = selection;
             this.subscriptions.Add(selection.WhenAnyValue(context => context.SelectedElement, context => context.InspectedElement)
                 .Subscribe(_ => this.Refresh()));
+
+            if (projectModel is { IsServerProject: true })
+            {
+                this.subscriptions.Add(projectModel.ModelChanged.Subscribe(_ => this.Refresh()));
+            }
         }
 
         /// <summary>

@@ -100,6 +100,7 @@
         <PackageReference Include="SysML2.NET.Dal" Version="0.23.0" />
         <PackageReference Include="SysML2.NET.Serializer.Json" Version="0.23.0" />
         <PackageReference Include="SysML2.NET.Serializer.TextualNotation" Version="0.23.0" />
+        <PackageReference Include="SysML2.NET.REST" Version="0.23.0" />
     </ItemGroup>
 
     <ItemGroup>

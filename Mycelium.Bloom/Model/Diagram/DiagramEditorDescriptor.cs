@@ -26,5 +26,11 @@ namespace Mycelium.Bloom.Model.Diagram
     {
         /// <summary>Gets whether the descriptor is limited to development and explicit test composition.</summary>
         public bool IsDevelopmentOnly { get; init; }
+
+        /// <summary>
+        /// Gets the projection of the editor over a canonical root, used to show the model again after it has changed, or
+        /// <see langword="null" /> when the editor keeps its first projection.
+        /// </summary>
+        public Func<IElement, DiagramProjection> CreateProjection { get; init; }
     }
 }

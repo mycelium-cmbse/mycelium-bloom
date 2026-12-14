@@ -17,6 +17,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
     using Moq;
 
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.SDK;
 
@@ -67,6 +68,38 @@ namespace Mycelium.Bloom.Tests.Core.Context
                 Assert.That(service.InspectedElement, Is.Null);
                 Assert.That(inspectionAtPublication, Is.Null);
             }
+        }
+
+        [Test]
+        public void VerifyElementsRemovedFromTheServerProjectAreNoLongerSelected()
+        {
+            var kept = new Namespace { ElementId = "kept" };
+            var removed = new Namespace { ElementId = "removed" };
+            var modelChanged = new System.Reactive.Subjects.Subject<INamespace>();
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.ModelChanged).Returns(modelChanged);
+            projectModel.Setup(model => model.Contains(kept)).Returns(true);
+            var service = new ContextAwareService(projectModel.Object) { SelectedElement = kept, InspectedElement = removed };
+
+            modelChanged.OnNext(new Namespace());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(service.SelectedElement, Is.SameAs(kept));
+                Assert.That(service.InspectedElement, Is.Null);
+            }
+
+            projectModel.Setup(model => model.Contains(kept)).Returns(false);
+            modelChanged.OnNext(new Namespace());
+
+            Assert.That(service.SelectedElement, Is.Null);
+
+            service.SelectedElement = removed;
+            service.Dispose();
+            modelChanged.OnNext(new Namespace());
+
+            Assert.That(service.SelectedElement, Is.SameAs(removed));
         }
 
         [Test]

@@ -538,6 +538,27 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
+        public async Task VerifyAQuestionNamesTheServerProjectShownByBloom()
+        {
+            var contexts = new List<HyphaContext>();
+            this.client.Setup(client => client.AskAsync(It.IsAny<string>(), It.IsAny<HyphaContext>(), It.IsAny<CancellationToken>()))
+                .Callback((string _, HyphaContext context, CancellationToken _) => contexts.Add(context))
+                .Returns((string _, HyphaContext _, CancellationToken token) => Stream(token, Finished()));
+            var projectModel = new Mock<Mycelium.Bloom.Core.ModelLoading.IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.ProjectId).Returns(Guid.Parse("0193b8a2-5f4e-7c1d-9a3b-2e6f8d4c1a70"));
+            var mockedData = new Mock<IMockedDataService>();
+            mockedData.SetupGet(data => data.CurrentUser).Returns(new User { Id = UserId, Name = "Demo Account" });
+            using var onServer = new HyphaPanelViewModel(this.client.Object, this.selection, mockedData.Object, this.workspaceProject.Object, this.timeProvider, this.logger.Object, projectModel.Object);
+            this.projectId = "aurora-orbiter";
+
+            onServer.Draft = "Which project?";
+            await onServer.SendAsync();
+
+            Assert.That(contexts[0].ThreadId, Is.EqualTo($"{UserId}:0193b8a2-5f4e-7c1d-9a3b-2e6f8d4c1a70"));
+        }
+
+        [Test]
         public async Task VerifyTheAppOfAToolResultStaysAboveTheTextWrittenAfterIt()
         {
             var app = new HyphaApp("app-1", "ui://fabric/review-batch.html", default, default);

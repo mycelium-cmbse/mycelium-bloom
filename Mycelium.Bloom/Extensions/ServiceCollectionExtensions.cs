@@ -110,6 +110,40 @@ namespace Mycelium.Bloom.Extensions
             }
 
             /// <summary>
+            /// Adds the project of a model server: options, the reader of the server and the model of one circuit. Without the
+            /// <c>ServerModel</c> section, Bloom shows its sample model as before.
+            /// </summary>
+            /// <param name="configuration">The application configuration containing the optional ServerModel section.</param>
+            /// <returns>The original service collection for continued registration chaining.</returns>
+            /// <exception cref="ArgumentNullException">
+            /// Thrown when <paramref name="services" /> or <paramref name="configuration" /> is
+            /// <see langword="null" />.
+            /// </exception>
+            public IServiceCollection AddServerModelServices(IConfiguration configuration)
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                ArgumentNullException.ThrowIfNull(configuration);
+
+                services.AddOptions<ServerModelOptions>()
+                    .Bind(configuration.GetSection(ServerModelOptions.SectionName))
+                    .Validate(
+                        options => (options.Server is null && options.Project == Guid.Empty)
+                                   || (options.IsConfigured && options.Server.IsAbsoluteUri && (options.Server.Scheme == Uri.UriSchemeHttp || options.Server.Scheme == Uri.UriSchemeHttps)),
+                        $"{ServerModelOptions.SectionName}:{nameof(ServerModelOptions.Server)} must be an absolute http or https address, given with {ServerModelOptions.SectionName}:{nameof(ServerModelOptions.Project)}.")
+                    .Validate(
+                        options => options.RefreshInterval > TimeSpan.Zero,
+                        $"{ServerModelOptions.SectionName}:{nameof(ServerModelOptions.RefreshInterval)} must be positive.")
+                    .ValidateOnStart();
+
+                services.TryAddScoped<ISerializer, Serializer>();
+                services.AddHttpClient<IServerProjectReader, ServerProjectReader>();
+                services.TryAddSingleton(TimeProvider.System);
+                services.AddScoped<IProjectModelService, ProjectModelService>();
+
+                return services;
+            }
+
+            /// <summary>
             /// Adds the Hypha chat: validated options, the AG-UI and MCP Apps clients of Fabric, the panel state of one circuit and
             /// the factory of the ViewModels of its apps.
             /// </summary>
@@ -258,10 +292,16 @@ namespace Mycelium.Bloom.Extensions
 
                 services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-view", "General View", "general-view",
                     root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoot(root)), typeof(DiagramCanvas)));
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoot(root)), typeof(DiagramCanvas))
+                {
+                    CreateProjection = root => serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoot(root)
+                });
                 services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-full", "General View full (preview)", "general-view-full",
                     root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)), typeof(DiagramCanvas)));
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)), typeof(DiagramCanvas))
+                {
+                    CreateProjection = root => serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)
+                });
                 services.TryAddScoped<DiagramEditorRegistry>();
 
                 return services;

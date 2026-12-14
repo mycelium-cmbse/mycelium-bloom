@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Hypha;
     using Mycelium.Bloom.Core.MockedData;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model.Enum;
 
@@ -42,6 +43,11 @@ namespace Mycelium.Bloom.ViewModel.Hypha
 
         /// <summary>The project open in the workspace.</summary>
         private readonly IWorkspaceProjectService workspaceProject;
+
+        /// <summary>
+        /// The identifier of the server project shown by Bloom, or <see langword="null" /> when Bloom shows its sample model.
+        /// </summary>
+        private readonly string serverProjectId;
 
         /// <summary>The clock that times the reasoning of the model.</summary>
         private readonly TimeProvider timeProvider;
@@ -111,7 +117,26 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="logger">The logger of the answers that failed.</param>
         public HyphaPanelViewModel(IHyphaClient client, IElementSelectionService selection, IMockedDataService mockedData,
             IWorkspaceProjectService workspaceProject, TimeProvider timeProvider, ILogger<HyphaPanelViewModel> logger)
+            : this(client, selection, mockedData, workspaceProject, timeProvider, logger, null)
         {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="HyphaPanelViewModel" /> class that names the server project, when one is
+        /// configured, as the project of the questions.
+        /// </summary>
+        /// <param name="client">The client of the Fabric agent.</param>
+        /// <param name="selection">The selected-element authority of the workspace.</param>
+        /// <param name="mockedData">The source of the current user.</param>
+        /// <param name="workspaceProject">The project open in the workspace.</param>
+        /// <param name="timeProvider">The clock that times the reasoning of the model.</param>
+        /// <param name="logger">The logger of the answers that failed.</param>
+        /// <param name="projectModel">The model of the server project, or <see langword="null" /> when Bloom shows its sample model.</param>
+        public HyphaPanelViewModel(IHyphaClient client, IElementSelectionService selection, IMockedDataService mockedData,
+            IWorkspaceProjectService workspaceProject, TimeProvider timeProvider, ILogger<HyphaPanelViewModel> logger, IProjectModelService projectModel)
+        {
+            this.serverProjectId = projectModel is { IsServerProject: true } ? projectModel.ProjectId.ToString() : null;
+
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(mockedData);
@@ -609,7 +634,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <returns>The context of the next question.</returns>
         private HyphaContext CreateContext()
         {
-            var projectId = this.workspaceProject.ProjectId ?? SampleProjectId;
+            var projectId = this.serverProjectId ?? this.workspaceProject.ProjectId ?? SampleProjectId;
             var user = this.mockedData.CurrentUser;
             var element = this.selection.SelectedElement;
             var selected = element is null ? null : $"{ElementPresentation.GetDisplayName(element)} ({ElementPresentation.GetKindName(element.GetType())}, id {element.Id})";

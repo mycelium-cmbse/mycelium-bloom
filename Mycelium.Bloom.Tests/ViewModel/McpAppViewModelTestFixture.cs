@@ -22,6 +22,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
     using Moq;
 
     using Mycelium.Bloom.Core.Hypha;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.ViewModel.Hypha;
 
     [TestFixture]
@@ -115,6 +116,30 @@ namespace Mycelium.Bloom.Tests.ViewModel
             var result = await this.viewModel.CallToolAsync("decide_batch", arguments, CancellationToken.None);
 
             Assert.That(result.GetProperty("content").GetString(), Is.EqualTo("Applied."));
+        }
+
+        [Test]
+        public async Task VerifyAToolCallHasTheServerProjectReadAgain()
+        {
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.RefreshAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var sampleModel = new Mock<IProjectModelService>();
+            sampleModel.Setup(model => model.IsServerProject).Returns(false);
+            var answer = JsonSerializer.SerializeToElement(new { content = "Applied." });
+            this.client.Setup(fabric => fabric.CallToolAsync("decide_batch", It.IsAny<IDictionary<string, JsonElement>>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+            var onServer = new McpAppViewModel(App, this.client.Object, this.conversation.Object, this.logger.Object, projectModel.Object);
+            var onSample = new McpAppViewModel(App, this.client.Object, this.conversation.Object, this.logger.Object, sampleModel.Object);
+
+            var result = await onServer.CallToolAsync("decide_batch", new Dictionary<string, JsonElement>(), CancellationToken.None);
+            await onSample.CallToolAsync("decide_batch", new Dictionary<string, JsonElement>(), CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.GetProperty("content").GetString(), Is.EqualTo("Applied."));
+                projectModel.Verify(model => model.RefreshAsync(It.IsAny<CancellationToken>()), Times.Once);
+                sampleModel.Verify(model => model.RefreshAsync(It.IsAny<CancellationToken>()), Times.Never);
+            }
         }
 
         [Test]

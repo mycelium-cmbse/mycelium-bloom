@@ -12,7 +12,10 @@ namespace Mycelium.Bloom.Tests.ViewModel
     using System;
     using System.Linq;
 
+    using Moq;
+
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.SDK;
 
@@ -55,6 +58,39 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(context.SelectedElement, Is.SameAs(selected));
                 Assert.That(context.InspectedElement, Is.Null);
                 Assert.That(viewModel.Presentation.Element, Is.SameAs(selected));
+            }
+        }
+
+        [Test]
+        public void VerifyServerProjectChangeShowsNewValuesAndDropsRemovedElements()
+        {
+            var kept = new Namespace { ElementId = "kept", DeclaredName = "Battery" };
+            var removed = new Namespace { ElementId = "removed", DeclaredName = "Panel" };
+            var modelChanged = new System.Reactive.Subjects.Subject<INamespace>();
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.ModelChanged).Returns(modelChanged);
+            projectModel.Setup(model => model.Contains(kept)).Returns(true);
+            using var context = new ContextAwareService(projectModel.Object) { SelectedElement = kept, InspectedElement = removed };
+            using var viewModel = new DetailsPanelViewModel(context, projectModel.Object);
+
+            kept.DeclaredName = "Spare battery";
+            modelChanged.OnNext(new Namespace());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(context.InspectedElement, Is.Null);
+                Assert.That(context.SelectedElement, Is.SameAs(kept));
+                Assert.That(viewModel.Presentation.DisplayName, Is.EqualTo("Spare battery"));
+            }
+
+            projectModel.Setup(model => model.Contains(kept)).Returns(false);
+            modelChanged.OnNext(new Namespace());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(context.SelectedElement, Is.Null);
+                Assert.That(viewModel.Presentation, Is.Null);
             }
         }
 

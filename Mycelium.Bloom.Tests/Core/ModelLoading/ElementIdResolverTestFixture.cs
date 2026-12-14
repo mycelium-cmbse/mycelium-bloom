@@ -99,6 +99,40 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
         }
 
         /// <summary>
+        /// Verifies that a link to an element of the server project is resolved in that project, without loading the sample model.
+        /// </summary>
+        [Test]
+        public async Task VerifyResolveAsyncLoadsTheServerProjectInsteadOfTheSampleModel()
+        {
+            var rootId = Guid.Parse("0193b8a2-5f4e-7c1d-9a3b-2e6f8d4c1a71");
+            var batteryId = Guid.Parse("0193b8a2-5f4e-7c1d-9a3b-2e6f8d4c1a72");
+            var assembler = new Assembler();
+            var modelLoader = new Mock<IModelLoaderService>(MockBehavior.Strict);
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.LoadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                assembler.Synchronize(
+                [
+                    new DtoNamespace { Id = rootId, ElementId = rootId.ToString(), DeclaredName = "Model" },
+                    new DtoNamespace { Id = batteryId, ElementId = batteryId.ToString(), DeclaredName = "battery" }
+                ]);
+
+                return (Namespace)assembler.Cache[rootId].Value;
+            });
+            var resolver = new ElementIdResolver(modelLoader.Object, assembler, projectModel.Object);
+
+            var resolved = await resolver.ResolveAsync(batteryId.ToString(), CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(resolved, Is.SameAs(assembler.Cache[batteryId].Value));
+                projectModel.Verify(model => model.LoadAsync(It.IsAny<CancellationToken>()), Times.Once);
+                modelLoader.Verify(service => service.LoadQuantitiesModel(), Times.Never);
+            }
+        }
+
+        /// <summary>
         /// Verifies empty runtime identifiers remain unresolved without loading the model.
         /// </summary>
         [Test]

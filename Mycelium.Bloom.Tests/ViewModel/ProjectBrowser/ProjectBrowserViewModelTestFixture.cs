@@ -1807,6 +1807,54 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             return CreateElement<Namespace>("root", "Root", thruster, tank);
         }
 
+        [Test]
+        public async Task VerifyServerProjectChangeRebuildsTheTreeKeepingOpenNodesAndSelection()
+        {
+            var firstModel = CreateElement<Namespace>("root", "Root", CreateElement<Namespace>("branch", "Branch", CreateElement<PartDefinition>("leaf", "Leaf")), CreateElement<PartDefinition>("other", "Other"));
+            var changedModel = CreateElement<Namespace>("root", "Root", CreateElement<Namespace>("branch", "Branch", CreateElement<PartDefinition>("leaf", "Leaf renamed"), CreateElement<PartDefinition>("new-leaf", "New leaf")));
+            var modelChanged = new System.Reactive.Subjects.Subject<INamespace>();
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(true);
+            projectModel.Setup(model => model.ModelChanged).Returns(modelChanged);
+            projectModel.Setup(model => model.LoadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(firstModel);
+            var modelLoaderService = new Mock<IModelLoaderService>();
+            using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService(), projectModel.Object);
+
+            await viewModel.InitializeAsync(CancellationToken.None);
+            var branch = FindNode(viewModel.RootNodes[0], "Branch");
+            viewModel.ToggleNode(branch);
+            viewModel.SelectNode(FindNode(viewModel.RootNodes[0], "Leaf"));
+
+            modelChanged.OnNext(changedModel);
+            var nodes = Flatten(viewModel.RootNodes[0]).ToArray();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(nodes.Select(node => node.DisplayName), Is.EquivalentTo(new[] { "Root", "Branch", "Leaf renamed", "New leaf" }));
+                Assert.That(FindNode(viewModel.RootNodes[0], "Branch").IsExpanded, Is.True);
+                Assert.That(viewModel.SelectedNode.DisplayName, Is.EqualTo("Leaf renamed"));
+                modelLoaderService.Verify(loader => loader.LoadQuantitiesModel(), Times.Never);
+            }
+        }
+
+        [Test]
+        public async Task VerifySampleModelIgnoresAProjectModelWithoutServer()
+        {
+            var projectModel = new Mock<IProjectModelService>();
+            projectModel.Setup(model => model.IsServerProject).Returns(false);
+            using var viewModel = new ProjectBrowserViewModel(CreateModelLoader(CreateMinimalModel()).Object, new ContextAwareService(), projectModel.Object);
+
+            var isLoaded = await viewModel.InitializeAsync(CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(isLoaded, Is.True);
+                Assert.That(viewModel.RootNodes[0].DisplayName, Is.EqualTo("Root"));
+                projectModel.Verify(model => model.LoadAsync(It.IsAny<CancellationToken>()), Times.Never);
+                projectModel.Verify(model => model.ModelChanged, Times.Never);
+            }
+        }
+
         private static Namespace CreateMinimalModel()
         {
             var firstChild = CreateElement<PartDefinition>("first-child", "First child");

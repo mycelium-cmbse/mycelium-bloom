@@ -15,6 +15,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
     using ModelContextProtocol.Protocol;
 
     using Mycelium.Bloom.Core.Hypha;
+    using Mycelium.Bloom.Core.ModelLoading;
 
     using ReactiveUI;
 
@@ -39,6 +40,9 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <summary>The logger of an app that the browser cannot show.</summary>
         private readonly ILogger<McpAppViewModel> logger;
 
+        /// <summary>The model of the server project, or <see langword="null" /> when Bloom shows its sample model.</summary>
+        private readonly IProjectModelService projectModel;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="McpAppViewModel" /> class.
         /// </summary>
@@ -47,6 +51,20 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         /// <param name="conversation">The conversation that shows the app.</param>
         /// <param name="logger">The logger of an app that the browser cannot show.</param>
         public McpAppViewModel(HyphaApp app, IFabricAppClient client, IHyphaPanelViewModel conversation, ILogger<McpAppViewModel> logger)
+            : this(app, client, conversation, logger, null)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="McpAppViewModel" /> class that has Bloom read the server project again
+        /// after each tool call of the app, such as the approval of a batch.
+        /// </summary>
+        /// <param name="app">The app, as the tool of Fabric gave it.</param>
+        /// <param name="client">The client that reads the app and calls its tools.</param>
+        /// <param name="conversation">The conversation that shows the app.</param>
+        /// <param name="logger">The logger of an app that the browser cannot show.</param>
+        /// <param name="projectModel">The model of the server project, or <see langword="null" /> when Bloom shows its sample model.</param>
+        public McpAppViewModel(HyphaApp app, IFabricAppClient client, IHyphaPanelViewModel conversation, ILogger<McpAppViewModel> logger, IProjectModelService projectModel)
         {
             ArgumentNullException.ThrowIfNull(app);
             ArgumentNullException.ThrowIfNull(client);
@@ -57,6 +75,7 @@ namespace Mycelium.Bloom.ViewModel.Hypha
             this.client = client;
             this.conversation = conversation;
             this.logger = logger;
+            this.projectModel = projectModel is { IsServerProject: true } ? projectModel : null;
         }
 
         /// <inheritdoc />
@@ -95,6 +114,13 @@ namespace Mycelium.Bloom.ViewModel.Hypha
         public async Task<JsonElement> CallToolAsync(string toolName, IDictionary<string, JsonElement> arguments, CancellationToken cancellationToken)
         {
             var result = await this.client.CallToolAsync(toolName, arguments, cancellationToken);
+
+            // A tool of an app can change the project (an approved batch, imported requirements): the views follow at once,
+            // without making the app wait for the reading. The check never throws.
+            if (this.projectModel is not null)
+            {
+                _ = this.projectModel.RefreshAsync(CancellationToken.None);
+            }
 
             return result.Match(value => value, errors => CreateFailure(errors[0].Description));
         }

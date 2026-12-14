@@ -15,6 +15,7 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
     using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.Core.Context;
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
@@ -115,6 +116,12 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         private ILogger<Modelling> Logger { get; set; }
 
         /// <summary>
+        /// Gets or sets the services of the circuit, which hold the model of a server project when Bloom shows one.
+        /// </summary>
+        [Inject]
+        private IServiceProvider Services { get; set; }
+
+        /// <summary>
         /// Gets or sets the layout-owned URL context when rendered in the workspace route hierarchy.
         /// </summary>
         [CascadingParameter]
@@ -183,6 +190,7 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
                 this.InitializeExistingProjectBrowserOwnership();
                 this.InitializePlaceholderWorkspace();
                 this.ObserveUrlRestorations();
+                this.FollowServerProject();
             }
             catch
             {
@@ -214,6 +222,44 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
 
             this.diagrams.Clear();
             this.WorkspaceEditorViewModel?.Dispose();
+        }
+
+        /// <summary>
+        /// Shows the open diagrams again each time the server project changes, when Bloom shows one.
+        /// </summary>
+        private void FollowServerProject()
+        {
+            // Optional: a page composed without the server model services shows the sample model and has nothing to follow.
+            if (this.Services?.GetService<IProjectModelService>() is { IsServerProject: true } projectModel)
+            {
+                this.subscriptions.Add(projectModel.ModelChanged.Subscribe(root => _ = this.InvokeAsync(() => this.ReprojectDiagrams(root))));
+            }
+        }
+
+        /// <summary>
+        /// Projects every open diagram again over the changed model, so that new, renamed and removed elements show.
+        /// </summary>
+        /// <param name="root">The root namespace of the changed model.</param>
+        private void ReprojectDiagrams(IElement root)
+        {
+            if (this.isDisposed)
+            {
+                return;
+            }
+
+            foreach (var session in this.diagrams.Values.Where(session => session.Descriptor.CreateProjection is not null))
+            {
+                try
+                {
+                    session.ViewModel.UpdateProjection(session.Descriptor.CreateProjection(root));
+                }
+                catch (Exception exception) when (exception is not ObjectDisposedException)
+                {
+                    this.Logger.LogWarning(exception, "The diagram {Title} could not show the changed model", session.Descriptor.Title);
+                }
+            }
+
+            this.StateHasChanged();
         }
 
         /// <summary>

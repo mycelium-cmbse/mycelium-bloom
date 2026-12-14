@@ -57,6 +57,11 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         private readonly IElementSelectionService elementSelectionService;
 
         /// <summary>
+        /// The model of the server project, or <see langword="null" /> when the browser shows the sample model.
+        /// </summary>
+        private readonly IProjectModelService projectModel;
+
+        /// <summary>
         /// Owns the currently materialized root nodes.
         /// </summary>
         private readonly SourceList<ProjectBrowserNodeViewModel> rootNodeSource = new();
@@ -158,12 +163,30 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         /// <param name="modelLoaderService">The model loader service used to retrieve SysML models.</param>
         /// <param name="elementSelectionService">The shared element selection service.</param>
         public ProjectBrowserViewModel(IModelLoaderService modelLoaderService, IElementSelectionService elementSelectionService)
+            : this(modelLoaderService, elementSelectionService, null)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ProjectBrowserViewModel" /> class that shows the server project when one
+        /// is configured, and follows its changes.
+        /// </summary>
+        /// <param name="modelLoaderService">The model loader service used to retrieve SysML models.</param>
+        /// <param name="elementSelectionService">The shared element selection service.</param>
+        /// <param name="projectModel">The model of the server project, or <see langword="null" /> to show the sample model only.</param>
+        public ProjectBrowserViewModel(IModelLoaderService modelLoaderService, IElementSelectionService elementSelectionService, IProjectModelService projectModel)
         {
             ArgumentNullException.ThrowIfNull(modelLoaderService);
             ArgumentNullException.ThrowIfNull(elementSelectionService);
 
             this.modelLoaderService = modelLoaderService;
             this.elementSelectionService = elementSelectionService;
+            this.projectModel = projectModel is { IsServerProject: true } ? projectModel : null;
+
+            if (this.projectModel is not null)
+            {
+                this.subscriptions.Add(System.ObservableExtensions.Subscribe(this.projectModel.ModelChanged, this.RebuildTree));
+            }
 
             this.subscriptions.Add(System.ObservableExtensions.Subscribe(
                 this.availableElementTypeSource
@@ -289,8 +312,9 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
 
             try
             {
-                var model = await Task.Run(this.modelLoaderService.LoadQuantitiesModel, CancellationToken.None)
-                    .WaitAsync(initializationToken);
+                var model = this.projectModel is null
+                    ? await Task.Run(this.modelLoaderService.LoadQuantitiesModel, CancellationToken.None).WaitAsync(initializationToken)
+                    : await Task.Run(() => this.projectModel.LoadAsync(initializationToken), CancellationToken.None).WaitAsync(initializationToken);
 
                 initializationToken.ThrowIfCancellationRequested();
 
@@ -549,6 +573,105 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
             this.SetLoaded();
 
             return true;
+        }
+
+        /// <summary>
+        /// Rebuilds the tree from the updated model, keeping the open nodes, the selected node and the type filter.
+        /// </summary>
+        /// <param name="model">The root namespace of the updated model.</param>
+        private void RebuildTree(INamespace model)
+        {
+            if (this.IsDisposed || !this.IsLoaded || model is null)
+            {
+                return;
+            }
+
+            var expandedIds = new HashSet<string>(StringComparer.Ordinal);
+            CollectExpandedIds(this.RootNodes, expandedIds);
+            var selectedId = this.SelectedNode?.Id;
+
+            try
+            {
+                var stagedElementTypes = new HashSet<Type>();
+                var builder = new StagedTreeBuilder(new HashSet<string>(StringComparer.Ordinal), stagedElementTypes, this.lifetimeCancellation.Token);
+                var rootNode = builder.BuildNode(model, "root", isModelRoot: true);
+                RestoreExpandedIds(rootNode, expandedIds);
+
+                this.availableElementTypeSource.Edit(types =>
+                {
+                    types.Clear();
+                    types.AddOrUpdate(stagedElementTypes);
+                });
+
+                this.selectedElementTypeSource.Edit(types => types.RemoveKeys([.. types.Keys.Where(type => !stagedElementTypes.Contains(type))]));
+
+                this.rootNodeSource.Edit(nodes =>
+                {
+                    nodes.Clear();
+                    nodes.Add(rootNode);
+                });
+
+                this.SelectedNode = FindNode(rootNode, selectedId) ?? rootNode;
+            }
+            catch (OperationCanceledException) when (this.IsDisposed)
+            {
+                // The browser has closed during the rebuild.
+            }
+            catch (Exception exception) when (!this.IsDisposed)
+            {
+                this.HandleInitializationError(exception.Message);
+            }
+        }
+
+        /// <summary>
+        /// Collects the identifiers of the open nodes of a tree.
+        /// </summary>
+        /// <param name="nodes">The nodes to look into.</param>
+        /// <param name="expandedIds">The identifiers of the open nodes.</param>
+        private static void CollectExpandedIds(IEnumerable<ProjectBrowserNodeViewModel> nodes, HashSet<string> expandedIds)
+        {
+            foreach (var node in nodes)
+            {
+                if (node.IsExpanded)
+                {
+                    expandedIds.Add(node.Id);
+                }
+
+                CollectExpandedIds(node.Children, expandedIds);
+            }
+        }
+
+        /// <summary>
+        /// Opens again the nodes of a rebuilt tree that were open before.
+        /// </summary>
+        /// <param name="node">The node to restore, with its children.</param>
+        /// <param name="expandedIds">The identifiers of the nodes that were open.</param>
+        private static void RestoreExpandedIds(ProjectBrowserNodeViewModel node, HashSet<string> expandedIds)
+        {
+            node.IsExpanded = node.HasChildren && expandedIds.Contains(node.Id);
+
+            foreach (var child in node.Children)
+            {
+                RestoreExpandedIds(child, expandedIds);
+            }
+        }
+
+        /// <summary>
+        /// Finds a node of a tree by its identifier.
+        /// </summary>
+        /// <param name="node">The node to look into, with its children.</param>
+        /// <param name="nodeId">The identifier of the node, or <see langword="null" />.</param>
+        /// <returns>The node, or <see langword="null" /> when the tree has none with that identifier.</returns>
+        private static ProjectBrowserNodeViewModel FindNode(ProjectBrowserNodeViewModel node, string nodeId)
+        {
+            if (nodeId is null)
+            {
+                return null;
+            }
+
+            return string.Equals(node.Id, nodeId, StringComparison.Ordinal)
+                ? node
+                : node.Children.Select(child => FindNode(child, nodeId)).FirstOrDefault(found => found is not null);
         }
 
         /// <summary>

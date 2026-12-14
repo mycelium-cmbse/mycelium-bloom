@@ -10,8 +10,10 @@
 namespace Mycelium.Bloom.Core.Context
 {
     using System.ComponentModel;
+    using System.Reactive.Disposables;
     using System.Reactive.Linq;
 
+    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.SDK;
 
     using ReactiveUI;
@@ -25,6 +27,9 @@ namespace Mycelium.Bloom.Core.Context
     {
         /// <summary>Owns inspection clearing for this circuit's selection changes.</summary>
         private readonly IDisposable selectionChanges;
+
+        /// <summary>Owns the dropping of the elements that the server project no longer has.</summary>
+        private readonly IDisposable modelChanges;
 
         /// <summary>Gets or sets the canonical main selection using reference identity.</summary>
         public IElement SelectedElement
@@ -67,16 +72,46 @@ namespace Mycelium.Bloom.Core.Context
 
         /// <summary>Observes canonical selection changes for the lifetime of this context.</summary>
         public ContextAwareService()
+            : this(null)
+        {
+        }
+
+        /// <summary>Observes canonical selection changes, and the changes of the server project, for the lifetime of this context.</summary>
+        /// <param name="projectModel">The model of the server project, or <see langword="null" /> when Bloom shows its sample model.</param>
+        public ContextAwareService(IProjectModelService projectModel)
         {
             this.selectionChanges = this.Changing
                 .Where(change => change.PropertyName == nameof(this.SelectedElement))
                 .Subscribe(_ => this.InspectedElement = null);
+
+            this.modelChanges = projectModel is { IsServerProject: true }
+                ? projectModel.ModelChanged.Subscribe(_ => this.DropRemovedElements(projectModel))
+                : Disposable.Empty;
         }
 
         /// <summary>Detaches inspection clearing when the owning circuit ends.</summary>
         public void Dispose()
         {
             this.selectionChanges.Dispose();
+            this.modelChanges.Dispose();
+        }
+
+        /// <summary>
+        /// Clears the selected or inspected element when another commit removed it from the server project,
+        /// so that no panel keeps showing it, even a panel that was closed during the change.
+        /// </summary>
+        /// <param name="projectModel">The model of the server project.</param>
+        private void DropRemovedElements(IProjectModelService projectModel)
+        {
+            if (this.InspectedElement is { } inspected && !projectModel.Contains(inspected))
+            {
+                this.InspectedElement = null;
+            }
+
+            if (this.SelectedElement is { } selected && !projectModel.Contains(selected))
+            {
+                this.SelectedElement = null;
+            }
         }
     }
 }
