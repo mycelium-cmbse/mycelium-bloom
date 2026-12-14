@@ -50,7 +50,7 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.Value.Select(invitation => invitation.InvitedIdentity), Is.EqualTo(ExpectedIdentities));
-                Assert.That(result.Value.All(invitation => invitation.SentBy.IsPartOfOrganizations.Any(member => member.Organization == organization && member.Role == OrganizationMembershipRole.Administrator)), Is.True);
+                Assert.That(result.Value.All(invitation => invitation.SentBy.IsPartOfOrganizations.Any(member => member.OwningOrganization == organization && member.Role == OrganizationMembershipRole.Administrator)), Is.True);
                 Assert.That(result.Value.All(invitation => invitation.Role == OrganizationMembershipRole.Member), Is.True);
                 Assert.That(result.Value[0].SentOn, Is.EqualTo(this.timeProvider.GetUtcNow().UtcDateTime.AddHours(-5)));
                 Assert.That(result.Value[0].ExpiresOn, Is.EqualTo(this.timeProvider.GetUtcNow().UtcDateTime.AddDays(7)));

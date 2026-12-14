@@ -54,7 +54,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.PendingInvitationsList
         public void VerifyTheListFlipsOnBusyErrorsAndRows(bool isBusy, bool failed, int rowCount, int skeletons, int rows, int alerts, int headings)
         {
             var now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
-            var invitation = new InvitationSummary("a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), Name = "Jean Dupont", Email = "j.dupont@example.org" }, now.UtcDateTime, now.UtcDateTime.AddDays(5));
+            var invitation = new InvitationSummary("a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "j.dupont@example.org" }, now.UtcDateTime, now.UtcDateTime.AddDays(5));
             var viewModel = new Mock<IPendingInvitationsViewModel>();
             viewModel.SetupGet(model => model.IsBusy).Returns(isBusy);
             viewModel.SetupGet(model => model.Errors).Returns(failed ? [Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.")] : []);

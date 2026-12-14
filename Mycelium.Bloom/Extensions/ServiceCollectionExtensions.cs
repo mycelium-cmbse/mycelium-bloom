@@ -14,6 +14,7 @@ namespace Mycelium.Bloom.Extensions
     using Blazor.Diagrams;
 
     using Microsoft.AspNetCore.Builder;
+    using Microsoft.AspNetCore.Components.Server.Circuits;
     using Microsoft.AspNetCore.HttpOverrides;
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,8 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.Core.DragAndDrop;
     using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.Core.Session;
+    using Mycelium.Bloom.Core.Transactions;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
@@ -33,9 +36,12 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
+    using Mycelium.SDK.REST;
 
     using SysML2.NET.Dal;
     using SysML2.NET.Serializer.Json;
+
+    using SySML2.NET.REST;
 
     /// <summary>
     /// Provides dependency-injection registration extensions for Mycelium Bloom application services.
@@ -127,6 +133,12 @@ namespace Mycelium.Bloom.Extensions
             {
                 ArgumentNullException.ThrowIfNull(services);
 
+                services.AddSessionServices();
+                services.TryAddScoped<IWorkspaceContextService, WorkspaceContextService>();
+                services.TryAddScoped<ICommitService, CommitService>();
+                services.TryAddScoped<ITransactionService, TransactionService>();
+                services.TryAddScoped<ITransactionLifetime>(provider => provider.GetRequiredService<ITransactionService>());
+                services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, SessionCircuitHandler>());
                 services.AddDiagramServices();
                 services.AddScoped<IDragSession, DragSession>();
                 services.AddScoped<Func<IDiagramViewModel, DiagramDropZoneViewModel>>(serviceProvider =>
@@ -153,6 +165,20 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<Func<IWorkspaceEditorViewModel>>(serviceProvider =>
                     () => ActivatorUtilities.CreateInstance<WorkspaceEditorViewModel>(serviceProvider));
 
+                return services;
+            }
+
+            /// <summary>Registers one SDK connection per circuit with its own server-model assembler.</summary>
+            /// <returns>The supplied service collection.</returns>
+            /// <exception cref="ArgumentNullException">The service collection is null.</exception>
+            public IServiceCollection AddSessionServices()
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                services.AddHttpClient();
+                services.TryAddScoped<ISession>(provider => new Session(provider.GetRequiredService<IHttpClientFactory>(), new DeSerializer(), new Serializer(),
+                    new Assembler(), provider.GetRequiredService<ILoggerFactory>()));
+                services.TryAddScoped<ISessionContext>(provider => provider.GetRequiredService<ISession>());
+                services.TryAddScoped<ISessionService, SessionService>();
                 return services;
             }
 

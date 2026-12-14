@@ -63,9 +63,9 @@ namespace Mycelium.Bloom.Tests.Core.MockedData
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(this.service.Organizations.Values.SelectMany(organization => organization.InvolvedUser), Has.All.Matches<IOrganizationMember>(member => member.User.IsPartOfOrganizations.Contains(member)));
-                Assert.That(this.service.Organizations.Values, Has.All.Matches<IOrganization>(organization => organization.Projects.All(project => project.BelongsTo == organization)));
-                Assert.That(this.service.Projects, Has.All.Matches<IFunctionalProject>(project => project.Involves.All(member => member.IsPartOf == project && member.User.IsPartOfProjects.Contains(member))));
-                Assert.That(projectMembers, Has.All.Matches<IProjectMember>(member => member.Owns.All(ownership => member.IsPartOf.Defines.Contains(ownership))));
+                Assert.That(this.service.Organizations.Values, Has.All.Matches<IOrganization>(organization => organization.Projects.All(project => project.OwningOrganization == organization)));
+                Assert.That(this.service.Projects, Has.All.Matches<IFunctionalProject>(project => project.Involves.All(member => member.OwningProject == project && member.User.IsPartOfProjects.Contains(member))));
+                Assert.That(projectMembers, Has.All.Matches<IProjectMember>(member => member.Owns.All(ownership => member.OwningProject.Defines.Contains(ownership))));
                 Assert.That(this.service.Users, Has.All.Matches<IUser>(user => user.IsPartOfOrganizations.All(organizationMembers.Contains)));
                 Assert.That(projectMembers.Select(member => member.IsOutsideCollaborator).Distinct(), Is.EquivalentTo(BothOutsideCollaboratorStates));
                 Assert.That(this.service.Organizations.Values, Has.All.Matches<IOrganization>(organization => organization.InvolvedUser.Any(member => member.User == this.service.CurrentUser)));
