@@ -4,6 +4,8 @@ metadata:
   name: bloom
   labels:
     app.kubernetes.io/name: bloom
+  annotations:
+    image.openshift.io/triggers: '[{"from": {"kind": "ImageStreamTag", "name": "bloom:latest"}, "fieldPath": "spec.template.spec.containers[?(@.name==\"bloom\")].image"}]'
 spec:
   # Blazor Server keeps each user's circuit in pod memory; more replicas need sticky routing to Bloom.
   replicas: 1
@@ -23,7 +25,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bloom
-          image: ghcr.io/mycelium-cmbse/mycelium-bloom
+          image: ghcr.io/mycelium-cmbse/mycelium-bloom:latest
           imagePullPolicy: Always
           ports:
             - name: http

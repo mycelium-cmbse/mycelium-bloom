@@ -11,6 +11,7 @@ The OpenShift router does not decrypt anything: it forwards the encrypted stream
 |---|---|
 | `kustomization.yaml` | The values you edit: namespace, image tags, public host name, pod network CIDR |
 | `bloom.yaml` | Bloom Deployment and Service |
+| `imagestream.yaml` | The Bloom release the cluster follows, re-checked on GHCR every 15 minutes |
 | `nginx.yaml`, `nginx.conf` | nginx Deployment, Service and configuration |
 | `route.yaml` | The public entry point (TLS passthrough, HTTP redirected to HTTPS) |
 | `network-policies.yaml` | Router → nginx → Bloom, nothing else |
@@ -33,7 +34,7 @@ The certificate Secret `bloom-tls` is created by hand and never committed.
 
 3. **Find the pod network.** Run `oc get network.config.openshift.io cluster -o jsonpath='{.status.clusterNetwork[*].cidr}'`. If you are not allowed to, ask the administrators for the *cluster network CIDR*; the OpenShift default is `10.128.0.0/14`.
 
-4. **Edit `kustomization.yaml`.** Set `PUBLIC_HOST` to the host name (no scheme, no port), `POD_NETWORK_CIDR` to the value from step 3, and, to pin a release instead of following `latest`, `newTag` of the Bloom image.
+4. **Edit `kustomization.yaml`.** Set `PUBLIC_HOST` to the host name (no scheme, no port), and `POD_NETWORK_CIDR` to the value from step 3.
 
 5. **Create the TLS Secret.**
    ```bash
@@ -113,8 +114,9 @@ Each step is given for bash (Linux, macOS) and Windows PowerShell; run them from
 
 ## Day-to-day operations
 
-- **Upgrade Bloom.** With `newTag: latest`, publishing a stable release moves the tag but does not touch the cluster: run `oc rollout restart deployment/bloom` to pull it. With a pinned tag, change `newTag`, then `oc apply -k deploy/openshift`. Connected users see Blazor's reconnect prompt and must reload.
-- **Roll back.** `latest` cannot be rolled back, because it already names the new image: pin `newTag` to the previous release and apply. With a pinned tag, `oc rollout undo deployment/bloom`, then restore the previous `newTag` in Git so the next apply does not redo the upgrade.
+- **Upgrade Bloom.** Automatic: the ImageStream re-checks `ghcr.io/mycelium-cmbse/mycelium-bloom:latest` every 15 minutes (the cluster's import interval), and the Deployment's trigger rolls out each new image it finds. Only stable releases move `latest`. To upgrade at once, run `oc import-image bloom:latest`. `oc get istag bloom:latest` shows the image currently followed. Connected users see Blazor's reconnect prompt and must reload.
+- **Pin or roll back.** Set `from.name` in `imagestream.yaml` to a release tag, for example `ghcr.io/mycelium-cmbse/mycelium-bloom:0.1.1`, then `oc apply -k deploy/openshift`; the trigger rolls Bloom to it and automatic upgrades stop until `from.name` is back on `latest`. `oc rollout undo` does not work here, because the trigger restores the ImageStream's image.
+- **Apply restarts Bloom.** The trigger replaces the Deployment's `:latest` image with the exact image digest; every `oc apply -k` puts `:latest` back, so Bloom restarts, and the trigger may restart it once more.
 - **Renew the certificate.** For Let's Encrypt, follow [the certbot steps](#lets-encrypt-certificate-with-certbot). Otherwise replace the Secret and restart nginx, which reads the certificate only at start-up:
   ```bash
   oc create secret tls bloom-tls --cert=fullchain.pem --key=privkey.pem --dry-run=client -o yaml | oc apply -f -
@@ -129,7 +131,7 @@ Each step is given for bash (Linux, macOS) and Windows PowerShell; run them from
 
 | Symptom | Cause |
 |---|---|
-| Bloom pod `ImagePullBackOff` | The tag in `newTag` does not exist on GHCR, or the package is not public |
+| Bloom pod `ImagePullBackOff`, or `oc describe is bloom` shows an import error | The tag in `imagestream.yaml` does not exist on GHCR, or the package is not public |
 | nginx pod `ImagePullBackOff` | Docker Hub unreachable or rate-limited: use a mirror (`images[].newName`) |
 | nginx `CrashLoopBackOff`, log `cannot load certificate` | `bloom-tls` missing, or the key does not match the certificate |
 | nginx log `host not found in upstream "bloom"` | The `bloom` Service is missing from the namespace |

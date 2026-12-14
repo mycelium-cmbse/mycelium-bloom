@@ -9,13 +9,12 @@ labels:
 
 resources:
   - bloom.yaml
+  - imagestream.yaml
   - nginx.yaml
   - route.yaml
   - network-policies.yaml
 
 images:
-  - name: ghcr.io/mycelium-cmbse/mycelium-bloom
-    newTag: latest
   - name: docker.io/nginxinc/nginx-unprivileged
     newTag: 1.30-alpine
 
