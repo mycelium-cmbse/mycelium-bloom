@@ -190,7 +190,7 @@ namespace Mycelium.Bloom.Tests.Components.Layout
                 Assert.That(links.Single(link => link.GetAttribute("aria-label") == "Modelling")
                     .GetAttribute("aria-current"), Is.EqualTo("page"));
                 Assert.That(links.Single(link => link.GetAttribute("aria-label") == "Modelling")
-                    .GetAttribute("href"), Is.EqualTo("/workspace/modeling"));
+                    .GetAttribute("href"), Is.EqualTo("workspace/modeling"));
                 Assert.That(links.Count(link => link.GetAttribute("aria-current") == "page"), Is.EqualTo(1));
                 Assert.That(component.FindComponents<BbPortalHost>(), Has.Count.EqualTo(1));
                 Assert.That(component.FindAll("#blazor-error-ui"), Has.Count.EqualTo(1));
@@ -324,7 +324,7 @@ namespace Mycelium.Bloom.Tests.Components.Layout
                     Assert.That(this.context.SelectedElement, Is.SameAs(element));
                     Assert.That(
                         component.Find("a[aria-label='Modelling']").GetAttribute("href"),
-                        Is.EqualTo("/workspace/modeling?selectedElement=part%2Falpha%20value"));
+                        Is.EqualTo("workspace/modeling?selectedElement=part%2Falpha%20value"));
                     Assert.That(
                         component.Find("a[aria-label='Dashboard']").GetAttribute("aria-current"),
                         Is.EqualTo("page"));

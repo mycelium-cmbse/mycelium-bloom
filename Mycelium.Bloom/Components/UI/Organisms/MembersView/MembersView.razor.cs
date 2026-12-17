@@ -137,7 +137,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             var text = this.SearchText.Trim();
 
             return Filters.Single(filter => filter.Label == this.FilterLabel).Matches(row)
-                   && (row.User.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || row.User.Email.Contains(text, StringComparison.OrdinalIgnoreCase));
+                   && (row.User.UserName.Contains(text, StringComparison.OrdinalIgnoreCase) || row.User.Email.Contains(text, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

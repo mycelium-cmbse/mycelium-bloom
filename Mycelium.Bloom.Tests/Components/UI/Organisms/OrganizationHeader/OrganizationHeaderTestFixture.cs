@@ -88,7 +88,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.OrganizationHeader
                 Assert.That(component.FindAll("a[href='/organizations/orbital-systems']"), Has.Count.EqualTo(hasOrganizationLink ? 1 : 0));
                 Assert.That(component.FindComponents<ActionMenu>().Count(menu => menu.Instance.TriggerAriaLabel == "Organization section"), Is.EqualTo(hasSectionMenu ? 1 : 0));
                 Assert.That(component.FindComponents<UserMenu>(), Has.Count.EqualTo(hasAccountMenu ? 1 : 0));
-                Assert.That(component.FindAll("a[href='/account']"), Has.Count.EqualTo(1));
+                Assert.That(component.FindAll("a[href='account']"), Has.Count.EqualTo(1));
             }
         }
 

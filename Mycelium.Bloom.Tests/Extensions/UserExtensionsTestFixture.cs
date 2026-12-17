@@ -21,7 +21,7 @@ namespace Mycelium.Bloom.Tests.Extensions
         [TestCase("", "", "")]
         public void VerifyInitialsComeFromTheNameThenTheEmail(string name, string mail, string expected)
         {
-            Assert.That(new User { Name = name, Email = mail }.GetInitials(), Is.EqualTo(expected));
+            Assert.That(new User { UserName = name, Email = mail }.GetInitials(), Is.EqualTo(expected));
         }
 
         [Test]

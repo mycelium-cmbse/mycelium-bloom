@@ -48,7 +48,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ApplicationErrorState
                 Assert.That(viewModel.ReferenceId, Is.Null);
                 Assert.That(viewModel.HasReferenceId, Is.False);
                 Assert.That(viewModel.PrimaryAction.Label, Is.EqualTo("Back to Modelling"));
-                Assert.That(viewModel.PrimaryAction.Href, Is.EqualTo("/workspace/modeling"));
+                Assert.That(viewModel.PrimaryAction.Href, Is.EqualTo("workspace/modeling"));
                 Assert.That(viewModel.PrimaryAction.BrowserAction, Is.Null);
                 Assert.That(viewModel.SecondaryAction.Label, Is.EqualTo("Go back"));
                 Assert.That(viewModel.SecondaryAction.Href, Is.Null);
@@ -76,7 +76,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ApplicationErrorState
                 Assert.That(viewModel.PrimaryAction.Href, Is.Null);
                 Assert.That(viewModel.PrimaryAction.BrowserAction, Is.EqualTo("reload"));
                 Assert.That(viewModel.SecondaryAction.Label, Is.EqualTo("Back to Modelling"));
-                Assert.That(viewModel.SecondaryAction.Href, Is.EqualTo("/workspace/modeling"));
+                Assert.That(viewModel.SecondaryAction.Href, Is.EqualTo("workspace/modeling"));
                 Assert.That(viewModel.SecondaryAction.BrowserAction, Is.Null);
             }
         }

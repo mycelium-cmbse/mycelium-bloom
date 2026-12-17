@@ -41,7 +41,7 @@ namespace Mycelium.Bloom.ViewModel.ApplicationErrorState
         {
             this.Kind = kind;
 
-            var modelling = new ErrorRecoveryAction { Label = "Back to Modelling", Href = "/workspace/modeling" };
+            var modelling = new ErrorRecoveryAction { Label = "Back to Modelling", Href = "workspace/modeling" };
 
             switch (kind)
             {

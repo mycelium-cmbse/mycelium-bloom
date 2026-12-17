@@ -42,6 +42,7 @@ namespace Mycelium.Bloom
             builder.Services.AddWorkspaceEditorOptions(builder.Configuration);
             builder.Services.AddReverseProxyOptions(builder.Configuration);
             builder.Services.AddOrganizationServices(builder.Configuration);
+            builder.Services.AddSessionServices(builder.Configuration);
 
             builder.Services.AddOpenTelemetry()
                 .ConfigureResource(resource => resource.AddService(serviceName))
@@ -63,6 +64,8 @@ namespace Mycelium.Bloom
             var app = builder.Build();
 
             app.UseForwardedHeaders();
+            app.UseServerPathBase();
+            app.UseRouting();
 
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
