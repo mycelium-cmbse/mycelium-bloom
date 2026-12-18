@@ -27,22 +27,18 @@ namespace Mycelium.Bloom.ViewModel.Session
         string ServerAddress { get; set; }
 
         /// <summary>
-        /// Gets the command that opens the connection to the typed address, and gives whether the connection is open.
+        /// Gets the command that accepts the typed address as the server to open, and gives whether it is accepted.
         /// </summary>
         ReactiveCommand<RxVoid, bool> Connect { get; }
 
         /// <summary>
-        /// Gets a value indicating whether <see cref="Connect" /> can run: an address is typed and no attempt is under way.
+        /// Gets a value indicating whether <see cref="Connect" /> can run: an address is typed.
         /// </summary>
         bool CanConnect { get; }
 
         /// <summary>
-        /// Gets a value indicating whether a connection is being opened.
-        /// </summary>
-        bool IsBusy { get; }
-
-        /// <summary>
-        /// Gets the errors of the last attempt: an address that is not valid, or a server that cannot be reached.
+        /// Gets the errors of the start page: an address that <see cref="Connect" /> refused, or a server that the gate of its
+        /// page could not open, shown through <see cref="ShowUnreachable" />.
         /// </summary>
         IReadOnlyList<Error> Errors { get; }
 
@@ -52,18 +48,19 @@ namespace Mycelium.Bloom.ViewModel.Session
         IReadOnlyList<string> AddressErrors { get; }
 
         /// <summary>
-        /// Gets the descriptions of the <see cref="Errors" /> that come from the server.
+        /// Gets the descriptions of the <see cref="Errors" /> that report a server the gate of its page could not open.
         /// </summary>
         IReadOnlyList<string> ServerErrors { get; }
 
         /// <summary>
-        /// Gets a value indicating whether a connection is open, so that the page can leave for the Home page.
+        /// Gets a value indicating whether the circuit already holds a connection, so that the page leaves for the Home page at
+        /// once; <see cref="Connect" /> does not change it.
         /// </summary>
         bool IsConnected { get; }
 
         /// <summary>
-        /// Gets the base path that names the connected server, <c>/{server segment}/</c>, or <see langword="null" /> when no
-        /// connection is open.
+        /// Gets the base path that names the connected or accepted server, <c>/{server segment}/</c>, or <see langword="null" /> when
+        /// there is none.
         /// </summary>
         string ServerBasePath { get; }
 

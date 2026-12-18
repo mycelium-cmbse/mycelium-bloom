@@ -1,0 +1,21 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="StartPageFrame.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+<main class="mb-start-page">
+    <div class="mb-start-page__column">
+        <div class="mb-start-page__brand">
+            <span class="mb-start-page__mark"><BrandMark /></span>
+            <span>Mycelium Bloom</span>
+        </div>
+
+        @this.ChildContent
+
+        <ProductFooter />
+    </div>
+</main>
