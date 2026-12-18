@@ -1,0 +1,18 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ProductFooter.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomComponentBase
+
+<footer class="@(this.BuildRootCssClass("mb-product-footer"))" @attributes="this.AdditionalAttributes">
+    <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Link" Href="@this.ViewModel.DocumentationUri.AbsoluteUri" Target="_blank" Class="mb-product-footer__link">Documentation<span class="sr-only"> (opens in a new tab)</span></BbButton>
+    <span aria-hidden="true">·</span>
+    <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Link" Href="@this.ViewModel.SupportUri.AbsoluteUri" Target="_blank" Class="mb-product-footer__link">Support<span class="sr-only"> (opens in a new tab)</span></BbButton>
+    <span aria-hidden="true">·</span>
+    <span>@this.ViewModel.Version</span>
+</footer>

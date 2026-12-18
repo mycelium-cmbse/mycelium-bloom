@@ -56,6 +56,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages
             this.viewModel.SetupGet(model => model.ServerBasePath).Returns("/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/");
             this.viewModel.SetupGet(model => model.Connect).Returns(ReactiveCommand.Create(() => { this.connectCount++; return this.connects; }));
             this.context.Services.AddSingleton<Func<IConnectViewModel>>(() => this.viewModel.Object);
+            ProductFooterTestSetup.Configure(this.context.Services);
         }
 
         [TearDown]
