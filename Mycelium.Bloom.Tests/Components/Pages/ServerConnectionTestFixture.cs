@@ -16,7 +16,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages
     using BlazorBlueprint.Components;
 
     using Bunit;
-
+    using Bunit.TestDoubles;
 
     using Microsoft.AspNetCore.Components;
     using Microsoft.Extensions.DependencyInjection;
@@ -33,13 +33,17 @@ namespace Mycelium.Bloom.Tests.Components.Pages
     [TestFixture]
     public sealed class ServerConnectionTestFixture
     {
+        private static readonly (string, bool)[] HomeLoad = [("/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/account", true)];
+
+        private static readonly (string, bool)[] NoLoad = [];
+
         private BunitContext context;
 
         private Mock<IConnectViewModel> viewModel;
 
         private int connectCount;
 
-        private bool connects;
+        private bool accepts;
 
         [SetUp]
         public void SetUp()
@@ -47,14 +51,14 @@ namespace Mycelium.Bloom.Tests.Components.Pages
             this.context = new BunitContext();
             BlueprintTestSetup.Configure(this.context);
             this.connectCount = 0;
-            this.connects = false;
+            this.accepts = false;
             this.viewModel = new Mock<IConnectViewModel>();
             this.viewModel.SetupProperty(model => model.ServerAddress, "https://fabric.example.org");
             this.viewModel.SetupGet(model => model.AddressErrors).Returns([]);
             this.viewModel.SetupGet(model => model.ServerErrors).Returns([]);
             this.viewModel.SetupGet(model => model.CanConnect).Returns(true);
             this.viewModel.SetupGet(model => model.ServerBasePath).Returns("/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/");
-            this.viewModel.SetupGet(model => model.Connect).Returns(ReactiveCommand.Create(() => { this.connectCount++; return this.connects; }));
+            this.viewModel.SetupGet(model => model.Connect).Returns(ReactiveCommand.Create(() => { this.connectCount++; return this.accepts; }));
             this.context.Services.AddSingleton<Func<IConnectViewModel>>(() => this.viewModel.Object);
             ProductFooterTestSetup.Configure(this.context.Services);
         }
@@ -85,13 +89,13 @@ namespace Mycelium.Bloom.Tests.Components.Pages
             }
         }
 
-        [TestCase(true, false, "http://localhost/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/account")]
-        [TestCase(false, true, "http://localhost/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/account")]
-        [TestCase(false, false, "http://localhost/")]
-        public async Task VerifyAnOpenConnectionLeavesForTheHomePageAndThePageReleasesItsViewModel(bool connectedAtStart, bool connects, string expectedUri)
+        [TestCase(true, false, true)]
+        [TestCase(false, true, true)]
+        [TestCase(false, false, false)]
+        public async Task VerifyAnAcceptedAddressLoadsTheHomePageOfItsServerAndThePageReleasesItsViewModel(bool connectedAtStart, bool accepts, bool loadsHome)
         {
             this.viewModel.SetupGet(model => model.IsConnected).Returns(connectedAtStart);
-            this.connects = connects;
+            this.accepts = accepts;
 
             var page = this.context.Render<ServerConnection>();
 
@@ -100,12 +104,12 @@ namespace Mycelium.Bloom.Tests.Components.Pages
                 await page.Find("form").SubmitAsync();
             }
 
-            var uri = this.context.Services.GetRequiredService<NavigationManager>().Uri;
+            var loads = this.context.Services.GetRequiredService<BunitNavigationManager>().History.Select(entry => (entry.Uri, entry.Options.ForceLoad)).ToArray();
             await this.context.DisposeComponentsAsync();
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(uri, Is.EqualTo(expectedUri));
+                Assert.That(loads, Is.EqualTo(loadsHome ? HomeLoad : NoLoad));
                 this.viewModel.Verify(model => model.Dispose(), Times.Once);
             }
         }

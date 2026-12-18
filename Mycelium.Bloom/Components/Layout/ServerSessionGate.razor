@@ -14,3 +14,17 @@
 {
     @this.ChildContent
 }
+else
+{
+    <PageTitle>Connecting to @this.ViewModel.ServerName | Mycelium Bloom</PageTitle>
+
+    <StartPageFrame>
+        <div class="mb-server-session-gate">
+            <BbCard Class="mb-start-page__card mb-server-session-gate__card">
+                <BbSpinner AriaLabel="Connecting" Class="mb-server-session-gate__spinner" />
+                <h1 class="mb-server-session-gate__title">Connecting to @this.ViewModel.ServerName</h1>
+                <p class="mb-server-session-gate__description">Mycelium Bloom opens this server and reads its projects.</p>
+            </BbCard>
+        </div>
+    </StartPageFrame>
+}

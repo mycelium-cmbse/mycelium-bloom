@@ -46,12 +46,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
             SynchronizationContext.SetSynchronizationContext(this.testContext);
         }
 
-        [TestCase("", null, true)]
-        [TestCase("account", null, true)]
-        [TestCase(FabricSegment, null, false)]
-        [TestCase(FabricSegment, "https://fabric.example.org/", true)]
-        [TestCase(FabricSegment, "http://localhost:5000/", false)]
-        public async Task VerifyThePagesShowWhenTheAddressNamesNoServerOrTheOpenOne(string segment, string openAddress, bool showsPages)
+        [TestCase("", null, true, null)]
+        [TestCase("account", null, true, null)]
+        [TestCase(FabricSegment, null, false, "fabric.example.org")]
+        [TestCase(FabricSegment, "https://fabric.example.org/", true, "fabric.example.org")]
+        [TestCase(FabricSegment, "http://localhost:5000/", false, "fabric.example.org")]
+        public async Task VerifyThePagesShowWhenTheAddressNamesNoServerOrTheOpenOne(string segment, string openAddress, bool showsPages, string serverName)
         {
             this.sessionService.SetupGet(service => service.ServerAddress).Returns(openAddress is null ? null : new Uri(openAddress));
             using var viewModel = new ServerSessionGateViewModel(this.sessionService.Object) { BaseSegment = segment };
@@ -61,6 +61,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(viewModel.ShowsPages, Is.EqualTo(showsPages));
+                Assert.That(viewModel.ServerName, Is.EqualTo(serverName));
                 Assert.That(opened, Is.EqualTo(showsPages));
             }
         }
