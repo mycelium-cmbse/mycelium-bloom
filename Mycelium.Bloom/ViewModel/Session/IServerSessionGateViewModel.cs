@@ -32,7 +32,14 @@ namespace Mycelium.Bloom.ViewModel.Session
         bool ShowsPages { get; }
 
         /// <summary>
+        /// Gets the host, and port when it is not the default one, of the server that the address names, or
+        /// <see langword="null" /> when it names none.
+        /// </summary>
+        string ServerName { get; }
+
+        /// <summary>
         /// Gets the command that opens the connection to the server of the address, and gives whether the pages can be shown.
+        /// It is the only place where the start page and a shared link open a connection.
         /// </summary>
         ReactiveCommand<RxVoid, bool> Open { get; }
     }
