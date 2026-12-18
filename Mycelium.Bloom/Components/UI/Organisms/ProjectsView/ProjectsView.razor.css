@@ -14,18 +14,6 @@
     height: var(--spacing-36);
 }
 
-.mb-projects-view__title {
-    margin: 0;
-    color: var(--foreground);
-    font-size: var(--text-28);
-    font-weight: var(--font-weight-heading-md);
-    line-height: var(--spacing-34);
-}
-
-.mb-projects-view__title:focus {
-    outline: none;
-}
-
 .mb-projects-view ::deep .mb-projects-view__new {
     gap: var(--spacing-8);
     height: var(--spacing-36);
