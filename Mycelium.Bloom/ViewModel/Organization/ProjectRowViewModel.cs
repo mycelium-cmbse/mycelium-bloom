@@ -13,6 +13,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     using Humanizer;
 
+    using Mycelium.Bloom.Core.Session;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
 
@@ -27,11 +28,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// </summary>
         /// <param name="project">The project to show.</param>
         /// <param name="now">The current time, from which the last update is told.</param>
+        /// <param name="organizationSlug">The slug of the organization of the list, which the workspace keeps in its address.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="project" /> is <see langword="null" />.</exception>
-        public ProjectRowViewModel(FunctionalProject project, DateTimeOffset now)
+        public ProjectRowViewModel(FunctionalProject project, DateTimeOffset now, string organizationSlug)
         {
             ArgumentNullException.ThrowIfNull(project);
 
+            this.WorkspacePath = WorkspaceRoutes.GetProjectPath(project.EngineeringProjectId, organizationSlug);
             this.Name = project.Name;
             this.Description = project.Description;
             this.Visibility = project.Visibility;
@@ -40,6 +43,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.Lifecycle = project.Lifecycle;
             this.UpdatedText = new DateTimeOffset(DateTime.SpecifyKind(project.UpdatedOn, DateTimeKind.Utc)).Humanize(now, CultureInfo.InvariantCulture);
         }
+
+        /// <summary>
+        /// Gets the address of the modelling workspace that opens the project, from the organization of the list.
+        /// </summary>
+        public string WorkspacePath { get; }
 
         /// <summary>
         /// Gets the name of the project.

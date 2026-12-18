@@ -24,6 +24,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
@@ -58,6 +59,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
+            this.context.SetupGet(model => model.Location).Returns(OrganizationLocation.ForOrganization("orbital-systems", OrganizationSection.Projects));
             this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true));
             this.projectService = new Mock<IOrganizationProjectService>();
             this.timeProvider = new FakeTimeProvider(this.now);
@@ -89,6 +91,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
                 Assert.That(viewModel.Rows[0].MemberCount, Is.EqualTo(4));
                 Assert.That(viewModel.Rows[0].Lifecycle, Is.EqualTo(ProjectLifecycleKind.Open));
                 Assert.That(viewModel.Rows[0].UpdatedText, Is.EqualTo("2 hours ago"));
+                Assert.That(viewModel.Rows[0].WorkspacePath, Does.EndWith("&organization=orbital-systems"));
             }
         }
 

@@ -39,7 +39,11 @@ namespace Mycelium.Bloom.Tests.Components.Layout
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.NavigationRail;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.SDK;
+
+    using ReactiveUI;
+    using ReactiveUI.Primitives;
 
     using AppHeaderComponent = Mycelium.Bloom.Components.UI.Organisms.AppHeader.AppHeader;
     using DetailsPanelComponent = Mycelium.Bloom.Components.UI.Organisms.DetailsPanel.DetailsPanel;
@@ -76,6 +80,7 @@ namespace Mycelium.Bloom.Tests.Components.Layout
                     this.elementIdResolver.Object,
                     this.context,
                     NullLogger<WorkspaceUrlContextService>.Instance));
+            this.Services.AddSingleton(Mock.Of<IWorkspaceProjectViewModel>(model => model.Open == ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(_ => RxVoid.Default)));
             this.Services.AddSingleton<INavigationRailItemProvider, NavigationRailItemProvider>();
             this.Services.AddScoped<Func<INavigationRailViewModel>>(serviceProvider =>
                 () =>

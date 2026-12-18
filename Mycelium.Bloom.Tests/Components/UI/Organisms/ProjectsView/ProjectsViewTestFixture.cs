@@ -145,7 +145,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
             });
 
             this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>(
-                new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, this.now)))));
+                new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, this.now, "orbital-systems")))));
         }
     }
 }

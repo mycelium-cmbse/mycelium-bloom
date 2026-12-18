@@ -15,7 +15,7 @@ namespace Mycelium.Bloom.Components.Pages
 
     using Microsoft.AspNetCore.Components;
 
-    using Mycelium.Bloom.Core.Organization;
+    using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.ViewModel.Session;
 
     /// <summary>
@@ -50,6 +50,21 @@ namespace Mycelium.Bloom.Components.Pages
         /// </summary>
         [SupplyParameterFromQuery(Name = ServerQuery)]
         public string Server { get; set; }
+
+        /// <summary>
+        /// Gets or sets the project of a workspace that sent the user here for a connection, which the page opens again once the
+        /// connection is open. Only an identifier is read from it, never an address, so that a link cannot send the user
+        /// to another site.
+        /// </summary>
+        [SupplyParameterFromQuery(Name = WorkspaceRoutes.ReturnProjectParameter)]
+        public string ReturnProject { get; set; }
+
+        /// <summary>
+        /// Gets or sets the slug of the organization that the returning project was opened from, which the workspace names again
+        /// once the connection is open. It only ever becomes an escaped query value of the workspace address.
+        /// </summary>
+        [SupplyParameterFromQuery(Name = WorkspaceRoutes.ReturnOrganizationParameter)]
+        public string ReturnOrganization { get; set; }
 
         /// <summary>
         /// Gets or sets the factory that creates the state of the page owned by this page instance.
@@ -114,16 +129,17 @@ namespace Mycelium.Bloom.Components.Pages
         }
 
         /// <summary>
-        /// Opens the Home page of the connected server in place of the start page, so that Back does not return to it. The
-        /// address of the Home page names the server, so that a refresh opens it again; the page is loaded again when its
-        /// base address changes, as the base address of a circuit is fixed.
+        /// Opens the workspace of the project that sent the user here, or else the Home page, of the connected server in place of
+        /// the start page, so that Back does not return to it. The address names the server, so that a refresh opens it again;
+        /// the page is loaded again when its base address changes, as the base address of a circuit is fixed.
         /// </summary>
         private void OpenHome()
         {
             var serverBase = this.ViewModel.ServerBasePath;
             var isServerBase = string.Equals(this.NavigationManager.BasePath, serverBase, StringComparison.Ordinal);
+            var page = WorkspaceRoutes.GetReturnPath(this.ReturnProject, this.ReturnOrganization);
 
-            this.NavigationManager.NavigateTo($"{serverBase}{OrganizationRoutes.AccountPath}", forceLoad: !isServerBase, replace: true);
+            this.NavigationManager.NavigateTo($"{serverBase}{page}", forceLoad: !isServerBase, replace: true);
         }
     }
 }
