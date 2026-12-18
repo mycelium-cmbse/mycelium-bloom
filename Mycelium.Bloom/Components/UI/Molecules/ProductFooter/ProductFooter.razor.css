@@ -1,0 +1,21 @@
+.mb-product-footer {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: var(--spacing-8);
+    font: var(--typography-typography-ui-regular-12);
+    color: var(--muted-foreground);
+}
+
+.mb-product-footer ::deep .mb-product-footer__link {
+    height: auto;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: none;
+}
+
+.mb-product-footer ::deep .mb-product-footer__link:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+}

@@ -186,6 +186,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
             connectViewModel.SetupGet(model => model.ServerErrors).Returns([]);
             connectViewModel.SetupGet(model => model.Connect).Returns(ReactiveCommand.Create(() => false));
             this.Services.AddSingleton<Func<IConnectViewModel>>(() => connectViewModel.Object);
+            ProductFooterTestSetup.Configure(this.Services);
 
             using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
 
