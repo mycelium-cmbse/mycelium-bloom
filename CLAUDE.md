@@ -83,6 +83,10 @@ A timeout, host, delay, size or secret comes from `IConfiguration`: an options c
 - A list ViewModel holds the rows, the CRUD commands, `IsBusy` and `Errors` only. **Search, filters, sort and paging belong to the view**; services take no filter or page parameter and return the whole list. No `*State` enum, no display text, no counts, no page size in a ViewModel.
 - No `NavigationManager`, `IJSRuntime`, clipboard, toast or focus in a ViewModel. The ViewModel exposes the target (`ServerBasePath`, a route built by a routes helper) or raises an `Interaction`; the component navigates.
 - A component that decides (a gate, a guard) has its own ViewModel; it never writes another screen's ViewModel.
+- A table row binds a row ViewModel (`<Feature>RowViewModel`) that holds its text and its links, built with one `now` and `CultureInfo.InvariantCulture`; never a transport DTO, `TimeProvider` or `Humanize` in a page.
+- A context that a page and its header both need (the opened project) is opened once, by the page, into a scoped ViewModel that the header only reads; a header widget never fetches or navigates for the page.
+- `Command.Execute().ToTask()` rethrows the command's exception even when `ThrownExceptions` is subscribed: the ViewModel catches an unexpected failure itself and turns it into `Errors`.
+- A return address (start page, sign-in) carries every parameter the page needs to come back, not only an identifier.
 - Time comes from an injected `TimeProvider`; one `now` per load.
 - Constructors take at most seven parameters; extract a shared component or service before the second copy.
 
