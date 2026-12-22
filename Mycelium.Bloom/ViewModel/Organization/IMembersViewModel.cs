@@ -16,6 +16,10 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     using ErrorOr;
 
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
+
     /// <summary>
     /// Holds the state of the members page of an organization: whether it is busy, the errors of its last load and the rows.
     /// The view decides what to show from them and does the searching and the filtering.
@@ -57,5 +61,21 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// Gets a value indicating whether the current account may see the Outside Collaborators of the organization.
         /// </summary>
         bool CanViewOutsideCollaborators { get; }
+
+        /// <summary>
+        /// Gets the dialog that changes the role of a member, or <see langword="null" /> when the current account may not change
+        /// roles.
+        /// </summary>
+        IChangeMemberRoleDialogViewModel ChangeRole { get; }
+
+        /// <summary>
+        /// Gets the request to copy an email address to the clipboard, which the view answers with whether it worked.
+        /// </summary>
+        Interaction<string, bool> CopyEmail { get; }
+
+        /// <summary>
+        /// Gets the command that asks the view to copy the email address of a person.
+        /// </summary>
+        ReactiveCommand<string, RxVoid> CopyEmailCommand { get; }
     }
 }

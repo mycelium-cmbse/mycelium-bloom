@@ -1,0 +1,174 @@
+// ------------------------------------------------------------------------------------------------
+// <copyright file="InviteMemberDialogViewModelTestFixture.cs" company="Starion Group S.A.">
+//
+//   Copyright 2026 Starion Group S.A.
+//   SPDX-License-Identifier: Apache-2.0
+//
+// </copyright>
+// ------------------------------------------------------------------------------------------------
+
+namespace Mycelium.Bloom.Tests.ViewModel.Organization
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Reactive.Threading.Tasks;
+    using System.Threading;
+    using System.Threading.Tasks;
+
+    using ErrorOr;
+
+    using Microsoft.Extensions.Logging.Abstractions;
+    using Microsoft.Extensions.Options;
+
+    using Moq;
+
+    using Mycelium.Bloom.Core;
+    using Mycelium.Bloom.Core.Configuration;
+    using Mycelium.Bloom.Core.Organization;
+    using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.ViewModel.Organization;
+    using Mycelium.SDK;
+    using Mycelium.SDK.POCO;
+
+    using Organization = Mycelium.SDK.POCO.Organization;
+
+    [TestFixture]
+    public sealed class InviteMemberDialogViewModelTestFixture
+    {
+        private static readonly object[] Refusals =
+        [
+            new object[] { Error.Conflict(ErrorCodes.Conflict, "Refused."), null, "Refused." },
+            new object[] { Error.Conflict(ErrorCodes.Conflict, "The person is already a member.", new Dictionary<string, object> { [ErrorCodes.FieldKey] = ErrorFields.Identity }), "The person is already a member.", null },
+            new object[] { Error.Forbidden(ErrorCodes.Forbidden, "Refused."), null, "Refused." }
+        ];
+
+        private Organization organization;
+
+        private Mock<IOrganizationContextViewModel> context;
+
+        private Mock<IOrganizationInvitationService> invitationService;
+
+        [SetUp]
+        public void SetUp()
+        {
+            this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
+            this.context = new Mock<IOrganizationContextViewModel>();
+            this.context.SetupGet(model => model.Organization).Returns(this.organization);
+            this.invitationService = new Mock<IOrganizationInvitationService>(MockBehavior.Strict);
+        }
+
+        [TestCase(new string[0], false, null)]
+        [TestCase(new[] { " new.person@example.org " }, true, null)]
+        [TestCase(new[] { "l.moreau" }, true, null)]
+        [TestCase(new[] { "not an email@" }, false, "Enter a valid email address or username.")]
+        [TestCase(new[] { "l.moreau", "" }, false, "Enter an email address or a username.")]
+        public async Task VerifyIdentityIsValidated(string[] typed, bool expectedCanSend, string expectedError)
+        {
+            using var viewModel = this.CreateViewModel();
+            await viewModel.OpenCommand.Execute().ToTask();
+
+            foreach (var text in typed)
+            {
+                viewModel.Identity = text;
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.CanSend, Is.EqualTo(expectedCanSend));
+                Assert.That(viewModel.IdentityError?.Description, Is.EqualTo(expectedError));
+                Assert.That(viewModel.InvitationLifetimeDays, Is.EqualTo(7));
+            }
+        }
+
+        [Test]
+        public async Task VerifySendingPublishesTheInvitationAndCloses()
+        {
+            var expectedRequest = new InviteMemberRequest("new.person@example.org", "Welcome");
+            var invitation = new InvitationSummary(Guid.NewGuid(), "new.person@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "admin@example.org" }, DateTime.UtcNow, DateTime.UtcNow.AddDays(7));
+            this.invitationService
+                .Setup(service => service.InviteMemberAsync(this.organization.Id, expectedRequest, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(invitation);
+            var published = new List<InvitationSummary>();
+
+            using var viewModel = this.CreateViewModel();
+            using var subscription = viewModel.Invited.Subscribe(published.Add);
+            await viewModel.OpenCommand.Execute().ToTask();
+            viewModel.Identity = " new.person@example.org";
+            viewModel.Message = "Welcome ";
+            await viewModel.SendCommand.Execute().ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.IsOpen, Is.False);
+                Assert.That(published, Is.EqualTo(new[] { invitation }));
+                this.invitationService.Verify(service => service.InviteMemberAsync(this.organization.Id, expectedRequest, It.IsAny<CancellationToken>()), Times.Once);
+            }
+        }
+
+        [TestCaseSource(nameof(Refusals))]
+        public async Task VerifyRefusalKeepsTheDialogOpenUntilTheIdentityChanges(Error refusal, string expectedIdentityError, string expectedDialogError)
+        {
+            this.invitationService.Setup(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(refusal);
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.OpenCommand.Execute().ToTask();
+            viewModel.Identity = "a.nowak@example.org";
+            await viewModel.SendCommand.Execute().ToTask();
+            var identityError = viewModel.IdentityError?.Description;
+            var dialogError = viewModel.DialogError?.Description;
+            viewModel.Identity = "b.nowak@example.org";
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.IsOpen, Is.True);
+                Assert.That(identityError, Is.EqualTo(expectedIdentityError));
+                Assert.That(dialogError, Is.EqualTo(expectedDialogError));
+                Assert.That(viewModel.IdentityError, Is.Null);
+            }
+        }
+
+        [Test]
+        public async Task VerifyFailedRequestShowsTheFailure()
+        {
+            this.invitationService.Setup(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("Down."));
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.OpenCommand.Execute().ToTask();
+            viewModel.Identity = "a.nowak@example.org";
+            await viewModel.SendCommand.Execute().ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.IsOpen, Is.True);
+                Assert.That(viewModel.Errors, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyRunningRequestKeepsTheDialogOpen()
+        {
+            var answer = new TaskCompletionSource<ErrorOr<InvitationSummary>>();
+            this.invitationService
+                .Setup(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>()))
+                .Returns(answer.Task);
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.OpenCommand.Execute().ToTask();
+            viewModel.Identity = "new.person@example.org";
+            var running = viewModel.SendCommand.Execute().ToTask();
+            await viewModel.SendCommand.Execute().ToTask();
+            viewModel.IsOpen = false;
+            var openWhileSending = viewModel.IsOpen;
+            answer.SetResult(Error.Unexpected(ErrorCodes.Unavailable, "Down."));
+            await running;
+
+            Assert.That(openWhileSending, Is.True);
+            this.invitationService.Verify(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        private InviteMemberDialogViewModel CreateViewModel()
+        {
+            return new InviteMemberDialogViewModel(this.context.Object, this.invitationService.Object, Options.Create(new OrganizationOptions()), NullLogger<InviteMemberDialogViewModel>.Instance);
+        }
+    }
+}

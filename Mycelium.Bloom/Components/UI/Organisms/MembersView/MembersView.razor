@@ -15,7 +15,7 @@
 
         @if (this.ViewModel.CanInviteMembers)
         {
-            <BbButton Class="mb-members-view__new">
+            <BbButton Class="mb-members-view__new" OnClick="this.HandleInviteClickedAsync">
                 <Icon>
                     <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                 </Icon>
@@ -138,6 +138,27 @@
                         <StatusIndicator Label="@(context.User.Status.GetLabel())" State="@(context.User.Status)" />
                     </CellTemplate>
                 </BbDataTableColumn>
+                <BbDataTableColumn TData="MemberRowViewModel" TValue="string" Header="Actions" HeaderClass="sr-only">
+                    <CellTemplate>
+                        <BbDropdownMenu>
+                            <BbDropdownMenuTrigger AsChild="true">
+                                <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Ghost"
+                                          Size="BlazorBlueprint.Components.ButtonSize.IconSmall"
+                                          title="Member actions"
+                                          aria-label="@($"Actions for {context.User.UserName}")">
+                                    <LucideIcon Name="ellipsis" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                                </BbButton>
+                            </BbDropdownMenuTrigger>
+                            <BbDropdownMenuContent Class="mb-menu" Side="PopoverSide.Bottom" Align="PopoverAlign.End" Offset="6">
+                                @if (context.CanChangeRole)
+                                {
+                                    <BbDropdownMenuItem OnClick="_ => this.HandleChangeRoleClickedAsync(context)">Change role…</BbDropdownMenuItem>
+                                }
+                                <BbDropdownMenuItem OnClick="_ => this.HandleCopyEmailClickedAsync(context)">Copy email</BbDropdownMenuItem>
+                            </BbDropdownMenuContent>
+                        </BbDropdownMenu>
+                    </CellTemplate>
+                </BbDataTableColumn>
             </Columns>
         </BbDataTable>
 
@@ -147,5 +168,15 @@
     @if (this.ViewModel.Invitations is not null && !this.ViewModel.IsBusy && !this.HasFailed)
     {
         <PendingInvitationsList ViewModel="this.ViewModel.Invitations" />
+    }
+
+    @if (this.ViewModel.ChangeRole is not null)
+    {
+        <ChangeMemberRoleDialog ViewModel="this.ViewModel.ChangeRole" />
+    }
+
+    @if (this.ViewModel.Invitations is not null)
+    {
+        <InviteMemberDialog ViewModel="this.ViewModel.Invitations.Invite" />
     }
 </div>

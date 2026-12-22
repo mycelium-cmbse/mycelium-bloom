@@ -10,6 +10,14 @@
 namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
 {
     using System.Globalization;
+    using System.Reactive.Linq;
+
+    using BlazorBlueprint.Components;
+
+    using Microsoft.AspNetCore.Components;
+    using Microsoft.JSInterop;
+
+    using ReactiveUI;
 
     /// <summary>
     /// Shows the people of an organization with a search and a filter by kind. It flips on the busy state, the errors and the
@@ -51,6 +59,28 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             (OutsideCollaboratorsLabel, row => row.Role is null),
             ("Deactivated", row => row.Role is not null && row.User.Status is ActivationStatus.Suspended or ActivationStatus.Archived)
         ];
+
+        /// <summary>
+        /// Cancels a running copy when the view is disposed.
+        /// </summary>
+        private readonly CancellationTokenSource disposal = new();
+
+        /// <summary>
+        /// The registration of the view as the handler of the copy requests of the page.
+        /// </summary>
+        private IDisposable copyEmailHandler;
+
+        /// <summary>
+        /// Gets or sets the runtime that calls the clipboard API of the browser.
+        /// </summary>
+        [Inject]
+        private IJSRuntime JsRuntime { get; set; }
+
+        /// <summary>
+        /// Gets or sets the service that tells whether an email address was copied.
+        /// </summary>
+        [Inject]
+        private ToastService ToastService { get; set; }
 
         /// <summary>
         /// Gets or sets the text that the name or the email of the people must contain.
@@ -107,6 +137,32 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             : $"No member matches \"{this.SearchText.Trim()}\"";
 
         /// <summary>
+        /// Registers the view as the handler of the copy requests of the page.
+        /// </summary>
+        protected override void OnInitialized()
+        {
+            base.OnInitialized();
+
+            this.copyEmailHandler = this.ViewModel.CopyEmail.RegisterHandler(this.CopyEmailAsync);
+        }
+
+        /// <summary>
+        /// Stops handling the copy requests and cancels a running copy.
+        /// </summary>
+        /// <param name="disposing"><see langword="true" /> when called from <see cref="IDisposable.Dispose" />.</param>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                this.copyEmailHandler?.Dispose();
+                this.disposal.Cancel();
+                this.disposal.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>
         /// Builds the style that gives the avatar of a person the collaborator colour of their email address.
         /// </summary>
         /// <param name="row">The row of the person.</param>
@@ -147,6 +203,77 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         {
             this.SearchText = string.Empty;
             this.FilterLabel = AllLabel;
+        }
+
+        /// <summary>
+        /// Opens the dialog that changes the role of the member of a row.
+        /// </summary>
+        /// <param name="row">The row of the member.</param>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleChangeRoleClickedAsync(MemberRowViewModel row)
+        {
+            await this.ViewModel.ChangeRole.OpenCommand.Execute(row);
+        }
+
+        /// <summary>
+        /// Asks the ViewModel to copy the email address of the person of a row.
+        /// </summary>
+        /// <param name="row">The row of the person.</param>
+        /// <returns>A task that completes when the address has been copied or the copy has failed.</returns>
+        private async Task HandleCopyEmailClickedAsync(MemberRowViewModel row)
+        {
+            await this.ViewModel.CopyEmailCommand.Execute(row.User.Email);
+        }
+
+        /// <summary>
+        /// Copies an email address to the clipboard, tells whether it worked with a toast, and answers the page with the outcome.
+        /// </summary>
+        /// <param name="interaction">The request of the page, whose input is the email address.</param>
+        /// <returns>A task that completes when the outcome is told.</returns>
+        private async Task CopyEmailAsync(IInteractionContext<string, bool> interaction)
+        {
+            var copied = await this.TryCopyAsync(interaction.Input);
+
+            if (copied)
+            {
+                this.ToastService.Success("Email copied");
+            }
+            else
+            {
+                this.ToastService.Error("The email could not be copied.");
+            }
+
+            interaction.SetOutput(copied);
+        }
+
+        /// <summary>
+        /// Writes a text through the clipboard API of the browser. A refusal of the browser, a lost connection or a timeout is a
+        /// failed copy.
+        /// </summary>
+        /// <param name="text">The text to copy.</param>
+        /// <returns><see langword="true" /> when the text was copied.</returns>
+        private async Task<bool> TryCopyAsync(string text)
+        {
+            var cancellationToken = this.disposal.Token;
+
+            try
+            {
+                await this.JsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", cancellationToken, text);
+                return true;
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Opens the dialog that invites a member when Invite member is clicked.
+        /// </summary>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleInviteClickedAsync()
+        {
+            await this.ViewModel.Invitations.Invite.OpenCommand.Execute();
         }
     }
 }

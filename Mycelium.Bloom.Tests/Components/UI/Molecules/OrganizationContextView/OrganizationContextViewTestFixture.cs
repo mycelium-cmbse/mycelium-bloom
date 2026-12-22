@@ -28,6 +28,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.OrganizationContextView
     using Moq;
 
     using Mycelium.Bloom.Components.UI.Molecules.OrganizationContextView;
+    using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Organization;
@@ -108,7 +109,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.OrganizationContextView
         [TestCase(ErrorType.Unexpected, true, false)]
         public void VerifyErrorLeadsToItsPage(ErrorType type, bool reportedAfterRender, bool showsNotFound)
         {
-            IReadOnlyList<Error> errors = [Error.Custom((int)type, "Organization.Code", "Refused.")];
+            IReadOnlyList<Error> errors = [Error.Custom((int)type, ErrorCodes.Validation, "Refused.")];
             var navigation = (BunitNavigationManager)this.context.Services.GetRequiredService<NavigationManager>();
             var expectedHistory = showsNotFound ? NoNavigation : ErrorPageReplacement;
             var notFoundShown = false;

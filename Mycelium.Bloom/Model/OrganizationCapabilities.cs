@@ -22,8 +22,11 @@ namespace Mycelium.Bloom.Model
     /// <param name="CanCreateProject">A value indicating whether the account may create a project in the organization.</param>
     /// <param name="CanViewMembers">A value indicating whether the account may see the people of the organization (false by default).</param>
     /// <param name="CanInviteMembers">A value indicating whether the account may invite people to the organization.</param>
-    /// <param name="CanViewOutsideCollaborators">A value indicating whether the account may see the Outside Collaborators, for audit.</param>
-    public sealed record OrganizationCapabilities(bool CanEditSettings, bool CanCreateProject = false, bool CanViewMembers = false, bool CanInviteMembers = false, bool CanViewOutsideCollaborators = false)
+    /// <param name="CanViewOutsideCollaborators">A value indicating whether the account may see the Outside Collaborators, for
+    /// audit.</param>
+    /// <param name="CanChangeMemberRoles">A value indicating whether the account may assign and revoke the Organization
+    /// Administrator and Organization Member roles (SSS-OA-ROLE-TBX).</param>
+    public sealed record OrganizationCapabilities(bool CanEditSettings, bool CanCreateProject = false, bool CanViewMembers = false, bool CanInviteMembers = false, bool CanViewOutsideCollaborators = false, bool CanChangeMemberRoles = false)
     {
         /// <summary>
         /// Tells whether the account may open a page of the organization. A page that the account may not open looks the

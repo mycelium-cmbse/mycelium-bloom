@@ -24,7 +24,8 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
     /// </summary>
     /// <remarks>
     /// Placeholder of the members page, to be replaced by the Fabric client when it is bound; only the service
-    /// registration changes then.
+    /// registration changes then. It echoes every change: who may change a member (<see cref="ErrorCodes.Forbidden" />)
+    /// and the rule that keeps an Organization Administrator (<see cref="ErrorCodes.Conflict" />) are later logic issues.
     /// </remarks>
     public sealed class PlaceholderOrganizationMemberService : IOrganizationMemberService
     {
@@ -32,6 +33,11 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         /// The error returned for an identifier that no mocked organization has.
         /// </summary>
         private static readonly Error OrganizationNotFound = Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.");
+
+        /// <summary>
+        /// The error returned for an identifier that no sample person of the organization has.
+        /// </summary>
+        private static readonly Error MemberNotFound = Error.NotFound(ErrorCodes.NotFound, "The member does not exist.");
 
         /// <summary>
         /// Provides the role that the placeholder gives to the current account.
@@ -82,6 +88,35 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
             IReadOnlyList<User> people = [.. members.Concat(collaborators).Distinct().Where(user => user.Status != ActivationStatus.Deleted)];
 
             return await ErrorOrFactory.FromAsync(people);
+        }
+
+        /// <summary>
+        /// Echoes the membership of a mocked member with a new role. The mocked membership itself is not changed, and the rule
+        /// that keeps an Organization Administrator belongs to the real service.
+        /// </summary>
+        /// <param name="organizationId">The identifier of the organization.</param>
+        /// <param name="memberId">The identifier of the account of the member.</param>
+        /// <param name="role">The new role.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>The membership with the new role, or not found when the account holds no membership of the organization.</returns>
+        /// <exception cref="OperationCanceledException">Thrown when the request is cancelled.</exception>
+        public async Task<ErrorOr<OrganizationMember>> ChangeRoleAsync(Guid organizationId, Guid memberId, OrganizationMembershipRole role, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var organization = this.mockedDataService.Organizations.Values.FirstOrDefault(candidate => candidate.Id == organizationId);
+
+            if (organization == null)
+            {
+                return OrganizationNotFound;
+            }
+
+            if (organization.InvolvedUser.FirstOrDefault(membership => membership.User?.Id == memberId) is not { } membership)
+            {
+                return MemberNotFound;
+            }
+
+            return await ErrorOrFactory.FromAsync(new OrganizationMember { Id = membership.Id, User = membership.User, OwningOrganization = organization, Role = role, CreatedOn = membership.CreatedOn, CreatedBy = membership.CreatedBy, UpdatedOn = membership.UpdatedOn, UpdatedBy = membership.UpdatedBy });
         }
     }
 }

@@ -11,7 +11,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
+    using System.Reactive.Linq;
+    using System.Reactive.Subjects;
+    using System.Reactive.Threading.Tasks;
     using System.Threading;
+    using System.Threading.Tasks;
 
     using ErrorOr;
 
@@ -20,6 +25,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
     using Moq;
 
+    using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.ViewModel.Organization;
@@ -31,6 +37,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     [TestFixture]
     public sealed class PendingInvitationsViewModelTestFixture
     {
+        private static readonly string[] SentFirst = ["new.person@example.org", "a.nowak@example.org"];
+
+        private static readonly string[] ResentFirst = ["b.nowak@example.org", "a.nowak@example.org"];
+
         private DateTimeOffset now;
 
         private Organization organization;
@@ -47,6 +57,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private SynchronizationContext testContext;
 
+        private Mock<IInviteMemberDialogViewModel> invite;
+
+        private Subject<InvitationSummary> invited;
+
         [SetUp]
         public void SetUp()
         {
@@ -54,17 +68,21 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             SynchronizationContext.SetSynchronizationContext(null);
             this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
             this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
-            this.invitation = new InvitationSummary("a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "j.dupont@example.org" }, this.now.UtcDateTime.AddDays(-2), this.now.UtcDateTime.AddDays(5));
+            this.invitation = new InvitationSummary(Guid.NewGuid(), "a.nowak@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "j.dupont@example.org" }, this.now.UtcDateTime.AddDays(-2), this.now.UtcDateTime.AddDays(5));
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
-            this.invitationService = new Mock<IOrganizationInvitationService>();
+            this.invitationService = new Mock<IOrganizationInvitationService>(MockBehavior.Strict);
             this.timeProvider = new FakeTimeProvider(this.now);
             this.logger = new Mock<ILogger<PendingInvitationsViewModel>>();
+            this.invited = new Subject<InvitationSummary>();
+            this.invite = new Mock<IInviteMemberDialogViewModel>();
+            this.invite.SetupGet(model => model.Invited).Returns(this.invited);
         }
 
         [TearDown]
         public void TearDown()
         {
+            this.invited.Dispose();
             SynchronizationContext.SetSynchronizationContext(this.testContext);
         }
 
@@ -73,18 +91,148 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         {
             this.invitationService.Setup(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>([this.invitation, this.invitation with { ExpiresOn = this.now.UtcDateTime.AddDays(-1) }]));
 
-            using var viewModel = new PendingInvitationsViewModel(this.context.Object, this.invitationService.Object, this.timeProvider, this.logger.Object);
+            using var viewModel = this.CreateViewModel();
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(viewModel.IsBusy, Is.False);
                 Assert.That(viewModel.Errors, Is.Empty);
                 Assert.That(viewModel.Rows, Has.Count.EqualTo(2));
-                Assert.That(viewModel.Invitations.Count, Is.EqualTo(2));
                 Assert.That(viewModel.Rows[0].InvitedIdentity, Is.EqualTo("a.nowak@example.org"));
                 Assert.That(viewModel.Rows[0].Details, Is.EqualTo("Invited as Member · Sent 2 days ago by j.dupont@example.org · Expires 5 days from now"));
                 Assert.That(viewModel.Rows[1].Details, Does.EndWith("Expires yesterday"));
             }
+        }
+
+        [Test]
+        public void VerifyAnInvitationSentThroughTheDialogJoinsTheTopOfTheList()
+        {
+            this.SetUpPending([this.invitation]);
+            var sent = this.invitation with { Id = Guid.NewGuid(), InvitedIdentity = "new.person@example.org" };
+
+            using var viewModel = this.CreateViewModel();
+            this.invited.OnNext(sent);
+
+            Assert.That(viewModel.Rows.Select(row => row.InvitedIdentity), Is.EqualTo(SentFirst));
+        }
+
+        [Test]
+        public async Task VerifyResendingRenewsTheRowAndAFailureStaysOnIt()
+        {
+            this.SetUpPending([this.invitation]);
+            var renewed = this.invitation with { ExpiresOn = this.now.UtcDateTime.AddDays(7) };
+            this.invitationService.SetupSequence(service => service.ResendInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(renewed)
+                .ReturnsAsync(Error.Unexpected(ErrorCodes.Unavailable, "Down."));
+
+            using var viewModel = this.CreateViewModel();
+            var resending = new List<Guid?>();
+            viewModel.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(viewModel.ResendingInvitationId)) { resending.Add(viewModel.ResendingInvitationId); } };
+            await viewModel.ResendCommand.Execute(viewModel.Rows[0]);
+            var renewedDetails = viewModel.Rows[0].Details;
+            var errorsAfterSuccess = viewModel.ResendErrors.Count;
+            await viewModel.ResendCommand.Execute(viewModel.Rows[0]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(renewedDetails, Does.EndWith("Expires 7 days from now"));
+                Assert.That(errorsAfterSuccess, Is.Zero);
+                Assert.That(viewModel.ResendErrors[this.invitation.Id].Code, Is.EqualTo(ErrorCodes.Unavailable));
+                Assert.That(viewModel.BusyInvitationId, Is.Null);
+                Assert.That(resending, Does.Contain(this.invitation.Id));
+            }
+        }
+
+        [TestCase(false, 0, 0)]
+        [TestCase(true, 1, 1)]
+        public async Task VerifyCancellingRemovesTheRowOrKeepsTheConfirmationOpenOnFailure(bool fails, int expectedRows, int expectedErrors)
+        {
+            this.SetUpPending([this.invitation]);
+            this.invitationService.Setup(service => service.CancelInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(fails ? Error.Unexpected(ErrorCodes.Unavailable, "Down.") : this.invitation.Id);
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]);
+            var askedFor = viewModel.InvitationToCancel?.Invitation.Id;
+            await viewModel.ConfirmCancelCommand.Execute();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(askedFor, Is.EqualTo(this.invitation.Id));
+                Assert.That(viewModel.Rows, Has.Count.EqualTo(expectedRows));
+                Assert.That(viewModel.CancelErrors, Has.Count.EqualTo(expectedErrors));
+                Assert.That(viewModel.InvitationToCancel is not null, Is.EqualTo(fails));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAnInvitationThatNoLongerExistsReloadsTheListAndClosesTheConfirmation()
+        {
+            this.SetUpPending([this.invitation]);
+            this.invitationService.Setup(service => service.CancelInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Error.NotFound(ErrorCodes.NotFound, "Gone."));
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]);
+            await viewModel.ConfirmCancelCommand.Execute();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.InvitationToCancel, Is.Null);
+                Assert.That(viewModel.CancelErrors, Is.Empty);
+                this.invitationService.Verify(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAResentRowMovesToTheTopAndBlocksOtherActionsWhileItRuns()
+        {
+            var second = this.invitation with { Id = Guid.NewGuid(), InvitedIdentity = "b.nowak@example.org" };
+            this.SetUpPending([this.invitation, second]);
+            var answer = new TaskCompletionSource<ErrorOr<InvitationSummary>>();
+            this.invitationService.Setup(service => service.ResendInvitationAsync(second.Id, It.IsAny<CancellationToken>())).Returns(answer.Task);
+
+            using var viewModel = this.CreateViewModel();
+            var running = viewModel.ResendCommand.Execute(viewModel.Rows[1]).ToTask();
+            var canActWhileRunning = viewModel.CanAct;
+            answer.SetResult(second with { ExpiresOn = this.now.UtcDateTime.AddDays(7) });
+            await running;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(canActWhileRunning, Is.False);
+                Assert.That(viewModel.CanAct, Is.True);
+                Assert.That(viewModel.Rows.Select(row => row.InvitedIdentity), Is.EqualTo(ResentFirst));
+            }
+        }
+
+        [Test]
+        public void VerifyAnInvitationSentWhileTheListLoadsIsNotInsertedTwice()
+        {
+            var answer = new TaskCompletionSource<ErrorOr<IReadOnlyList<InvitationSummary>>>();
+            this.invitationService.Setup(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>())).Returns(answer.Task);
+
+            using var viewModel = this.CreateViewModel();
+            this.invited.OnNext(this.invitation);
+            var rowsWhileLoading = viewModel.Rows.Count;
+            answer.SetResult(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>([this.invitation]));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rowsWhileLoading, Is.Zero);
+                Assert.That(viewModel.Rows, Has.Count.EqualTo(1));
+            }
+        }
+
+        private void SetUpPending(InvitationSummary[] pending)
+        {
+            this.invitationService.Setup(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>(pending));
+        }
+
+        private PendingInvitationsViewModel CreateViewModel()
+        {
+            return new PendingInvitationsViewModel(this.context.Object, this.invitationService.Object, this.timeProvider, this.logger.Object, () => this.invite.Object);
         }
     }
 }

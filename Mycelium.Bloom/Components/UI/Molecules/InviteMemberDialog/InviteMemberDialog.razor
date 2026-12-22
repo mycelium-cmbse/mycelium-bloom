@@ -1,0 +1,73 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="InviteMemberDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IInviteMemberDialogViewModel>
+
+<BbDialog Open="@(this.ViewModel.IsOpen)" OpenChanged="@(isOpen => this.ViewModel.IsOpen = isOpen)">
+    <BbDialogContent Class="@(this.BuildRootCssClass("mb-invite-member-dialog"))" ShowClose="true" @attributes="this.AdditionalAttributes">
+        <BbDialogHeader>
+            <BbDialogTitle>Invite member</BbDialogTitle>
+            <BbDialogDescription>
+                They will join as an Organization Member. The invitation expires in @("day".ToQuantity(this.ViewModel.InvitationLifetimeDays)).
+            </BbDialogDescription>
+        </BbDialogHeader>
+
+        <div class="mb-invite-member-dialog__fields">
+            <BbField IsInvalid="@(this.ViewModel.IdentityError is not null)">
+                <BbFieldLabel For="invite-member-identity">Email address or username</BbFieldLabel>
+                <BbInputGroup>
+                    <BbInputGroupInput Id="invite-member-identity"
+                                       Value="@(this.ViewModel.Identity)"
+                                       ValueChanged="@(value => this.ViewModel.Identity = value)"
+                                       UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                                       Placeholder="colleague@example.org"
+                                       Disabled="@(this.ViewModel.IsBusy)"
+                                       Required="true"
+                                       AriaInvalid="@(this.ViewModel.IdentityError is not null)"
+                                       AriaDescribedBy="@(this.ViewModel.IdentityError is not null ? "invite-member-identity-error" : null)" />
+                </BbInputGroup>
+                @if (this.ViewModel.IdentityError is { } identityError)
+                {
+                    <BbFieldError AdditionalAttributes="@("invite-member-identity-error".AsIdAttributes())">@(identityError.Description)</BbFieldError>
+                }
+            </BbField>
+
+            <BbField>
+                <BbFieldLabel For="invite-member-message">Message</BbFieldLabel>
+                <BbTextarea Id="invite-member-message"
+                            Value="@(this.ViewModel.Message)"
+                            ValueChanged="@(value => this.ViewModel.Message = value)"
+                            UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                            Placeholder="Add a personal message (optional)"
+                            Rows="3"
+                            Disabled="@(this.ViewModel.IsBusy)" />
+            </BbField>
+
+            @if (this.ViewModel.DialogError is { } dialogError)
+            {
+                <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                    <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+                </BbAlert>
+            }
+        </div>
+
+        <BbDialogFooter>
+            <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                      Disabled="@(this.ViewModel.IsBusy)"
+                      OnClick="@(() => this.ViewModel.IsOpen = false)">
+                Cancel
+            </BbButton>
+            <BbButton Loading="@(this.ViewModel.IsBusy)"
+                      Disabled="@(!this.ViewModel.CanSend)"
+                      OnClick="this.HandleSendClickedAsync">
+                Send invitation
+            </BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>

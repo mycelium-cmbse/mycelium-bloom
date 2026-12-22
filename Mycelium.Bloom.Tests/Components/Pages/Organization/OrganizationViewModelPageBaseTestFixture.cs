@@ -26,6 +26,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Organization;
 
+    using ReactiveUI;
+
     [TestFixture]
     public sealed class OrganizationViewModelPageBaseTestFixture
     {
@@ -47,6 +49,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.projectsViewModel.SetupGet(model => model.Errors).Returns([]);
             this.projectsViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>([]));
             this.membersViewModel = new Mock<IMembersViewModel>();
+            this.membersViewModel.SetupGet(model => model.CopyEmail).Returns(new Interaction<string, bool>());
             this.membersViewModel.SetupGet(model => model.IsBusy).Returns(true);
             this.membersViewModel.SetupGet(model => model.Errors).Returns([]);
             this.membersViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>([]));

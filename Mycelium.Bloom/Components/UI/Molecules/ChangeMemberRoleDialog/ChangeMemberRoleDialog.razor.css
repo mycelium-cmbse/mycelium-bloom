@@ -1,0 +1,14 @@
+.mb-change-member-role-dialog__fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-16);
+}
+
+.mb-change-member-role-dialog__note {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-8);
+    margin: 0;
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-xs), sans-serif;
+}
