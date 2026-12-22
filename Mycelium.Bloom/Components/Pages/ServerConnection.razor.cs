@@ -19,8 +19,9 @@ namespace Mycelium.Bloom.Components.Pages
     using Mycelium.Bloom.ViewModel.Session;
 
     /// <summary>
-    /// Shows the start page, where the user names the model server to work with. Once a connection is open, the page leaves
-    /// for the Home page, at once when the circuit already holds one.
+    /// Shows the start page, where the user names the model server to work with. Once the address is accepted, the page loads
+    /// the Home page of that server, whose gate opens the connection; it leaves for the Home page at once when the circuit
+    /// already holds a connection.
     /// </summary>
     public sealed partial class ServerConnection
     {
@@ -97,8 +98,8 @@ namespace Mycelium.Bloom.Components.Pages
         }
 
         /// <summary>
-        /// Opens the connection to the typed address, then the Home page once it is open, and gives the focus back to the field
-        /// when the address is refused.
+        /// Accepts the typed address, then opens the Home page of that server, whose gate opens the connection, and gives the
+        /// focus back to the field when the address is refused.
         /// </summary>
         /// <returns>The completion of the attempt.</returns>
         private async Task ConnectAsync()
@@ -114,7 +115,7 @@ namespace Mycelium.Bloom.Components.Pages
         }
 
         /// <summary>
-        /// Opens the Home page of the connected server in place of the start page, so that Back does not return to it. The
+        /// Opens the Home page of the accepted or connected server in place of the start page, so that Back does not return to it. The
         /// address of the Home page names the server, so that a refresh opens it again; the page is loaded again when its
         /// base address changes, as the base address of a circuit is fixed.
         /// </summary>

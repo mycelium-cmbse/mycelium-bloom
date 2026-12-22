@@ -69,7 +69,18 @@ namespace Mycelium.Bloom.ViewModel.Session
         }
 
         /// <summary>
+        /// Gets the host, and port when it is not the default one, of the server that the address names, or
+        /// <see langword="null" /> when it names none.
+        /// </summary>
+        public string ServerName
+        {
+            get;
+            private set => this.RaiseAndSetIfChanged(ref field, value);
+        }
+
+        /// <summary>
         /// Gets the command that opens the connection to the server of the address, and gives whether the pages can be shown.
+        /// It is the only place where the start page and a shared link open a connection.
         /// </summary>
         public ReactiveCommand<RxVoid, bool> Open { get; }
 
@@ -80,6 +91,7 @@ namespace Mycelium.Bloom.ViewModel.Session
         private void ReadServer(string segment)
         {
             this.server = Uri.TryReadServerSegment(segment, out var address) ? address : null;
+            this.ServerName = this.server?.Authority;
             this.ShowsPages = this.server is null || this.server == this.sessionService.ServerAddress;
         }
 

@@ -1,0 +1,21 @@
+.mb-server-session-gate ::deep .mb-server-session-gate__card {
+    align-items: center;
+    text-align: center;
+}
+
+.mb-server-session-gate ::deep .mb-server-session-gate__spinner {
+    color: var(--primary);
+}
+
+.mb-server-session-gate__title {
+    margin: 0;
+    font-size: var(--text-17);
+    font-weight: var(--font-weight-heading-md);
+    color: var(--foreground);
+}
+
+.mb-server-session-gate__description {
+    margin: 0;
+    font: var(--typography-typography-ui-regular-13);
+    color: var(--muted-foreground);
+}

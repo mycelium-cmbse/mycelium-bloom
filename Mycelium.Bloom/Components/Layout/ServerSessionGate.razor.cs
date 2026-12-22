@@ -18,8 +18,9 @@ namespace Mycelium.Bloom.Components.Layout
 
     /// <summary>
     /// Opens the connection to the server that the first segment of the address names, before any page of that server is
-    /// shown, so that a refreshed or shared page works on the same server. A page whose address names no server is shown at
-    /// once; when the named server cannot be opened, the start page is shown instead, with that server filled in.
+    /// shown, so that a refreshed or shared page works on the same server, and shows meanwhile that it connects to that server.
+    /// A page whose address names no server is shown at once; when the named server cannot be opened, the start page is shown
+    /// instead, with that server filled in.
     /// </summary>
     public sealed partial class ServerSessionGate
     {

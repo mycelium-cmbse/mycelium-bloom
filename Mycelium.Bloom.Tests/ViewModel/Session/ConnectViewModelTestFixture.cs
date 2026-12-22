@@ -10,7 +10,6 @@
 namespace Mycelium.Bloom.Tests.ViewModel.Session
 {
     using System;
-    using System.Collections.Generic;
     using System.Reactive.Linq;
     using System.Reactive.Threading.Tasks;
     using System.Threading;
@@ -26,8 +25,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
     [TestFixture]
     public sealed class ConnectViewModelTestFixture
     {
-        private ErrorOr<IReadOnlyList<Project>> openedWithoutProjects;
-
         private Mock<ISessionService> sessionService;
 
         private SynchronizationContext testContext;
@@ -37,10 +34,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
         {
             this.testContext = SynchronizationContext.Current;
             SynchronizationContext.SetSynchronizationContext(null);
-            this.openedWithoutProjects = ErrorOrFactory.From<IReadOnlyList<Project>>(Array.Empty<Project>());
             this.sessionService = new Mock<ISessionService>(MockBehavior.Strict);
             this.sessionService.SetupGet(service => service.ServerAddress).Returns((Uri)null);
-            this.sessionService.Setup(service => service.OpenAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>())).ReturnsAsync(this.openedWithoutProjects);
         }
 
         [TearDown]
@@ -50,29 +45,20 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
         }
 
         [Test]
-        public async Task VerifyAServerThatAnswersOpensTheConnectionAndKeepsTheViewModelBusyMeanwhile()
+        public async Task VerifyAPlainHttpAddressIsAcceptedWithoutOpeningTheServer()
         {
-            var answer = new TaskCompletionSource<ErrorOr<IReadOnlyList<Project>>>();
-            this.sessionService.Setup(service => service.OpenAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>())).Returns(answer.Task);
             using var viewModel = new ConnectViewModel(this.sessionService.Object);
             viewModel.ServerAddress = " https://fabric.example.org ";
 
-            var connection = viewModel.Connect.Execute().ToTask();
-            var isBusyMeanwhile = viewModel.IsBusy;
-            var canConnectMeanwhile = await viewModel.Connect.CanExecute.FirstAsync().ToTask();
-            answer.SetResult(this.openedWithoutProjects);
-            var isConnected = await connection;
+            var isAccepted = await viewModel.Connect.Execute().ToTask();
 
             using (Assert.EnterMultipleScope())
             {
-                this.sessionService.Verify(service => service.OpenAsync(new Uri("https://fabric.example.org"), It.IsAny<CancellationToken>()), Times.Once);
-                Assert.That(isConnected, Is.True);
-                Assert.That(isBusyMeanwhile, Is.True);
-                Assert.That(canConnectMeanwhile, Is.False);
+                this.sessionService.Verify(service => service.OpenAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()), Times.Never);
+                Assert.That(isAccepted, Is.True);
                 Assert.That(viewModel.CanConnect, Is.True);
-                Assert.That(viewModel.IsConnected, Is.True);
+                Assert.That(viewModel.IsConnected, Is.False);
                 Assert.That(viewModel.ServerBasePath, Is.EqualTo("/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/"));
-                Assert.That(viewModel.IsBusy, Is.False);
                 Assert.That(viewModel.Errors, Is.Empty);
             }
         }
@@ -106,30 +92,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
         }
 
         [Test]
-        public async Task VerifyAServerThatCannotBeReachedAfterAnotherOneDisconnectsTheViewModel()
-        {
-            this.sessionService.SetupSequence(service => service.OpenAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>())).ReturnsAsync(this.openedWithoutProjects).ReturnsAsync(SessionErrors.Unavailable());
-            using var viewModel = new ConnectViewModel(this.sessionService.Object);
-            viewModel.ServerAddress = "https://fabric.example.org";
-            await viewModel.Connect.Execute().ToTask();
-            viewModel.ServerAddress = "http://localhost:5000";
-
-            var isConnected = await viewModel.Connect.Execute().ToTask();
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(isConnected, Is.False);
-                Assert.That(viewModel.Errors, Has.Count.EqualTo(1));
-                Assert.That(viewModel.Errors[0].Code, Is.EqualTo(SessionErrors.UnavailableCode));
-                Assert.That(viewModel.ServerErrors, Is.EqualTo(new[] { viewModel.Errors[0].Description }));
-                Assert.That(viewModel.AddressErrors, Is.Empty);
-                Assert.That(viewModel.IsConnected, Is.False);
-                Assert.That(viewModel.ServerBasePath, Is.Null);
-                Assert.That(viewModel.IsBusy, Is.False);
-            }
-        }
-
-        [Test]
         public void VerifyAServerThatAPageCouldNotOpenIsFilledInAndReportedUnreachable()
         {
             using var viewModel = new ConnectViewModel(this.sessionService.Object);
@@ -143,23 +105,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
                 Assert.That(viewModel.Errors[0].Code, Is.EqualTo(SessionErrors.UnavailableCode));
                 Assert.That(viewModel.ServerErrors, Is.EqualTo(new[] { viewModel.Errors[0].Description }));
                 Assert.That(viewModel.IsConnected, Is.False);
-            }
-        }
-
-        [Test]
-        public async Task VerifyAnUnexpectedFailureLeavesTheViewModelIdleAndDisconnected()
-        {
-            this.sessionService.Setup(service => service.OpenAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException());
-            using var viewModel = new ConnectViewModel(this.sessionService.Object);
-            viewModel.ServerAddress = "https://fabric.example.org";
-
-            Assert.That(async () => await viewModel.Connect.Execute().ToTask(), Throws.InvalidOperationException);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(viewModel.IsBusy, Is.False);
-                Assert.That(viewModel.IsConnected, Is.False);
-                Assert.That(await viewModel.Connect.CanExecute.FirstAsync().ToTask(), Is.True);
             }
         }
 
@@ -180,6 +125,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
             {
                 Assert.That(viewModel.IsConnected, Is.EqualTo(openAddress is not null));
                 Assert.That(initialAddress, Is.EqualTo(openAddress ?? string.Empty));
+                Assert.That(viewModel.ServerBasePath, Is.EqualTo(openAddress is null ? null : "/aHR0cHM6Ly9mYWJyaWMuZXhhbXBsZS5vcmcv/"));
                 Assert.That(canExecute, Is.EqualTo(canConnect));
             }
         }
