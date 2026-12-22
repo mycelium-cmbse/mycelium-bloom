@@ -1,0 +1,13 @@
+.mb-archive-project-dialog__text,
+.mb-archive-project-dialog__note {
+    margin: 0;
+    font: var(--typography-typography-body-sm), sans-serif;
+}
+
+.mb-archive-project-dialog__text {
+    color: var(--foreground);
+}
+
+.mb-archive-project-dialog__note {
+    color: var(--muted-foreground);
+}

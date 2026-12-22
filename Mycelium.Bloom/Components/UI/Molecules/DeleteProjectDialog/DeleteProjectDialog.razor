@@ -1,0 +1,59 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="DeleteProjectDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IDeleteProjectDialogViewModel>
+
+<ConfirmationDialog IsOpen="@(this.ViewModel.IsOpen)"
+                    IsOpenChanged="@(isOpen => this.ViewModel.IsOpen = isOpen)"
+                    FocusReturnTarget="@(this.FocusReturnTarget)"
+                    Title="@($"Delete {this.ViewModel.Project?.Name}?")"
+                    Description="This action cannot be undone."
+                    ConfirmVariant="BlazorBlueprint.Components.ButtonVariant.Destructive"
+                    ConfirmText="@(this.ViewModel.ImpactLoadFailed ? "Try again" : "Delete project")"
+                    ConfirmationPhrase="@(this.ViewModel.ImpactLoadFailed ? string.Empty : this.ViewModel.Project?.Name)"
+                    ConfirmationFieldLabel="Type the project name to confirm"
+                    IsConfirming="@(this.ViewModel.IsBusy)"
+                    CanProceed="@(this.ViewModel.CanConfirm)"
+                    Confirmed="this.HandleConfirmedAsync"
+                    Class="@(this.Class)"
+                    @attributes="this.AdditionalAttributes">
+    <BodyContent>
+        @if (this.ViewModel.Impact is { } impact)
+        {
+            <p class="mb-delete-project-dialog__text">@(impact.ConsequenceText)</p>
+
+            @if (impact.IsUsed)
+            {
+                <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Warning">
+                    <Icon>
+                        <LucideIcon Name="triangle-alert" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                    </Icon>
+                    <ChildContent>
+                        <BbAlertTitle>@(impact.NoticeTitle)</BbAlertTitle>
+                        <BbAlertDescription>@(impact.NoticeText)</BbAlertDescription>
+                    </ChildContent>
+                </BbAlert>
+            }
+        }
+        else if (this.ViewModel.IsLoadingImpact)
+        {
+            <div class="mb-delete-project-dialog__loading" role="status" aria-live="polite">
+                <BbSkeleton Width="100%" Height="100%" />
+                <span class="sr-only">Loading</span>
+            </div>
+        }
+
+        @if (this.ViewModel.DialogError is { } dialogError)
+        {
+            <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+            </BbAlert>
+        }
+    </BodyContent>
+</ConfirmationDialog>

@@ -1,0 +1,62 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ConfirmationDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomComponentBase
+
+<BbAlertDialog Open="@(this.IsOpen)" OpenChanged="this.HandleOpenChangedAsync">
+    <BbAlertDialogContent Class="@(this.BuildRootCssClass("mb-confirmation-dialog"))" @attributes="this.AdditionalAttributes">
+        <BbAlertDialogHeader>
+            <BbAlertDialogTitle>@(this.Title)</BbAlertDialogTitle>
+            @if (!string.IsNullOrEmpty(this.Description))
+            {
+                <BbAlertDialogDescription>@(this.Description)</BbAlertDialogDescription>
+            }
+        </BbAlertDialogHeader>
+
+        @if (this.BodyContent is not null || this.RequiresPhrase)
+        {
+            <div class="mb-confirmation-dialog__body">
+                @(this.BodyContent)
+
+                @if (this.RequiresPhrase)
+                {
+                    <BbField>
+                        <BbFieldLabel For="@(this.phraseFieldId)">@(this.ConfirmationFieldLabel)</BbFieldLabel>
+                        <BbInputGroup>
+                            <BbInputGroupInput Id="@(this.phraseFieldId)"
+                                               Value="@(this.typedPhrase)"
+                                               ValueChanged="@(value => this.typedPhrase = value)"
+                                               UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                                               Placeholder="@(this.ConfirmationPhrase)"
+                                               Disabled="@(this.IsConfirming)"
+                                               autocomplete="off" />
+                        </BbInputGroup>
+                    </BbField>
+                }
+            </div>
+        }
+
+        <BbAlertDialogFooter>
+            <BbButton Type="BlazorBlueprint.Components.ButtonType.Button"
+                      Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                      Disabled="@(this.IsConfirming)"
+                      OnClick="this.HandleCancelAsync">
+                @(this.CancelText)
+            </BbButton>
+            <BbButton Type="BlazorBlueprint.Components.ButtonType.Button"
+                      Variant="@(this.ConfirmVariant)"
+                      Disabled="@(!this.CanConfirm)"
+                      Loading="@(this.IsConfirming)"
+                      LoadingText="@(this.ConfirmText)"
+                      OnClick="this.Confirmed">
+                @(this.ConfirmText)
+            </BbButton>
+        </BbAlertDialogFooter>
+    </BbAlertDialogContent>
+</BbAlertDialog>

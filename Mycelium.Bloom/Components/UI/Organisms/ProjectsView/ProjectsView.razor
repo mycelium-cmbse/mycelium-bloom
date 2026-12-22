@@ -9,13 +9,13 @@
 
 @inherits BloomReactiveComponentBase<IProjectsViewModel>
 
-<div class="@(this.BuildRootCssClass("mb-projects-view"))" @attributes="this.AdditionalAttributes">
+<div class="@(this.BuildRootCssClass("mb-projects-view"))" tabindex="-1" @ref="this.focusReturnTarget" @attributes="this.AdditionalAttributes">
     <header class="mb-projects-view__header">
         <h1 class="mb-page-title">Projects</h1>
 
         @if (this.ViewModel.CanCreateProject)
         {
-            <BbButton Class="mb-projects-view__new">
+            <BbButton Class="mb-projects-view__new" OnClick="this.HandleNewProjectClickedAsync">
                 <Icon>
                     <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                 </Icon>
@@ -164,9 +164,46 @@
                                    Header="Updated"
                                    Property="@(row => row.UpdatedText)"
                                    CellClass="mb-projects-view__updated" />
+                <BbDataTableColumn TData="ProjectRowViewModel"
+                                   TValue="string"
+                                   Header="Actions"
+                                   HeaderClass="sr-only"
+                                   CellClass="mb-projects-view__actions">
+                    <CellTemplate>
+                        <BbDropdownMenu>
+                            <BbDropdownMenuTrigger AsChild="true">
+                                <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Ghost"
+                                          Size="BlazorBlueprint.Components.ButtonSize.IconSmall"
+                                          title="Project actions"
+                                          aria-label="@($"Actions for {context.Name}")">
+                                    <LucideIcon Name="ellipsis" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                                </BbButton>
+                            </BbDropdownMenuTrigger>
+                            <BbDropdownMenuContent Class="mb-menu" Side="PopoverSide.Bottom" Align="PopoverAlign.End" Offset="6">
+                                <BbDropdownMenuItem OnClick="_ => this.OpenProject(context)">Open project</BbDropdownMenuItem>
+                                @if (context.CanArchive)
+                                {
+                                    <BbDropdownMenuItem OnClick="_ => this.HandleArchiveClickedAsync(context)">Archive…</BbDropdownMenuItem>
+                                }
+                                @if (context.CanDelete)
+                                {
+                                    <BbDropdownMenuItem OnClick="_ => this.HandleDeleteClickedAsync(context)">Delete…</BbDropdownMenuItem>
+                                }
+                            </BbDropdownMenuContent>
+                        </BbDropdownMenu>
+                    </CellTemplate>
+                </BbDataTableColumn>
             </Columns>
         </BbDataTable>
 
         <p class="mb-projects-view__showing" aria-live="polite">@(this.ShowingText)</p>
     }
+
+    @if (this.ViewModel.NewProject is not null)
+    {
+        <NewProjectDialog ViewModel="this.ViewModel.NewProject" />
+    }
+
+    <ArchiveProjectDialog ViewModel="this.ViewModel.ArchiveProject" FocusReturnTarget="this.focusReturnTarget" />
+    <DeleteProjectDialog ViewModel="this.ViewModel.DeleteProject" FocusReturnTarget="this.focusReturnTarget" />
 </div>

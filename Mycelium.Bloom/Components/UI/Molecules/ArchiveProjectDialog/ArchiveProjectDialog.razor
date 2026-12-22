@@ -1,0 +1,35 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ArchiveProjectDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IArchiveProjectDialogViewModel>
+
+<ConfirmationDialog IsOpen="@(this.ViewModel.IsOpen)"
+                    IsOpenChanged="@(isOpen => this.ViewModel.IsOpen = isOpen)"
+                    FocusReturnTarget="@(this.FocusReturnTarget)"
+                    Title="@($"Archive {this.ViewModel.Project?.Name}?")"
+                    ConfirmText="Archive"
+                    IsConfirming="@(this.ViewModel.IsBusy)"
+                    Confirmed="this.HandleConfirmedAsync"
+                    Class="@(this.Class)"
+                    @attributes="this.AdditionalAttributes">
+    <BodyContent>
+        <p class="mb-archive-project-dialog__note">
+            Lifecycle: @(this.ViewModel.Project?.Lifecycle.Humanize()) <span aria-hidden="true">→</span><span class="sr-only"> to </span> Archived
+        </p>
+        <p class="mb-archive-project-dialog__text">The project becomes read-only for every role and leaves the active project lists.</p>
+        <p class="mb-archive-project-dialog__note">Nothing is deleted. A Project Administrator can reopen it later from the project settings.</p>
+
+        @if (this.ViewModel.Errors.Count > 0)
+        {
+            <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                     <BbAlertDescription>The project could not be archived. Try again later.</BbAlertDescription>
+            </BbAlert>
+        }
+    </BodyContent>
+</ConfirmationDialog>

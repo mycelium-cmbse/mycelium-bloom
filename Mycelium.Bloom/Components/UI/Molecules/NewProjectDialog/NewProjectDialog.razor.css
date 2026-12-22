@@ -1,0 +1,4 @@
+.mb-new-project-dialog__fields {
+    display: grid;
+    gap: var(--spacing-16);
+}

@@ -9,7 +9,11 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
 {
+    using System.Reactive.Linq;
+
     using Humanizer;
+
+    using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
@@ -33,6 +37,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
         private const int PageSize = 25;
 
         /// <summary>
+        /// The root of the page, which receives the focus when an archive or delete confirmation closes, since the row that opened
+        /// it may be gone.
+        /// </summary>
+        private ElementReference focusReturnTarget;
+
+        /// <summary>
         /// Gets the CSS classes of the mode badge of a project, which tint the Concurrent mode.
         /// </summary>
         /// <param name="row">The row of the project.</param>
@@ -41,6 +51,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
         {
             return row.Mode == ProjectMode.Concurrent ? "mb-projects-view__mode mb-projects-view__mode--concurrent" : "mb-projects-view__mode";
         }
+
+        /// <summary>
+        /// Gets or sets the navigation that opens a project in the workspace.
+        /// </summary>
+        [Inject]
+        private NavigationManager NavigationManager { get; set; }
 
         /// <summary>
         /// Gets the lifecycle states that the status filter offers: no criterion first, then every state.
@@ -137,6 +153,44 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
             this.SearchText = string.Empty;
             this.StatusFilter = null;
             this.ModeFilter = null;
+        }
+
+        /// <summary>
+        /// Opens the project in the workspace when Open project is picked in the menu of a row, as its name link does.
+        /// </summary>
+        /// <param name="row">The row of the project.</param>
+        private void OpenProject(ProjectRowViewModel row)
+        {
+            this.NavigationManager.NavigateTo(row.WorkspacePath);
+        }
+
+        /// <summary>
+        /// Opens the confirmation that archives the project of a row.
+        /// </summary>
+        /// <param name="row">The row of the project.</param>
+        /// <returns>A task that completes when the confirmation is open.</returns>
+        private async Task HandleArchiveClickedAsync(ProjectRowViewModel row)
+        {
+            await this.ViewModel.ArchiveProject.OpenCommand.Execute(row);
+        }
+
+        /// <summary>
+        /// Opens the confirmation that deletes the project of a row.
+        /// </summary>
+        /// <param name="row">The row of the project.</param>
+        /// <returns>A task that completes when the confirmation is open.</returns>
+        private async Task HandleDeleteClickedAsync(ProjectRowViewModel row)
+        {
+            await this.ViewModel.DeleteProject.OpenCommand.Execute(row);
+        }
+
+        /// <summary>
+        /// Opens the dialog that creates a project when New project is clicked.
+        /// </summary>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleNewProjectClickedAsync()
+        {
+            await this.ViewModel.NewProject.OpenCommand.Execute();
         }
     }
 }

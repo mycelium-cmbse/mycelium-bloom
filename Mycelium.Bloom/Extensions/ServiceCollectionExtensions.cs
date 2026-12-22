@@ -287,6 +287,10 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<IOrganizationContextViewModel, OrganizationContextViewModel>();
                 services.AddScoped<IOrganizationHeaderViewModel, OrganizationHeaderViewModel>();
                 services.AddScoped<IOrganizationProjectService, PlaceholderOrganizationProjectService>();
+                services.AddScoped<IOrganizationSettingsService, PlaceholderOrganizationSettingsService>();
+                services.AddScoped<Func<INewProjectDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<NewProjectDialogViewModel>(serviceProvider));
+                services.AddScoped<Func<IArchiveProjectDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ArchiveProjectDialogViewModel>(serviceProvider));
+                services.AddScoped<Func<IDeleteProjectDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<DeleteProjectDialogViewModel>(serviceProvider));
                 services.AddScoped<Func<IProjectsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ProjectsViewModel>(serviceProvider));
                 services.AddScoped<IOrganizationMemberService, PlaceholderOrganizationMemberService>();
                 services.AddScoped<Func<IMembersViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<MembersViewModel>(serviceProvider));

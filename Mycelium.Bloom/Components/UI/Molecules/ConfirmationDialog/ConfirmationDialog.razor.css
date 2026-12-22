@@ -1,0 +1,4 @@
+.mb-confirmation-dialog__body {
+    display: grid;
+    gap: var(--spacing-16);
+}

@@ -1,0 +1,52 @@
+.mb-radio-card-group__frame ::deep .mb-radio-card-group__options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--spacing-240)), 1fr));
+    gap: var(--spacing-12);
+}
+
+.mb-radio-card-group--stacked .mb-radio-card-group__frame ::deep .mb-radio-card-group__options {
+    grid-template-columns: 1fr;
+}
+
+.mb-radio-card-group__card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-4);
+    padding: var(--spacing-12) var(--spacing-16);
+    border: var(--border-width-default) solid var(--border);
+    border-radius: var(--radius-8);
+    background: var(--card);
+    cursor: pointer;
+}
+
+.mb-radio-card-group__card:has(:focus-visible) {
+    outline: var(--border-width-default) solid var(--ring);
+}
+
+.mb-radio-card-group__heading {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-8);
+}
+
+.mb-radio-card-group__title {
+    color: var(--foreground);
+    font: var(--typography-typography-body-sm), sans-serif;
+    font-weight: var(--font-weight-body-sm-medium);
+}
+
+.mb-radio-card-group__card--selected {
+    border-color: var(--primary);
+    background: var(--accent);
+}
+
+.mb-radio-card-group__card--disabled {
+    color: var(--muted-foreground);
+    background: var(--muted);
+    cursor: not-allowed;
+}
+
+.mb-radio-card-group__description {
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-xs), sans-serif;
+}

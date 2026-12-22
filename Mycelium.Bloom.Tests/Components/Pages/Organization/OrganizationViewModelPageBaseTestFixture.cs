@@ -10,10 +10,13 @@
 namespace Mycelium.Bloom.Tests.Components.Pages.Organization
 {
     using System;
+    using System.Collections.Generic;
     using System.Collections.ObjectModel;
     using System.Threading.Tasks;
 
     using Bunit;
+
+    using ErrorOr;
 
     using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +41,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.context = new BunitContext();
             BlueprintTestSetup.Configure(this.context);
             this.projectsViewModel = new Mock<IProjectsViewModel>();
+            this.projectsViewModel.SetupGet(model => model.ArchiveProject).Returns(Mock.Of<IArchiveProjectDialogViewModel>(dialog => dialog.Errors == new List<Error>()));
+            this.projectsViewModel.SetupGet(model => model.DeleteProject).Returns(Mock.Of<IDeleteProjectDialogViewModel>(dialog => dialog.Errors == new List<Error>()));
             this.projectsViewModel.SetupGet(model => model.IsBusy).Returns(true);
             this.projectsViewModel.SetupGet(model => model.Errors).Returns([]);
             this.projectsViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>([]));
