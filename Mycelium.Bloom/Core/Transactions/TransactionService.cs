@@ -174,7 +174,7 @@ namespace Mycelium.Bloom.Core.Transactions
                 var result = await this.session.MutateAsync<Commit>(async (context, admissionToken) =>
                 {
                     var sameTarget = ReferenceEquals(submission.Client, context.Client) && context.CurrentBranch == submission.Target;
-                    if (!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false))
+                    if (!await this.queue.Writer.WaitToWriteAsync(CancellationToken.None).ConfigureAwait(false))
                     {
                         stopped = true;
                         return default;
