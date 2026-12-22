@@ -42,7 +42,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.OrganizationContextView
 
         private static readonly (string, bool)[] NoNavigation = [];
 
-        private static readonly (string, bool)[] ErrorPageReplacement = [("/Error", true)];
+        private static readonly (string, bool)[] ErrorPageReplacement = [("Error", true)];
 
         private Mock<IOrganizationContextViewModel> viewModel;
 

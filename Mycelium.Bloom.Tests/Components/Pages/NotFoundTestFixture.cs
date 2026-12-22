@@ -57,7 +57,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages
             {
                 Assert.That(component.Find("h1").TextContent, Is.EqualTo("This branch leads nowhere."));
                 Assert.That(component.Find("p").TextContent, Is.EqualTo("The page may have moved or the route no longer exists."));
-                Assert.That(component.Find("a").GetAttribute("href"), Is.EqualTo("/workspace/modeling"));
+                Assert.That(component.Find("a").GetAttribute("href"), Is.EqualTo("workspace/modeling"));
                 Assert.That(component.Find("a").TextContent.Trim(), Is.EqualTo("Back to Modelling"));
                 Assert.That(component.Find("button").TextContent.Trim(), Is.EqualTo("Go back"));
                 Assert.That(component.Find("button").GetAttribute("type"), Is.EqualTo("button"));

@@ -20,9 +20,8 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
     using Moq;
 
     using Mycelium.Bloom.Core;
-    using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Transactions;
-    using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Tests.Common;
     using Mycelium.SDK.REST;
 
     using ReactiveUI;
@@ -40,9 +39,8 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [TestCase(3)]
         public async Task VerifySubmitAsyncForwardsOneActionAsOneCommit(int edits)
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var changes = new ChangeSet();
             for (var index = 0; index < edits; index++)
@@ -52,7 +50,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var expected = new Commit { Id = Guid.NewGuid() };
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit model", CancellationToken.None)).Returns(completion.Task);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
             var busy = new List<bool>();
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(busy.Add);
 
@@ -76,10 +74,9 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifySubmitAsyncWithoutWorkspaceSendsNothing()
         {
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns((WorkspaceBranch)null);
+            var session = TransactionSession.Create(() => null);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             var result = await service.SubmitAsync(new ChangeSet(), "Edit");
 
@@ -95,16 +92,15 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifySubmitAsyncReturnsUnchangedErrorsAndAllowsExplicitRetry()
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var changes = new ChangeSet();
             changes.Delete(Guid.NewGuid());
             var rejection = Error.Conflict("Server.Rejected", "The branch changed.", new Dictionary<string, object> { ["reason"] = "head" });
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit", CancellationToken.None)).Returns(completion.Task);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             var pending = service.SubmitAsync(changes, "Edit");
 
@@ -129,14 +125,13 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [TestCase(true)]
         public void VerifySubmitAsyncClearsBusyAfterUnexpectedExceptionOrCancellation(bool cancelled)
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var changes = new ChangeSet();
             Exception failure = cancelled ? new OperationCanceledException() : new InvalidOperationException();
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit", CancellationToken.None)).Throws(failure);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             Assert.That(async () => await service.SubmitAsync(changes, "Edit"), Throws.TypeOf(failure.GetType()));
             Assert.That(service.IsCommitting, Is.False);
@@ -145,11 +140,10 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifySubmitAsyncSerializesCallsAndKeepsBusyUntilAllCallsComplete()
         {
-            var firstTarget = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var secondTarget = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
+            var firstTarget = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var secondTarget = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
             var current = firstTarget;
-            workspace.SetupGet(x => x.ActiveBranch).Returns(() => current);
+            var session = TransactionSession.Create(() => current);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var firstCompletion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var secondCompletion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -162,7 +156,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                 secondStarted.SetResult();
                 return secondCompletion.Task;
             });
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             var first = service.SubmitAsync(firstChanges, "First");
             current = secondTarget;
@@ -186,13 +180,12 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifySubmitAsyncRejectsTargetReplacedByBusyObserver()
         {
-            var current = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(() => current);
+            var current = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => current);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Where(busy => busy)
-                .Subscribe(_ => current = new WorkspaceBranch(current.ProjectId, current.BranchId));
+                .Subscribe(_ => current = (current.ProjectId, Guid.NewGuid()));
 
             var result = await service.SubmitAsync(new ChangeSet(), "Stale edit");
 
@@ -209,19 +202,18 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [TestCase(true)]
         public async Task VerifySubmitAsyncRejectsQueuedEditAfterWorkspaceReplacementOrClearing(bool cleared)
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var current = target;
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(() => current);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            (Guid ProjectId, Guid BranchId)? current = target;
+            var session = TransactionSession.Create(() => current);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var changes = new ChangeSet();
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             var first = service.SubmitAsync(changes, "First");
             var second = service.SubmitAsync(new ChangeSet(), "Stale edit");
-            current = cleared ? null : new WorkspaceBranch(target.ProjectId, target.BranchId);
+            current = cleared ? null : (target.ProjectId, Guid.NewGuid());
             completion.SetResult(new Commit());
             await first;
             var result = await second;
@@ -242,27 +234,30 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(() => new TransactionService(null, Mock.Of<ICommitService>()), Throws.ArgumentNullException);
-                Assert.That(() => new TransactionService(Mock.Of<IWorkspaceContextService>(), null), Throws.ArgumentNullException);
+                Assert.That(() => new TransactionService(Mock.Of<ISessionService>(), null), Throws.ArgumentNullException);
             }
         }
 
         [Test]
         public async Task VerifyDisposeRejectsQueuedAndNewSubmissionsWithoutLatePublication()
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var changes = new ChangeSet();
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            var service = new TransactionService(session.Object, commits.Object);
             var notifications = 0;
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(_ => notifications++);
-            var first = service.SubmitAsync(changes, "First");
-            var queued = service.SubmitAsync(new ChangeSet(), "Queued");
+            Task<ErrorOr<Commit>> first;
+            Task<ErrorOr<Commit>> queued;
+            using (service)
+            {
+                first = service.SubmitAsync(changes, "First");
+                queued = service.SubmitAsync(new ChangeSet(), "Queued");
+            }
 
-            service.Dispose();
             Assert.That(service.Dispose, Throws.Nothing);
             var atDisposal = notifications;
             completion.SetResult(new Commit());
@@ -282,10 +277,10 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public void VerifyDisposeDuringBusyNotificationSendsNothing()
         {
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid()));
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Where(busy => busy).Subscribe(_ => service.Dispose());
 
             Assert.That(async () => await service.SubmitAsync(new ChangeSet(), "Disposed"), Throws.TypeOf<ObjectDisposedException>());
@@ -296,9 +291,8 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifySubmitAsyncProcessesPendingActionsInOrder()
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var firstCompletion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var order = new List<string>();
@@ -308,7 +302,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                     order.Add(description);
                     return description == "First" ? firstCompletion.Task : Task.FromResult<ErrorOr<Commit>>(new Commit());
                 });
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
             var busy = new List<bool>();
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(busy.Add);
 
@@ -338,16 +332,15 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [TestCase(true)]
         public async Task VerifySubmitAsyncContinuesAfterSdkFailure(bool cancelled)
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var changes = new ChangeSet();
             Exception failure = cancelled ? new OperationCanceledException() : new InvalidOperationException();
             var expected = new Commit { Id = Guid.NewGuid() };
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Throws(failure);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Second", CancellationToken.None)).ReturnsAsync(expected);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
 
             await Assert.ThatAsync(async () => await service.SubmitAsync(changes, "First"), Throws.TypeOf(failure.GetType()));
             var result = await service.SubmitAsync(changes, "Second");
@@ -363,15 +356,14 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         [Test]
         public async Task VerifyDisposeAsyncWaitsForActiveSubmissionAndRejectsQueuedWork()
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var changes = new ChangeSet();
             var expected = new Commit { Id = Guid.NewGuid() };
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
-            using var service = new TransactionService(workspace.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object);
             var first = service.SubmitAsync(changes, "First");
             var queued = service.SubmitAsync(new ChangeSet(), "Queued");
 

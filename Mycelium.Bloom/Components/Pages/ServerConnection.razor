@@ -1,0 +1,48 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ServerConnection.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@page "/"
+@layout BlankLayout
+@using Mycelium.Bloom.ViewModel.Session
+@inherits BloomReactiveComponentBase<IConnectViewModel>
+
+<PageTitle>Connect to a server | Mycelium Bloom</PageTitle>
+
+<StartPageFrame>
+    <div class="mb-server-connection">
+        <BbCard Class="mb-start-page__card">
+            <BbCardHeader Class="mb-server-connection__header">
+                <BbCardTitle As="h1" Class="mb-server-connection__title">Connect to a server</BbCardTitle>
+                <BbCardDescription Class="mb-server-connection__subtitle">to continue to Mycelium Bloom</BbCardDescription>
+            </BbCardHeader>
+
+            <BbCardContent Class="mb-server-connection__content">
+                <p class="mb-server-connection__help">Enter the address of your model server. Any server that implements the OMG Systems Modeling API works, Mycelium Fabric included.</p>
+
+                <form class="mb-server-connection__form" novalidate @onsubmit="this.ConnectAsync" @onsubmit:preventDefault>
+                    <BbField IsInvalid="this.ViewModel.AddressErrors.Count > 0">
+                        <BbFieldLabel For="@AddressInputId" Class="mb-server-connection__label">Server address</BbFieldLabel>
+                        <BbInput @ref="this.addressInput" Id="@AddressInputId" Type="InputType.Url" Placeholder="https://fabric.example.org" UpdateTiming="UpdateTiming.Immediate" @bind-Value="this.ViewModel.ServerAddress" AriaInvalid="this.ViewModel.AddressErrors.Count > 0" AriaDescribedBy="@(this.ViewModel.AddressErrors.Count > 0 ? AddressErrorId : null)" />
+                        <BbFieldError Id="@AddressErrorId" Errors="this.ViewModel.AddressErrors" />
+                    </BbField>
+
+                    @foreach (var serverError in this.ViewModel.ServerErrors)
+                    {
+                        <BbAlert Variant="AlertVariant.Danger">
+                            <BbAlertTitle>@serverError</BbAlertTitle>
+                            <BbAlertDescription>Check the address, or make sure the server implements the OMG Systems Modeling API.</BbAlertDescription>
+                        </BbAlert>
+                    }
+
+                    <BbButton Type="ButtonType.Submit" Disabled="!this.ViewModel.CanConnect" Class="mb-server-connection__submit">Connect</BbButton>
+                </form>
+            </BbCardContent>
+        </BbCard>
+    </div>
+</StartPageFrame>

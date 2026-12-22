@@ -21,11 +21,10 @@ namespace Mycelium.Bloom.Tests.Core.Session
 
     using Moq;
 
-    using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Core.Transactions;
     using Mycelium.Bloom.Extensions;
-    using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Tests.Common;
     using Mycelium.SDK.REST;
 
     using Commit = SysML2.NET.PSM.DTO.Commit;
@@ -65,10 +64,8 @@ namespace Mycelium.Bloom.Tests.Core.Session
         [TestCase(true)]
         public async Task VerifyCircuitClosureWaitsForInFlightTransactionAndRejectsQueuedWork(bool rejected)
         {
-            var target = new WorkspaceBranch(Guid.NewGuid(), Guid.NewGuid());
-            var workspace = new Mock<IWorkspaceContextService>(MockBehavior.Strict);
-            workspace.SetupGet(x => x.ActiveBranch).Returns(target);
-            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
+            var session = TransactionSession.Create(() => target);
             session.Setup(x => x.Close());
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -76,7 +73,6 @@ namespace Mycelium.Bloom.Tests.Core.Session
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
             var services = new ServiceCollection();
             services.AddApplicationServices();
-            services.AddScoped(_ => workspace.Object);
             services.AddScoped(_ => commits.Object);
             services.AddScoped(_ => session.Object);
             using var provider = services.BuildServiceProvider(validateScopes: true);

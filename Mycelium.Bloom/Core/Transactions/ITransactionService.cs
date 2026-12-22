@@ -24,6 +24,10 @@ namespace Mycelium.Bloom.Core.Transactions
         bool IsCommitting { get; }
 
         /// <summary>Submits caller-owned changes without applying or publishing local model changes.</summary>
+        /// <remarks>
+        /// Queued edits require the same connection, project and branch at submission, even after navigating away and back.
+        /// Once the SDK admits the command, it may finish on its original connection after retirement; Bloom returns the outcome without retrying.
+        /// </remarks>
         /// <param name="changes">The SDK change set, which the caller must not mutate until completion.</param>
         /// <param name="description">The commit description supplied by the calling ViewModel.</param>
         /// <returns>The SDK result, or an error when the workspace is missing or changes before submission.</returns>

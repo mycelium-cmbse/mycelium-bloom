@@ -69,7 +69,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages
                 Assert.That(component.Find("p").TextContent, Is.EqualTo("Mycelium encountered an unexpected error while processing this request."));
                 Assert.That(component.Find("dt").TextContent, Is.EqualTo("Reference ID"));
                 Assert.That(component.Find("code").TextContent, Is.EqualTo("test-request-id"));
-                Assert.That(component.Find("a").GetAttribute("href"), Is.EqualTo("/workspace/modeling"));
+                Assert.That(component.Find("a").GetAttribute("href"), Is.EqualTo("workspace/modeling"));
                 Assert.That(component.Find("a").TextContent.Trim(), Is.EqualTo("Back to Modelling"));
                 Assert.That(component.Find("button").TextContent.Trim(), Is.EqualTo("Reload"));
                 Assert.That(component.Find("button").GetAttribute("type"), Is.EqualTo("button"));

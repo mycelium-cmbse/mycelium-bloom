@@ -13,19 +13,19 @@ namespace Mycelium.Bloom.Core.Transactions
 
     using ErrorOr;
 
-    using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Model;
     using Mycelium.SDK.REST;
 
     using ReactiveUI;
+
+    using SySML2.NET.REST;
 
     using Commit = SysML2.NET.PSM.DTO.Commit;
 
     /// <summary>Adds the active workspace target to SDK submissions without owning pending edits or model publication.</summary>
     public sealed class TransactionService : ReactiveObject, ITransactionService, IDisposable, IAsyncDisposable
     {
-        /// <summary>The authority for the active workspace target.</summary>
-        private readonly IWorkspaceContextService workspace;
+        /// <summary>The circuit session that owns the connection and loaded branch.</summary>
+        private readonly ISessionService session;
 
         /// <summary>The SDK owner of commit construction and submission.</summary>
         private readonly ICommitService commits;
@@ -44,33 +44,51 @@ namespace Mycelium.Bloom.Core.Transactions
         }
 
         /// <summary>Creates a circuit-scoped submission boundary using existing context and SDK services.</summary>
-        /// <param name="workspace">The active workspace context.</param>
+        /// <param name="session">The same SDK session used for branch loading and commit submission.</param>
         /// <param name="commits">The SDK commit service.</param>
         /// <exception cref="ArgumentNullException">A required dependency is null.</exception>
-        public TransactionService(IWorkspaceContextService workspace, ICommitService commits)
+        public TransactionService(ISessionService session, ICommitService commits)
         {
-            this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+            this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.commits = commits ?? throw new ArgumentNullException(nameof(commits));
             this.processing = this.ProcessQueueAsync();
         }
 
         /// <summary>Forwards one submission and returns its result without clearing changes or publishing model notifications.</summary>
+        /// <remarks>
+        /// The queue rechecks the captured client and logical branch, not the branch navigation history.
+        /// SDK admission ends retirement cancellation so an accepted write can return its original response or diagnostics without a retry.
+        /// </remarks>
         /// <param name="changes">The caller-owned SDK change set.</param>
         /// <param name="description">The commit description.</param>
         /// <returns>The SDK result, or an error when the workspace is missing or changes before submission.</returns>
         /// <exception cref="ObjectDisposedException">The circuit scope ended before submission began.</exception>
         public async Task<ErrorOr<Commit>> SubmitAsync(ChangeSet changes, string description)
         {
-            var target = this.workspace.ActiveBranch;
+            Submission submission = null;
+            var admission = await this.session.ExecuteAsync((context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (context.CurrentBranch is { } branch && context.Client is { } client)
+                {
+                    submission = new Submission(client, branch, changes, description);
+                }
 
-            if (target is null)
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+
+            if (admission.IsError)
+            {
+                return admission.Errors;
+            }
+
+            if (submission is null)
             {
                 return Error.Validation(ErrorCodes.Validation, "Open a project and branch before submitting model edits.");
             }
 
-            var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            ObjectDisposedException.ThrowIf(!this.queue.Writer.TryWrite(new Submission(target, changes, description, completion)), this);
-            return await completion.Task.ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(!this.queue.Writer.TryWrite(submission), this);
+            return await submission.Completion.Task.ConfigureAwait(false);
         }
 
         /// <summary>Closes admission without blocking an in-flight SDK call.</summary>
@@ -124,9 +142,18 @@ namespace Mycelium.Bloom.Core.Transactions
                 this.IsCommitting = true;
                 ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false), this);
 
-                return ReferenceEquals(submission.Target, this.workspace.ActiveBranch)
-                    ? await this.commits.CommitAsync(submission.Target.ProjectId, submission.Target.BranchId, submission.Changes, submission.Description).ConfigureAwait(false)
-                    : Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
+                return await this.session.MutateAsync<Commit>(async (context, admissionToken) =>
+                {
+                    if (!ReferenceEquals(submission.Client, context.Client) || context.CurrentBranch != submission.Target)
+                    {
+                        return Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
+                    }
+
+                    ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync(admissionToken).ConfigureAwait(false), this);
+                    admissionToken.ThrowIfCancellationRequested();
+                    return await this.commits.CommitAsync(submission.Target.ProjectId, submission.Target.BranchId, submission.Changes, submission.Description,
+                        CancellationToken.None).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
             finally
             {
@@ -138,10 +165,14 @@ namespace Mycelium.Bloom.Core.Transactions
         }
 
         /// <summary>Captures one caller-owned action and the result awaited by its caller.</summary>
-        /// <param name="Target">The immutable workspace opening captured at admission.</param>
+        /// <param name="Client">The connection identity at admission, never used to send requests.</param>
+        /// <param name="Target">The project and branch loaded at admission.</param>
         /// <param name="Changes">The caller-owned SDK change set.</param>
         /// <param name="Description">The commit description.</param>
-        /// <param name="Completion">The result delivery for this action only.</param>
-        private sealed record Submission(WorkspaceBranch Target, ChangeSet Changes, string Description, TaskCompletionSource<ErrorOr<Commit>> Completion);
+        private sealed record Submission(IPsmApiClient Client, (Guid ProjectId, Guid BranchId) Target, ChangeSet Changes, string Description)
+        {
+            /// <summary>Delivers this action's result without running caller continuations on the queue reader.</summary>
+            public TaskCompletionSource<ErrorOr<Commit>> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
     }
 }

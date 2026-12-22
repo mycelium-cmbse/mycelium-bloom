@@ -19,22 +19,29 @@ namespace Mycelium.Bloom.Extensions
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.DependencyInjection.Extensions;
+    using Microsoft.Extensions.Options;
 
     using Mycelium.Bloom.Components.UI.Organisms.Diagram;
     using Mycelium.Bloom.Components.UI.Organisms.Diagram.Tools;
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.DragAndDrop;
+    using Mycelium.Bloom.Core.MockedData;
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.Core.Organization;
+    using Mycelium.Bloom.Core.Organization.Placeholder;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Core.Transactions;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.ViewModel.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
+    using Mycelium.Bloom.ViewModel.Home;
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Session;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
     using Mycelium.SDK.REST;
 
@@ -55,9 +62,9 @@ namespace Mycelium.Bloom.Extensions
         extension(IServiceCollection services)
         {
             /// <summary>
-            /// Configures forwarded headers from the optional trusted reverse proxy and validates its address at startup.
+            /// Configures forwarded headers from the optional trusted reverse proxy address or network and validates both at startup.
             /// </summary>
-            /// <param name="configuration">The application configuration containing the reverse proxy address.</param>
+            /// <param name="configuration">The application configuration containing the reverse proxy address or network.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
             public IServiceCollection AddReverseProxyOptions(IConfiguration configuration)
             {
@@ -66,6 +73,8 @@ namespace Mycelium.Bloom.Extensions
 
                 var knownProxyValue = configuration["ReverseProxy:KnownProxy"];
                 var isKnownProxyValid = IPAddress.TryParse(knownProxyValue, out var knownProxy);
+                var knownNetworkValue = configuration["ReverseProxy:KnownNetwork"];
+                var isKnownNetworkValid = System.Net.IPNetwork.TryParse(knownNetworkValue, out var knownNetwork);
 
                 services.AddOptions<ForwardedHeadersOptions>()
                     .Configure(options =>
@@ -77,10 +86,18 @@ namespace Mycelium.Bloom.Extensions
                         {
                             options.KnownProxies.Add(knownProxy);
                         }
+
+                        if (isKnownNetworkValid)
+                        {
+                            options.KnownIPNetworks.Add(knownNetwork);
+                        }
                     })
                     .Validate(
                         _ => string.IsNullOrWhiteSpace(knownProxyValue) || isKnownProxyValid,
                         "ReverseProxy:KnownProxy must be a valid IP address.")
+                    .Validate(
+                        _ => string.IsNullOrWhiteSpace(knownNetworkValue) || isKnownNetworkValid,
+                        "ReverseProxy:KnownNetwork must be a valid CIDR network.")
                     .ValidateOnStart();
 
                 return services;
@@ -113,6 +130,26 @@ namespace Mycelium.Bloom.Extensions
             }
 
             /// <summary>
+            /// Adds, binds and validates the documentation and support links of the deployment, and the footer that shows them
+            /// with the version of the running build.
+            /// </summary>
+            /// <param name="configuration">The application configuration containing the product links section.</param>
+            /// <returns>The original service collection for continued registration chaining.</returns>
+            /// <exception cref="ArgumentNullException">
+            /// Thrown when <paramref name="services" /> or <paramref name="configuration" /> is <see langword="null" />.
+            /// </exception>
+            public IServiceCollection AddProductFooter(IConfiguration configuration)
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                ArgumentNullException.ThrowIfNull(configuration);
+
+                services.AddOptions<ProductLinksOptions>().Bind(configuration.GetSection(ProductLinksOptions.SectionName)).Validate(options => Uri.TryReadServerAddress(options.DocumentationUri?.OriginalString, out _) && Uri.TryReadServerAddress(options.SupportUri?.OriginalString, out _), $"{ProductLinksOptions.SectionName}:{nameof(ProductLinksOptions.DocumentationUri)} and {nameof(ProductLinksOptions.SupportUri)} must be absolute http or https addresses without a user name or a password.").ValidateOnStart();
+                services.AddSingleton<IProductFooterViewModel, ProductFooterViewModel>();
+
+                return services;
+            }
+
+            /// <summary>
             /// Adds the Mycelium Bloom application services to the provided service collection.
             /// </summary>
             /// <returns>The configured service collection.</returns>
@@ -123,8 +160,6 @@ namespace Mycelium.Bloom.Extensions
             {
                 ArgumentNullException.ThrowIfNull(services);
 
-                services.AddSessionServices();
-                services.TryAddScoped<IWorkspaceContextService, WorkspaceContextService>();
                 services.TryAddScoped<ICommitService, CommitService>();
                 services.TryAddScoped<ITransactionService, TransactionService>();
                 services.TryAddScoped<ITransactionLifetime>(provider => provider.GetRequiredService<ITransactionService>());
@@ -155,20 +190,6 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<Func<IWorkspaceEditorViewModel>>(serviceProvider =>
                     () => ActivatorUtilities.CreateInstance<WorkspaceEditorViewModel>(serviceProvider));
 
-                return services;
-            }
-
-            /// <summary>Registers one SDK connection per circuit with its own server-model assembler.</summary>
-            /// <returns>The supplied service collection.</returns>
-            /// <exception cref="ArgumentNullException">The service collection is null.</exception>
-            public IServiceCollection AddSessionServices()
-            {
-                ArgumentNullException.ThrowIfNull(services);
-                services.AddHttpClient();
-                services.TryAddScoped<ISession>(provider => new Session(provider.GetRequiredService<IHttpClientFactory>(), new DeSerializer(), new Serializer(),
-                    new Assembler(), provider.GetRequiredService<ILoggerFactory>()));
-                services.TryAddScoped<ISessionContext>(provider => provider.GetRequiredService<ISession>());
-                services.TryAddScoped<ISessionService, SessionService>();
                 return services;
             }
 
@@ -244,6 +265,69 @@ namespace Mycelium.Bloom.Extensions
                     root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
                         serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)), typeof(DiagramCanvas)));
                 services.TryAddScoped<DiagramEditorRegistry>();
+
+                return services;
+            }
+
+            /// <summary>
+            /// Binds the organization options and registers the mocked data of the circuit, the organization services, which
+            /// answer with it, the ViewModels of the organization context and of its header, one of each per circuit (the layout, the header
+            /// and the page content must share the same context, which a transient registration would split in three), and
+            /// the factories of the projects and members page ViewModels, which build one ViewModel per page instance, and of the
+            /// pending invitations block, one per members page, and the shared time provider. Replacing a placeholder service
+            /// changes this registration only.
+            /// </summary>
+            /// <param name="configuration">The application configuration containing the organization section.</param>
+            /// <returns>The original service collection for continued registration chaining.</returns>
+            /// <exception cref="ArgumentNullException">
+            /// Thrown when <paramref name="services" /> or <paramref name="configuration" /> is <see langword="null" />.
+            /// </exception>
+            public IServiceCollection AddOrganizationServices(IConfiguration configuration)
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                ArgumentNullException.ThrowIfNull(configuration);
+
+                services.Configure<OrganizationOptions>(configuration.GetSection(OrganizationOptions.SectionName));
+                services.AddScoped<IMockedDataService, MockedDataService>();
+                services.AddScoped<IOrganizationContextService, PlaceholderOrganizationContextService>();
+                services.AddScoped<IOrganizationContextViewModel, OrganizationContextViewModel>();
+                services.AddScoped<IOrganizationHeaderViewModel, OrganizationHeaderViewModel>();
+                services.AddScoped<IOrganizationProjectService, PlaceholderOrganizationProjectService>();
+                services.AddScoped<Func<IProjectsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ProjectsViewModel>(serviceProvider));
+                services.AddScoped<IOrganizationMemberService, PlaceholderOrganizationMemberService>();
+                services.AddScoped<Func<IMembersViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<MembersViewModel>(serviceProvider));
+                services.AddScoped<IOrganizationInvitationService, PlaceholderOrganizationInvitationService>();
+                services.AddScoped<Func<IPendingInvitationsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<PendingInvitationsViewModel>(serviceProvider));
+                services.TryAddSingleton(TimeProvider.System);
+
+                return services;
+            }
+
+            /// <summary>
+            /// Registers the session of the SysML2.NET REST client and the session service of the Mycelium SDK that holds it, one
+            /// per circuit so that every page of the user works against the same server, and the factories of the start page and
+            /// Home page ViewModels, each of which builds one ViewModel per page instance. The session assembles the server's model
+            /// in an assembler of its own, not the circuit's <see cref="IAssembler" />, because closing the session drops what it
+            /// assembled and must not drop the locally loaded libraries. The session sends its requests through the
+            /// <see cref="HttpClient" /> named after it, whose timeout is the <see cref="ServerConnectionOptions.RequestTimeout" />
+            /// of the deployment's configuration, so that the start page reports a server that does not answer instead of waiting
+            /// for the hundred seconds of the default client.
+            /// </summary>
+            /// <param name="configuration">The application configuration that holds the session settings.</param>
+            /// <returns>The original service collection for continued registration chaining.</returns>
+            /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null" />.</exception>
+            public IServiceCollection AddSessionServices(IConfiguration configuration)
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                ArgumentNullException.ThrowIfNull(configuration);
+
+                services.AddOptions<ServerConnectionOptions>().Bind(configuration.GetSection(ServerConnectionOptions.SectionName)).Validate(options => options.RequestTimeout > TimeSpan.Zero, $"{ServerConnectionOptions.SectionName}:{nameof(ServerConnectionOptions.RequestTimeout)} must be a positive duration.").ValidateOnStart();
+                services.AddHttpClient(nameof(Session)).ConfigureHttpClient((serviceProvider, client) => client.Timeout = serviceProvider.GetRequiredService<IOptions<ServerConnectionOptions>>().Value.RequestTimeout);
+                services.AddScoped<ISession>(serviceProvider => new Session(serviceProvider.GetRequiredService<IHttpClientFactory>(), new DeSerializer(), new Serializer(), new Assembler(), serviceProvider.GetRequiredService<ILoggerFactory>()));
+                services.AddScoped<ISessionService, SessionService>();
+                services.AddScoped<Func<IConnectViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ConnectViewModel>(serviceProvider));
+                services.AddScoped<Func<IServerSessionGateViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ServerSessionGateViewModel>(serviceProvider));
+                services.AddScoped<Func<IHomeViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<HomeViewModel>(serviceProvider));
 
                 return services;
             }

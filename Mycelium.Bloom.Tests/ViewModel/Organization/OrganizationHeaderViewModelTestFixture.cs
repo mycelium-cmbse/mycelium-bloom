@@ -60,12 +60,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             {
                 Assert.That(presentation.Kind, Is.EqualTo(OrganizationLocationKind.Organization));
                 Assert.That(presentation.OrganizationName, Is.EqualTo("Orbital Systems"));
-                Assert.That(presentation.OrganizationPath, Is.EqualTo("/organizations/orbital-systems"));
+                Assert.That(presentation.OrganizationPath, Is.EqualTo("organizations/orbital-systems"));
                 Assert.That(presentation.SectionLabel, Is.EqualTo("Members"));
                 Assert.That(presentation.SectionIcon, Is.EqualTo("users"));
                 Assert.That(presentation.SectionItems.Select(item => item.Label), Is.EqualTo(AllPageLabels));
                 Assert.That(presentation.SectionItems.Single(item => item.IsSelected).Label, Is.EqualTo("Members"));
-                Assert.That(presentation.SectionItems.Select(item => item.Id), Has.All.StartWith("/organizations/orbital-systems"));
+                Assert.That(presentation.SectionItems.Select(item => item.Id), Has.All.StartWith("organizations/orbital-systems"));
                 Assert.That(presentation.HasAccount, Is.True);
                 Assert.That(presentation.AccountName, Is.EqualTo("Sample Account"));
                 Assert.That(presentation.AccountItems.Single().Id, Is.EqualTo(OrganizationRoutes.AccountPath));
@@ -145,7 +145,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
             var target = await viewModel.SelectItemCommand.Execute(item);
 
-            Assert.That(target, Is.EqualTo("/organizations/orbital-systems/projects"));
+            Assert.That(target, Is.EqualTo("organizations/orbital-systems/projects"));
         }
 
         private void SetContext(bool isLoading, OrganizationLocation location, User currentAccount, Organization currentOrganization,

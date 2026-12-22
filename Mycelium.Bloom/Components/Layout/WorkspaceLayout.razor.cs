@@ -373,7 +373,7 @@ namespace Mycelium.Bloom.Components.Layout
             var relativePath = this.NavigationManager.ToBaseRelativePath(absoluteUri.GetLeftPart(UriPartial.Path));
             var trimmedPath = relativePath.Trim('/');
 
-            return string.IsNullOrEmpty(trimmedPath) ? "/workspace/modeling" : $"/{trimmedPath}";
+            return string.IsNullOrEmpty(trimmedPath) ? "workspace/modeling" : trimmedPath;
         }
 
         /// <summary>
