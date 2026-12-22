@@ -10,13 +10,20 @@
 namespace Mycelium.Bloom.Tests.Common
 {
     using System;
+    using System.Collections.Generic;
+    using System.Net.Http;
     using System.Threading;
     using System.Threading.Tasks;
 
     using ErrorOr;
 
-    using Moq;
+    using Microsoft.Extensions.Configuration;
+    using Microsoft.Extensions.DependencyInjection;
 
+    using Moq;
+    using Moq.Protected;
+
+    using Mycelium.Bloom.Extensions;
     using Mycelium.SDK.REST;
 
     using SySML2.NET.REST;
@@ -25,6 +32,20 @@ namespace Mycelium.Bloom.Tests.Common
 
     internal static class TransactionSession
     {
+        public static ServiceProvider CreateProvider(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync)
+        {
+            var handler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+            handler.Protected().Setup("Dispose", ItExpr.IsAny<bool>());
+            handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .Returns(sendAsync);
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["ServerConnection:RequestTimeout"] = "00:00:30" }).Build();
+            var services = new ServiceCollection();
+            services.AddSessionServices(configuration);
+            services.AddHttpClient(nameof(Session)).ConfigurePrimaryHttpMessageHandler(() => handler.Object);
+            services.AddApplicationServices();
+            return services.BuildServiceProvider(validateScopes: true);
+        }
+
         public static Mock<ISessionService> Create(Func<(Guid ProjectId, Guid BranchId)?> branch)
         {
             var context = new Mock<ISessionContext>(MockBehavior.Strict);

@@ -11,6 +11,9 @@ namespace Mycelium.Bloom.Tests.Core.Session
 {
     using System;
     using System.Linq;
+    using System.Net;
+    using System.Net.Http;
+    using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -27,7 +30,13 @@ namespace Mycelium.Bloom.Tests.Core.Session
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.SDK.REST;
 
+    using SysML2.NET.Core.POCO.Root.Elements;
+    using SysML2.NET.Dal;
+
+    using SySML2.NET.REST;
+
     using Commit = SysML2.NET.PSM.DTO.Commit;
+    using DtoNamespace = SysML2.NET.Core.DTO.Root.Namespaces.Namespace;
 
     [TestFixture]
     public sealed class SessionCircuitHandlerTestFixture
@@ -42,12 +51,75 @@ namespace Mycelium.Bloom.Tests.Core.Session
             var handler = new SessionCircuitHandler(session.Object, transactions.Object);
 
             await handler.OnConnectionDownAsync(null, CancellationToken.None);
-            session.Verify(x => x.Close(), Times.Never);
+            using (Assert.EnterMultipleScope())
+            {
+                session.Verify(x => x.Close(), Times.Never);
+                transactions.Verify(x => x.StopAsync(), Times.Never);
+            }
+
             await handler.OnCircuitClosedAsync(null, CancellationToken.None);
 
-            session.Verify(x => x.Close(), Times.Once);
-            session.VerifyNoOtherCalls();
-            transactions.Verify(x => x.StopAsync(), Times.Once);
+            using (Assert.EnterMultipleScope())
+            {
+                session.Verify(x => x.Close(), Times.Once);
+                session.VerifyNoOtherCalls();
+                transactions.Verify(x => x.StopAsync(), Times.Once);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyCircuitClosureClosesSessionWhenCleanupFails(bool synchronous)
+        {
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            session.Setup(x => x.Close());
+            var transactions = new Mock<ITransactionLifetime>(MockBehavior.Strict);
+            var failure = new InvalidOperationException("Cleanup failed");
+            transactions.Setup(x => x.StopAsync()).Returns(() => synchronous ? throw failure : Task.FromException(failure));
+            var handler = new SessionCircuitHandler(session.Object, transactions.Object);
+
+            using (Assert.EnterMultipleScope())
+            {
+                await Assert.ThatAsync(async () => await handler.OnCircuitClosedAsync(null, CancellationToken.None), Throws.Exception.SameAs(failure));
+                transactions.Verify(x => x.StopAsync(), Times.Once);
+                session.Verify(x => x.Close(), Times.Once);
+                session.VerifyNoOtherCalls();
+            }
+        }
+
+        [Test]
+        public async Task VerifyCircuitClosureClearsOnlyTheSharedServerAssembler()
+        {
+            await using var provider = TransactionSession.CreateProvider((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json")
+            }));
+            var id = Guid.NewGuid();
+            IAssembler local;
+            ISession native;
+            IElement canonical;
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var session = scope.ServiceProvider.GetRequiredService<ISessionService>();
+                var opened = await session.OpenAsync(new Uri("https://model.example/api"));
+                Assert.That(opened.IsError, Is.False);
+                local = scope.ServiceProvider.GetRequiredService<IAssembler>();
+                native = scope.ServiceProvider.GetRequiredService<ISession>();
+                local.Synchronize([new DtoNamespace { Id = id, ElementId = "library", DeclaredName = "Local" }]);
+                native.Assembler.Synchronize([new DtoNamespace { Id = id, ElementId = "server", DeclaredName = "Remote" }]);
+                canonical = local.Cache[id].Value;
+                var handler = scope.ServiceProvider.GetServices<CircuitHandler>().OfType<SessionCircuitHandler>().Single();
+
+                await handler.OnCircuitClosedAsync(null, CancellationToken.None);
+                Assert.That(session.ServerAddress, Is.Null);
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(native.Assembler.Cache, Is.Empty);
+                Assert.That(local.Cache[id].Value, Is.SameAs(canonical));
+                Assert.That(local.Cache[id].Value.DeclaredName, Is.EqualTo("Local"));
+            }
         }
 
         [Test]
@@ -86,8 +158,11 @@ namespace Mycelium.Bloom.Tests.Core.Session
 
             try
             {
-                session.Verify(x => x.Close(), Times.Never);
-                Assert.That(shutdown.IsCompleted, Is.False);
+                using (Assert.EnterMultipleScope())
+                {
+                    session.Verify(x => x.Close(), Times.Never);
+                    Assert.That(shutdown.IsCompleted, Is.False);
+                }
             }
             finally
             {
@@ -97,11 +172,14 @@ namespace Mycelium.Bloom.Tests.Core.Session
             await Assert.ThatAsync(async () => await queued, Throws.TypeOf<ObjectDisposedException>());
             await shutdown;
 
-            Assert.That(result.IsError, Is.EqualTo(rejected));
-            await Assert.ThatAsync(async () => await transactions.SubmitAsync(new ChangeSet(), "After closure"), Throws.TypeOf<ObjectDisposedException>());
-            session.Verify(x => x.Close(), Times.Once);
-            commits.Verify(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None), Times.Once);
-            commits.VerifyNoOtherCalls();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.IsError, Is.EqualTo(rejected));
+                await Assert.ThatAsync(async () => await transactions.SubmitAsync(new ChangeSet(), "After closure"), Throws.TypeOf<ObjectDisposedException>());
+                session.Verify(x => x.Close(), Times.Once);
+                commits.Verify(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None), Times.Once);
+                commits.VerifyNoOtherCalls();
+            }
         }
     }
 }

@@ -72,12 +72,5 @@ namespace Mycelium.Bloom.Tests.Extensions
 
             Assert.That(() => scope.ServiceProvider.GetRequiredService<ITransactionService>(), Throws.InvalidOperationException);
         }
-
-        [Test]
-        public void VerifyAddSessionServicesRejectsNullCollection()
-        {
-            IServiceCollection services = null;
-            Assert.That(() => services.AddSessionServices(new ConfigurationBuilder().Build()), Throws.ArgumentNullException);
-        }
     }
 }

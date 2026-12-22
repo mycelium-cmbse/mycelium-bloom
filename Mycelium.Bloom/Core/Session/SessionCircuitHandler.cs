@@ -39,8 +39,14 @@ namespace Mycelium.Bloom.Core.Session
         /// <returns>The completion of transaction cleanup and session closure.</returns>
         public override async Task OnCircuitClosedAsync(Circuit circuit, CancellationToken cancellationToken)
         {
-            await this.transactions.StopAsync().ConfigureAwait(false);
-            this.session.Close();
+            try
+            {
+                await this.transactions.StopAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                this.session.Close();
+            }
         }
     }
 }
