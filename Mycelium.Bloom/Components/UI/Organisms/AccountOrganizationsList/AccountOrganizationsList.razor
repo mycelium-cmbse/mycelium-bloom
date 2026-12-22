@@ -1,0 +1,60 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="AccountOrganizationsList.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IAccountOrganizationsViewModel>
+
+<section class="@(this.BuildRootCssClass("mb-account-organizations"))" aria-labelledby="account-organizations-title" @attributes="this.AdditionalAttributes">
+    <div class="mb-account-organizations__header">
+        <h2 id="account-organizations-title" class="mb-account-organizations__title">Your organizations</h2>
+    </div>
+
+    @if (this.ViewModel.Errors.Count > 0)
+    {
+        <p class="mb-account-organizations__error" role="alert">Your organizations could not be loaded. Try again later.</p>
+    }
+    else if (this.ViewModel.IsBusy)
+    {
+        <div class="mb-account-organizations__loading" role="status" aria-live="polite" aria-busy="true">
+            <BbSkeleton Width="100%" Height="100%" />
+            <span class="sr-only">Loading</span>
+        </div>
+    }
+    else if (this.ViewModel.Rows.Count == 0)
+    {
+        <BbEmpty Title="You're not part of any organization yet" Description="The organizations you belong to will appear here.">
+            <Icon>
+                <LucideIcon Name="building-2" Size="24" StrokeWidth="1.5" role="presentation" aria-hidden="true" focusable="false" />
+            </Icon>
+        </BbEmpty>
+    }
+    else
+    {
+        <ul class="mb-account-organizations__cards" role="list">
+            @foreach (var card in this.ViewModel.Rows)
+            {
+                <li>
+                    <a class="mb-account-organizations__card" href="@(card.Href)">
+                        <span class="mb-account-organizations__top">
+                            <span class="mb-account-organizations__tile" style="@(card.TileStyle)" aria-hidden="true">@(card.Initial)</span>
+                            <span class="mb-account-organizations__identity">
+                                <span class="mb-account-organizations__name">@(card.Name)</span>
+                                <BbBadge Variant="BadgeVariant.Secondary" Class="@(card.IsAdministrator ? "mb-account-organizations__role--administrator" : null)">@(card.RoleLabel)</BbBadge>
+                            </span>
+                            <LucideIcon Name="arrow-up-right" Size="14" StrokeWidth="1.75" Class="mb-account-organizations__arrow" role="presentation" aria-hidden="true" focusable="false" />
+                        </span>
+                        <span class="mb-account-organizations__counts">
+                            <span>@(card.ProjectsText)</span>
+                            <span>@(card.MembersText)</span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>

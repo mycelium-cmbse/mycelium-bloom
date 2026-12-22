@@ -25,8 +25,12 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
     using Moq;
 
     using Mycelium.Bloom.Components.Pages.Organization;
+    using Mycelium.Bloom.Components.UI.Organisms.AccountOrganizationsList;
+    using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Home;
+    using Mycelium.Bloom.ViewModel.Organization;
+    using Mycelium.SDK;
 
     using Project = SysML2.NET.PSM.DTO.Project;
 
@@ -36,6 +40,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
         private BunitContext context;
 
         private Mock<IHomeViewModel> viewModel;
+
+        private Mock<IAccountOrganizationsViewModel> organizations;
 
         [SetUp]
         public void SetUp()
@@ -47,6 +53,11 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<HomeProjectRowViewModel>([]));
             this.viewModel.SetupGet(model => model.Errors).Returns([]);
             this.context.Services.AddSingleton<Func<IHomeViewModel>>(() => this.viewModel.Object);
+            var card = new OrganizationCardViewModel(new AccountOrganization(new Mycelium.SDK.POCO.Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" }, "orbital-systems", OrganizationMembershipRole.Member));
+            this.organizations = new Mock<IAccountOrganizationsViewModel>();
+            this.organizations.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<OrganizationCardViewModel>([card]));
+            this.organizations.SetupGet(model => model.Errors).Returns([]);
+            this.context.Services.AddSingleton<Func<IAccountOrganizationsViewModel>>(() => this.organizations.Object);
         }
 
         [TearDown]
@@ -92,14 +103,17 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             navigation.NavigateTo("/account");
             this.viewModel.SetupGet(model => model.IsConnected).Returns(isConnected);
 
-            this.context.Render<AccountDashboard>();
+            var page = this.context.Render<AccountDashboard>();
             var uri = navigation.Uri;
+            var lists = page.FindComponents<AccountOrganizationsList>().Count;
             await this.context.DisposeComponentsAsync();
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(uri, Is.EqualTo(expectedUri));
+                Assert.That(lists, Is.EqualTo(isConnected ? 1 : 0));
                 this.viewModel.Verify(model => model.Dispose(), Times.Once);
+                this.organizations.Verify(model => model.Dispose(), isConnected ? Times.Once() : Times.Never());
             }
         }
     }
