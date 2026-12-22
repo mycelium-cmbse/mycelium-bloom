@@ -22,6 +22,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Session
     using Mycelium.Bloom.ViewModel.Session;
     using Mycelium.SDK.REST;
 
+    using Project = SysML2.NET.PSM.DTO.Project;
+
     [TestFixture]
     public sealed class ServerSessionGateViewModelTestFixture
     {
