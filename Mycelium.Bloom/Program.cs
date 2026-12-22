@@ -43,6 +43,7 @@ namespace Mycelium.Bloom
             builder.Services.AddReverseProxyOptions(builder.Configuration);
             builder.Services.AddOrganizationServices(builder.Configuration);
             builder.Services.AddSessionServices(builder.Configuration);
+            builder.Services.AddProductFooter(builder.Configuration);
 
             builder.Services.AddOpenTelemetry()
                 .ConfigureResource(resource => resource.AddService(serviceName))

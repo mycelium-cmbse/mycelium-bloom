@@ -31,6 +31,7 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.Core.Organization.Placeholder;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Model.Diagram;
+    using Mycelium.Bloom.ViewModel.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
@@ -120,6 +121,26 @@ namespace Mycelium.Bloom.Extensions
                         options => options.MaximumGroupCount >= 1,
                         $"{WorkspaceEditorOptions.SectionName}:{nameof(WorkspaceEditorOptions.MaximumGroupCount)} must be at least 1.")
                     .ValidateOnStart();
+
+                return services;
+            }
+
+            /// <summary>
+            /// Adds, binds and validates the documentation and support links of the deployment, and the footer that shows them
+            /// with the version of the running build.
+            /// </summary>
+            /// <param name="configuration">The application configuration containing the product links section.</param>
+            /// <returns>The original service collection for continued registration chaining.</returns>
+            /// <exception cref="ArgumentNullException">
+            /// Thrown when <paramref name="services" /> or <paramref name="configuration" /> is <see langword="null" />.
+            /// </exception>
+            public IServiceCollection AddProductFooter(IConfiguration configuration)
+            {
+                ArgumentNullException.ThrowIfNull(services);
+                ArgumentNullException.ThrowIfNull(configuration);
+
+                services.AddOptions<ProductLinksOptions>().Bind(configuration.GetSection(ProductLinksOptions.SectionName)).Validate(options => Uri.TryReadServerAddress(options.DocumentationUri?.OriginalString, out _) && Uri.TryReadServerAddress(options.SupportUri?.OriginalString, out _), $"{ProductLinksOptions.SectionName}:{nameof(ProductLinksOptions.DocumentationUri)} and {nameof(ProductLinksOptions.SupportUri)} must be absolute http or https addresses without a user name or a password.").ValidateOnStart();
+                services.AddSingleton<IProductFooterViewModel, ProductFooterViewModel>();
 
                 return services;
             }
