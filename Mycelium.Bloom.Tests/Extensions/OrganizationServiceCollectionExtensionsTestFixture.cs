@@ -10,6 +10,7 @@
 namespace Mycelium.Bloom.Tests.Extensions
 {
     using System;
+    using System.Collections.Generic;
     using System.IO;
 
     using Microsoft.Extensions.Configuration;
@@ -94,6 +95,21 @@ namespace Mycelium.Bloom.Tests.Extensions
                 Assert.That(otherProjects, Is.Not.SameAs(projects));
                 Assert.That(options.PlaceholderRole, Is.EqualTo(OrganizationMembershipRole.Administrator));
             }
+        }
+
+        [TestCase("0")]
+        [TestCase("91")]
+        public void VerifyAnInvitationLifetimeOutsideOneToNinetyDaysStopsTheStart(string days)
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["Organization:InvitationLifetimeDays"] = days }).Build();
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddOrganizationServices(configuration);
+
+            using var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+            var exception = Assert.Throws<OptionsValidationException>(() => serviceProvider.GetRequiredService<IStartupValidator>().Validate());
+
+            Assert.That(exception.Message, Does.Contain("InvitationLifetimeDays"));
         }
     }
 }

@@ -49,10 +49,10 @@
                             Disabled="@(this.ViewModel.IsBusy)" />
             </BbField>
 
-            @if (this.ViewModel.DialogError is { } dialogError)
+            @if (this.ViewModel.DialogError is not null)
             {
                 <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
-                    <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+                    <BbAlertDescription>The invitation could not be sent. Try again later.</BbAlertDescription>
                 </BbAlert>
             }
         </div>

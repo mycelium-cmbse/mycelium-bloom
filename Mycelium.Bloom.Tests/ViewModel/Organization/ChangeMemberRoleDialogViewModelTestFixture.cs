@@ -17,7 +17,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
     using ErrorOr;
 
-    using Microsoft.Extensions.Logging.Abstractions;
+    using Microsoft.Extensions.Logging;
 
     using Moq;
 
@@ -41,6 +41,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private MemberRowViewModel row;
 
+        private DateTimeOffset now;
+
+        private Mock<ILogger<ChangeMemberRoleDialogViewModel>> logger;
+
         [SetUp]
         public void SetUp()
         {
@@ -48,14 +52,16 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
             this.memberService = new Mock<IOrganizationMemberService>(MockBehavior.Strict);
-            var user = MemberTestData.CreateMember(this.organization, "Hanna Weber", OrganizationMembershipRole.Member, ActivationStatus.Active, DateTime.UtcNow, null);
-            this.row = new MemberRowViewModel(user, this.organization.Id, DateTimeOffset.UtcNow, true);
+            this.logger = new Mock<ILogger<ChangeMemberRoleDialogViewModel>>();
+            this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
+            var user = MemberTestData.CreateMember(this.organization, "Hanna Weber", OrganizationMembershipRole.Member, ActivationStatus.Active, this.now.UtcDateTime, null);
+            this.row = new MemberRowViewModel(user, this.organization.Id, this.now, true);
         }
 
         [Test]
         public async Task VerifySavingIsEnabledOnlyForAnotherRoleAndGivesItThenCloses()
         {
-            var promoted = new OrganizationMember { Id = this.row.Membership.Id, OwningOrganization = this.organization, User = this.row.User, Role = OrganizationMembershipRole.Administrator };
+            var promoted = new OrganizationMember { Id = Guid.NewGuid(), OwningOrganization = this.organization, User = this.row.User, Role = OrganizationMembershipRole.Administrator };
             this.memberService
                 .Setup(service => service.ChangeRoleAsync(this.organization.Id, this.row.User.Id, OrganizationMembershipRole.Administrator, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(promoted);
@@ -81,10 +87,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [Test]
         public async Task VerifyAnOwnerStartsOnTheAdministratorRoleWithNothingToSave()
         {
-            var owner = MemberTestData.CreateMember(this.organization, "Elena Rossi", OrganizationMembershipRole.Owner, ActivationStatus.Active, DateTime.UtcNow, null);
+            var owner = MemberTestData.CreateMember(this.organization, "Elena Rossi", OrganizationMembershipRole.Owner, ActivationStatus.Active, this.now.UtcDateTime, null);
 
             using var viewModel = this.CreateViewModel();
-            await viewModel.OpenCommand.Execute(new MemberRowViewModel(owner, this.organization.Id, DateTimeOffset.UtcNow, true)).ToTask();
+            await viewModel.OpenCommand.Execute(new MemberRowViewModel(owner, this.organization.Id, this.now, true)).ToTask();
             var opened = (viewModel.Role, viewModel.CanSave);
             viewModel.Role = OrganizationMembershipRole.Member;
 
@@ -97,7 +103,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         [TestCase(ErrorType.Conflict, true)]
         [TestCase(ErrorType.Forbidden, false)]
-        public async Task VerifyARefusalKeepsTheDialogOpenAndTheLastAdministratorRuleResetsTheRole(ErrorType type, bool resetsTheRole)
+        public async Task VerifyARefusalKeepsTheDialogOpenWithItsMessageAndTheLastAdministratorRuleResetsTheRole(ErrorType type, bool resetsTheRole)
         {
             this.memberService
                 .Setup(service => service.ChangeRoleAsync(this.organization.Id, this.row.User.Id, OrganizationMembershipRole.Administrator, It.IsAny<CancellationToken>()))
@@ -111,7 +117,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(viewModel.IsOpen, Is.True);
-                Assert.That(viewModel.DialogError?.Description, Is.EqualTo(resetsTheRole ? "Refused." : "The role could not be changed. Try again later."));
+                Assert.That(viewModel.DialogError?.Description, Is.EqualTo("Refused."));
                 Assert.That(viewModel.Role, Is.EqualTo(resetsTheRole ? OrganizationMembershipRole.Member : OrganizationMembershipRole.Administrator));
             }
         }
@@ -138,7 +144,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private ChangeMemberRoleDialogViewModel CreateViewModel()
         {
-            return new ChangeMemberRoleDialogViewModel(this.context.Object, this.memberService.Object, NullLogger<ChangeMemberRoleDialogViewModel>.Instance);
+            return new ChangeMemberRoleDialogViewModel(this.context.Object, this.memberService.Object, this.logger.Object);
         }
     }
 }

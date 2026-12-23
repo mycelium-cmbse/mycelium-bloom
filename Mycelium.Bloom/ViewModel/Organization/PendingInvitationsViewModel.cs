@@ -21,6 +21,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
     using Mycelium.Bloom.Model;
 
     using ReactiveUI;
+    using ReactiveUI.Primitives.Concurrency;
 
     using RxVoid = ReactiveUI.Primitives.RxVoid;
 
@@ -62,6 +63,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly CancellationDisposable disposal = new();
 
         /// <summary>
+        /// Derives the invitation being sent again from the busy invitation and the confirmation.
+        /// </summary>
+        private readonly ObservableAsPropertyHelper<Guid?> resendingInvitationId;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="PendingInvitationsViewModel" /> class and starts loading the invitations.
         /// </summary>
         /// <param name="context">The context of the organization whose invitations are shown, which is ready.</param>
@@ -90,8 +96,10 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
             var commandFailures = Observable.Merge(this.ResendCommand.ThrownExceptions, this.AskCancelCommand.ThrownExceptions, this.ConfirmCancelCommand.ThrownExceptions).Subscribe(this.LogActionFailure);
             var canAct = this.AskCancelCommand.CanExecute.Subscribe(can => this.CanAct = can);
+            this.resendingInvitationId = this.WhenAnyValue(model => model.InvitationToCancel, model => model.BusyInvitationId, (toCancel, busy) => toCancel is null ? busy : null).ToProperty(this, model => model.ResendingInvitationId, scheduler: ImmediateSequencer.Instance);
+            var clearCancelErrors = this.WhenAnyValue(model => model.InvitationToCancel).Skip(1).Subscribe(_ => this.CancelErrors = []);
 
-            this.Disposables.AddRange([this.Invite.Invited.Subscribe(this.ShowInvited), this.Invite, this.ResendCommand, this.AskCancelCommand, this.ConfirmCancelCommand, commandFailures, canAct, this.disposal]);
+            this.Disposables.AddRange([this.Invite.Invited.Subscribe(this.ShowInvited), this.Invite, this.ResendCommand, this.AskCancelCommand, this.ConfirmCancelCommand, commandFailures, canAct, this.resendingInvitationId, clearCancelErrors, this.disposal]);
             this.BeginLoad();
         }
 
@@ -105,11 +113,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public Guid? BusyInvitationId
         {
             get;
-            private set
-            {
-                this.RaiseAndSetIfChanged(ref field, value);
-                this.RaisePropertyChanged(nameof(this.ResendingInvitationId));
-            }
+            private set => this.RaiseAndSetIfChanged(ref field, value);
         }
 
         /// <inheritdoc />
@@ -120,7 +124,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         }
 
         /// <inheritdoc />
-        public Guid? ResendingInvitationId => this.InvitationToCancel is null ? this.BusyInvitationId : null;
+        public Guid? ResendingInvitationId => this.resendingInvitationId.Value;
 
         /// <inheritdoc />
         public InvitationRowViewModel InvitationToCancel
@@ -128,11 +132,9 @@ namespace Mycelium.Bloom.ViewModel.Organization
             get;
             set
             {
-                if ((value is not null || this.BusyInvitationId is null) && !ReferenceEquals(field, value))
+                if (value is not null || this.BusyInvitationId is null)
                 {
                     this.RaiseAndSetIfChanged(ref field, value);
-                    this.RaisePropertyChanged(nameof(this.ResendingInvitationId));
-                    this.CancelErrors = [];
                 }
             }
         }

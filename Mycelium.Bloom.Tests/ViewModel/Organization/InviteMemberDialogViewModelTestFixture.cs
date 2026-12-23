@@ -11,13 +11,14 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Reactive.Threading.Tasks;
     using System.Threading;
     using System.Threading.Tasks;
 
     using ErrorOr;
 
-    using Microsoft.Extensions.Logging.Abstractions;
+    using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Options;
 
     using Moq;
@@ -37,9 +38,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     {
         private static readonly object[] Refusals =
         [
-            new object[] { Error.Conflict(ErrorCodes.Conflict, "Refused."), null, "Refused." },
-            new object[] { Error.Conflict(ErrorCodes.Conflict, "The person is already a member.", new Dictionary<string, object> { [ErrorCodes.FieldKey] = ErrorFields.Identity }), "The person is already a member.", null },
-            new object[] { Error.Forbidden(ErrorCodes.Forbidden, "Refused."), null, "Refused." }
+            new object[] { new[] { Error.Conflict(ErrorCodes.Conflict, "Refused.") }, null, "Refused." },
+            new object[] { new[] { Error.Conflict(ErrorCodes.Conflict, "The person is already a member.", new Dictionary<string, object> { [ErrorCodes.FieldKey] = ErrorFields.Identity }) }, "The person is already a member.", null },
+            new object[] { new[] { Error.Conflict(ErrorCodes.Conflict, "The person is already invited.", new Dictionary<string, object> { [ErrorCodes.FieldKey] = ErrorFields.Identity }), Error.Forbidden(ErrorCodes.Forbidden, "Refused.") }, "The person is already invited.", "Refused." },
+            new object[] { new[] { Error.Forbidden(ErrorCodes.Forbidden, "Refused.") }, null, "Refused." }
         ];
 
         private Organization organization;
@@ -48,6 +50,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private Mock<IOrganizationInvitationService> invitationService;
 
+        private Mock<ILogger<InviteMemberDialogViewModel>> logger;
+
         [SetUp]
         public void SetUp()
         {
@@ -55,6 +59,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
             this.invitationService = new Mock<IOrganizationInvitationService>(MockBehavior.Strict);
+            this.logger = new Mock<ILogger<InviteMemberDialogViewModel>>();
         }
 
         [TestCase(new string[0], false, null)]
@@ -84,7 +89,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         public async Task VerifySendingPublishesTheInvitationAndCloses()
         {
             var expectedRequest = new InviteMemberRequest("new.person@example.org", "Welcome");
-            var invitation = new InvitationSummary(Guid.NewGuid(), "new.person@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "admin@example.org" }, DateTime.UtcNow, DateTime.UtcNow.AddDays(7));
+            var invitation = new InvitationSummary(Guid.NewGuid(), "new.person@example.org", OrganizationMembershipRole.Member, new User { Id = Guid.NewGuid(), UserName = "Jean Dupont", Email = "admin@example.org" }, new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 9, 12, 0, 0, DateTimeKind.Utc));
             this.invitationService
                 .Setup(service => service.InviteMemberAsync(this.organization.Id, expectedRequest, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(invitation);
@@ -106,9 +111,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         }
 
         [TestCaseSource(nameof(Refusals))]
-        public async Task VerifyRefusalKeepsTheDialogOpenUntilTheIdentityChanges(Error refusal, string expectedIdentityError, string expectedDialogError)
+        public async Task VerifyRefusalKeepsTheDialogOpenUntilTheIdentityChanges(Error[] refusal, string expectedIdentityError, string expectedDialogError)
         {
-            this.invitationService.Setup(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(refusal);
+            this.invitationService.Setup(service => service.InviteMemberAsync(this.organization.Id, It.IsAny<InviteMemberRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync((ErrorOr<InvitationSummary>)refusal.ToList());
 
             using var viewModel = this.CreateViewModel();
             await viewModel.OpenCommand.Execute().ToTask();
@@ -124,6 +129,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
                 Assert.That(identityError, Is.EqualTo(expectedIdentityError));
                 Assert.That(dialogError, Is.EqualTo(expectedDialogError));
                 Assert.That(viewModel.IdentityError, Is.Null);
+                Assert.That(viewModel.DialogError?.Description, Is.EqualTo(expectedDialogError));
             }
         }
 
@@ -168,7 +174,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private InviteMemberDialogViewModel CreateViewModel()
         {
-            return new InviteMemberDialogViewModel(this.context.Object, this.invitationService.Object, Options.Create(new OrganizationOptions()), NullLogger<InviteMemberDialogViewModel>.Instance);
+            return new InviteMemberDialogViewModel(this.context.Object, this.invitationService.Object, Options.Create(new OrganizationOptions()), this.logger.Object);
         }
     }
 }

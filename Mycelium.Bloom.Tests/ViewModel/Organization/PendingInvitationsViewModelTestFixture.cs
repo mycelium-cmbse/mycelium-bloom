@@ -153,7 +153,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
             using var viewModel = this.CreateViewModel();
             await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]);
-            var askedFor = viewModel.InvitationToCancel?.Invitation.Id;
+            var askedFor = viewModel.InvitationToCancel?.Id;
             await viewModel.ConfirmCancelCommand.Execute();
 
             using (Assert.EnterMultipleScope())
@@ -221,6 +221,81 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             {
                 Assert.That(rowsWhileLoading, Is.Zero);
                 Assert.That(viewModel.Rows, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyASecondReloadCancelsTheReloadThatStillRuns()
+        {
+            var second = this.invitation with { Id = Guid.NewGuid(), InvitedIdentity = "b.nowak@example.org" };
+            var tokens = new List<CancellationToken>();
+            var answers = new Queue<Task<ErrorOr<IReadOnlyList<InvitationSummary>>>>([Task.FromResult(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>([this.invitation, second])), new TaskCompletionSource<ErrorOr<IReadOnlyList<InvitationSummary>>>().Task, new TaskCompletionSource<ErrorOr<IReadOnlyList<InvitationSummary>>>().Task]);
+            this.invitationService.Setup(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>())).Callback<Guid, CancellationToken>((_, token) => tokens.Add(token)).Returns(() => answers.Dequeue());
+            this.invitationService.Setup(service => service.ResendInvitationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Error.NotFound(ErrorCodes.NotFound, "Gone."));
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.ResendCommand.Execute(viewModel.Rows[0]);
+            await viewModel.ResendCommand.Execute(viewModel.Rows[1]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(tokens, Has.Count.EqualTo(3));
+                Assert.That(tokens[1].IsCancellationRequested, Is.True);
+                Assert.That(tokens[2].IsCancellationRequested, Is.False);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyAThrowingActionShowsTheFailureAndFreesTheRow(bool resend)
+        {
+            this.SetUpPending([this.invitation]);
+            this.invitationService.Setup(service => service.ResendInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("Down."));
+            this.invitationService.Setup(service => service.CancelInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("Down."));
+
+            using var viewModel = this.CreateViewModel();
+
+            if (resend)
+            {
+                await viewModel.ResendCommand.Execute(viewModel.Rows[0]);
+            }
+            else
+            {
+                await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]);
+                await viewModel.ConfirmCancelCommand.Execute();
+            }
+
+            var error = resend ? viewModel.ResendErrors[this.invitation.Id] : viewModel.CancelErrors.Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(error.Description, Is.EqualTo("The action on the invitation failed."));
+                Assert.That(viewModel.BusyInvitationId, Is.Null);
+                Assert.That(viewModel.CanAct, Is.True);
+                Assert.That(viewModel.Rows, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyTheConfirmationStaysWhileTheCancellationRuns()
+        {
+            this.SetUpPending([this.invitation]);
+            var answer = new TaskCompletionSource<ErrorOr<Guid>>();
+            this.invitationService.Setup(service => service.CancelInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>())).Returns(answer.Task);
+
+            using var viewModel = this.CreateViewModel();
+            await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]);
+            var running = viewModel.ConfirmCancelCommand.Execute().ToTask();
+            viewModel.InvitationToCancel = null;
+            var whileRunning = (viewModel.InvitationToCancel?.Id, viewModel.BusyInvitationId, viewModel.ResendingInvitationId);
+            answer.SetResult(this.invitation.Id);
+            await running;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(whileRunning, Is.EqualTo(((Guid?)this.invitation.Id, (Guid?)this.invitation.Id, (Guid?)null)));
+                Assert.That(viewModel.InvitationToCancel, Is.Null);
+                Assert.That(viewModel.Rows, Is.Empty);
             }
         }
 

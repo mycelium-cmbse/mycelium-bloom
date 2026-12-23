@@ -70,10 +70,12 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.InvitationLifetimeDays = options.Value.InvitationLifetime.Days;
 
             this.OpenCommand = ReactiveCommand.Create(this.Open);
-            this.SendCommand = ReactiveCommand.CreateFromTask(this.SendAsync, this.WhenAnyValue(model => model.CanSend));
+            this.SendCommand = ReactiveCommand.CreateFromTask(this.SendAsync, this.WhenAnyValue(model => model.Identity, model => model.IsBusy, (identity, busy) => IdentityValidator.IsEmailOrUsername(identity.Trim()) && !busy));
 
             this.Disposables.AddRange([this.OpenCommand, this.SendCommand]);
-            this.Disposables.Add(this.WhenAnyValue(model => model.Identity, model => model.IsBusy).Subscribe(this.Validate));
+            this.Disposables.Add(this.SendCommand.CanExecute.Subscribe(canSend => this.CanSend = canSend));
+            this.Disposables.Add(this.WhenAnyValue(model => model.Identity).Skip(1).Subscribe(_ => this.ClearIdentityRefusal()));
+            this.Disposables.Add(this.WhenAnyValue(model => model.Identity, model => model.Errors).Subscribe(this.ShowIdentityError));
             this.Disposables.Add(Observable.Merge(this.OpenCommand.ThrownExceptions, this.SendCommand.ThrownExceptions).Subscribe(this.LogCommandFailure));
         }
 
@@ -118,18 +120,18 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public ReactiveCommand<RxVoid, RxVoid> SendCommand { get; }
 
         /// <inheritdoc />
-        protected override bool CanSubmit => this.CanSend;
+        protected override bool CanSubmit => true;
+
+        /// <inheritdoc />
+        protected override bool IsShownAtField(Error error)
+        {
+            return error.Field == ErrorFields.Identity;
+        }
 
         /// <inheritdoc />
         protected override void HandleRefusal(Error error)
         {
             this.LogSendError(error.Code);
-
-            if (error.Field == ErrorFields.Identity)
-            {
-                this.IdentityError = error;
-                this.Errors = [];
-            }
         }
 
         /// <summary>
@@ -167,23 +169,37 @@ namespace Mycelium.Bloom.ViewModel.Organization
         }
 
         /// <summary>
-        /// Checks the identity once the person has started typing and decides whether the invitation can be sent.
+        /// Shows on the identity field the refusal of the service about it, else, once the person has started typing, why the
+        /// identity typed is not valid.
         /// </summary>
-        /// <param name="state">The identity typed and whether a request runs.</param>
-        private void Validate((string Identity, bool Busy) state)
+        /// <param name="state">The identity typed and the errors of the last request.</param>
+        private void ShowIdentityError((string Identity, IReadOnlyList<Error> Errors) state)
         {
             var trimmed = state.Identity.Trim();
-            var valid = IdentityValidator.IsEmailOrUsername(trimmed);
             this.identityTouched |= state.Identity.Length > 0;
-            this.CanSend = valid && !state.Busy;
 
-            if (!this.identityTouched || valid)
+            if (state.Errors.FirstOrDefault(error => error.Field == ErrorFields.Identity) is { Code: not null } refusal)
+            {
+                this.IdentityError = refusal;
+            }
+            else if (!this.identityTouched || IdentityValidator.IsEmailOrUsername(trimmed))
             {
                 this.IdentityError = null;
             }
             else
             {
                 this.IdentityError = trimmed.Length == 0 ? InvitationErrors.IdentityMissing : InvitationErrors.IdentityInvalid;
+            }
+        }
+
+        /// <summary>
+        /// Removes the refusal that belongs to the identity field once the identity changes.
+        /// </summary>
+        private void ClearIdentityRefusal()
+        {
+            if (this.Errors.Any(error => error.Field == ErrorFields.Identity))
+            {
+                this.Errors = [.. this.Errors.Where(error => error.Field != ErrorFields.Identity)];
             }
         }
 

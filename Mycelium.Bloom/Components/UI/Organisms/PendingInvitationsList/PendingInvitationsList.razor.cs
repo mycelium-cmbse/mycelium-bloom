@@ -18,6 +18,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.PendingInvitationsList
     /// </summary>
     public sealed partial class PendingInvitationsList
     {
+        /// <summary>
+        /// The block that takes the focus back when the cancel confirmation closes, because the row it came from may be gone.
+        /// </summary>
         private ElementReference focusReturnTarget;
 
         /// <summary>

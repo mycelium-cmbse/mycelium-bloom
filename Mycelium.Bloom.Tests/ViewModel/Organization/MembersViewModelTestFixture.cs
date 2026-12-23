@@ -176,7 +176,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(viewModel.Rows.Select(row => row.Role), Is.EqualTo(new OrganizationMembershipRole?[] { OrganizationMembershipRole.Administrator, OrganizationMembershipRole.Administrator }));
-                Assert.That(viewModel.Rows[1].Membership, Is.SameAs(promoted));
                 Assert.That(viewModel.Rows.Select(row => row.CanChangeRole), Is.All.True);
                 Assert.That(copied, Is.EqualTo(CopiedEmails));
             }

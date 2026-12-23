@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.ViewModel
 {
     using System.Collections.ObjectModel;
     using System.Reactive;
+    using System.Reactive.Disposables;
     using System.Reactive.Linq;
 
     using DynamicData;
@@ -57,6 +58,11 @@ namespace Mycelium.Bloom.ViewModel
         private readonly SourceList<TRow> source = new();
 
         /// <summary>
+        /// Holds the running load, so that starting another one cancels it.
+        /// </summary>
+        private readonly SerialDisposable load = new();
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="ListLoadingViewModel{TRow}" /> class. The load starts when the
         /// derived class calls <see cref="BeginLoad" />, once its own state is ready.
         /// </summary>
@@ -78,7 +84,7 @@ namespace Mycelium.Bloom.ViewModel
             var rowBinding = this.source.Connect().ObserveOnRenderContext().Bind(out var rows)
                 .Subscribe(_ => this.RaisePropertyChanged(nameof(this.Rows)));
             this.Rows = rows;
-            this.Disposables.AddRange([rowBinding, this.source]);
+            this.Disposables.AddRange([rowBinding, this.source, this.load]);
         }
 
         /// <summary>
@@ -111,14 +117,14 @@ namespace Mycelium.Bloom.ViewModel
 
         /// <summary>
         /// Starts loading the list. A derived class calls it last in its constructor, so that the load never runs before the
-        /// state that <see cref="LoadRowsAsync" /> reads is ready.
+        /// state that <see cref="LoadRowsAsync" /> reads is ready. Calling it again reloads the list and cancels the load that
+        /// is still running, so that two loads never race on the rows.
         /// </summary>
         protected void BeginLoad()
         {
-            var load = Observable.Return(Unit.Default)
+            this.load.Disposable = Observable.Return(Unit.Default)
                 .LoadLatest((_, cancellationToken) => this.LoadAsync(cancellationToken))
                 .Subscribe();
-            this.Disposables.Add(load);
         }
 
         /// <summary>

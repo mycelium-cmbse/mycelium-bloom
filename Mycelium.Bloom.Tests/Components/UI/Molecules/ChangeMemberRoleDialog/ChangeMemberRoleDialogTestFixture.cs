@@ -49,14 +49,14 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.ChangeMemberRoleDialog
             this.context = new BunitContext();
             this.portalHost = BlueprintTestSetup.ConfigureWithPortalHost(this.context);
             var organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
-            var user = MemberTestData.CreateMember(organization, "Hanna Weber", OrganizationMembershipRole.Member, ActivationStatus.Active, DateTime.UtcNow, null);
+            var user = MemberTestData.CreateMember(organization, "Hanna Weber", OrganizationMembershipRole.Member, ActivationStatus.Active, new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc), null);
             this.saved = 0;
             this.viewModel = new Mock<IChangeMemberRoleDialogViewModel>();
             this.viewModel.SetupProperty(model => model.IsOpen, true);
             this.viewModel.SetupProperty(model => model.Role, OrganizationMembershipRole.Member);
             this.viewModel.SetupGet(model => model.OrganizationName).Returns("Orbital Systems");
             this.viewModel.SetupGet(model => model.CanSave).Returns(true);
-            this.viewModel.SetupGet(model => model.Member).Returns(new MemberRowViewModel(user, organization.Id, DateTimeOffset.UtcNow, true));
+            this.viewModel.SetupGet(model => model.Member).Returns(new MemberRowViewModel(user, organization.Id, new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero), true));
             this.viewModel.SetupGet(model => model.SaveCommand).Returns(ReactiveCommand.Create(() => { this.saved++; }));
         }
 

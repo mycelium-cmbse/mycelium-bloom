@@ -213,17 +213,18 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
             }
         }
 
-        [TestCase("Change role…", false, null)]
-        [TestCase("Copy email", false, true)]
-        [TestCase("Copy email", true, false)]
-        public async Task VerifyTheRowMenuChangesTheRoleOrCopiesTheEmail(string entry, bool clipboardFails, bool? expectedCopy)
+        [TestCase("Change role…", null, null)]
+        [TestCase("Copy email", null, true)]
+        [TestCase("Copy email", "Denied.", false)]
+        [TestCase("Copy email", "Prerendering.", false)]
+        public async Task VerifyTheRowMenuChangesTheRoleOrCopiesTheEmail(string entry, string clipboardFailure, bool? expectedCopy)
         {
             this.SetUpRows(1);
             var clipboard = this.context.JSInterop.SetupVoid("navigator.clipboard.writeText", _ => true);
 
-            if (clipboardFails)
+            if (clipboardFailure is not null)
             {
-                clipboard.SetException(new JSException("Denied."));
+                clipboard.SetException<Exception>(clipboardFailure == "Denied." ? new JSException(clipboardFailure) : new InvalidOperationException(clipboardFailure));
             }
             else
             {

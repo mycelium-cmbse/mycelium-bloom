@@ -281,7 +281,7 @@ namespace Mycelium.Bloom.Extensions
                 ArgumentNullException.ThrowIfNull(services);
                 ArgumentNullException.ThrowIfNull(configuration);
 
-                services.Configure<OrganizationOptions>(configuration.GetSection(OrganizationOptions.SectionName));
+                services.AddOptions<OrganizationOptions>().Bind(configuration.GetSection(OrganizationOptions.SectionName)).Validate(options => options.InvitationLifetimeDays is >= 1 and <= 90, $"{OrganizationOptions.SectionName}:{nameof(OrganizationOptions.InvitationLifetimeDays)} must be from 1 to 90.").ValidateOnStart();
                 services.AddScoped<IMockedDataService, MockedDataService>();
                 services.AddScoped<IOrganizationContextService, PlaceholderOrganizationContextService>();
                 services.AddScoped<IOrganizationContextViewModel, OrganizationContextViewModel>();

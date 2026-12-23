@@ -23,16 +23,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     /// <summary>
     /// Gives a member of the organization another organization role and tells who listens which member it is, with the new
-    /// role. A refusal keeps the dialog open; the one that the last administrator rule raises resets the role to the current
-    /// one.
+    /// role. A refusal keeps the dialog open with the message of the service; the one that the last administrator rule raises
+    /// also resets the role to the current one.
     /// </summary>
     public sealed partial class ChangeMemberRoleDialogViewModel : FormDialogViewModelBase<OrganizationMember>, IChangeMemberRoleDialogViewModel
     {
-        /// <summary>
-        /// The error shown for a failure or a refusal other than a conflict, whose description the user cannot act on.
-        /// </summary>
-        private static readonly Error RoleChangeFailed = Error.Unexpected(ErrorCodes.Unavailable, "The role could not be changed. Try again later.");
-
         /// <summary>
         /// Gives the role.
         /// </summary>
@@ -65,9 +60,9 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.organizationId = context.Organization.Id;
             this.OrganizationName = context.Organization.Name;
             this.OpenCommand = ReactiveCommand.Create<MemberRowViewModel>(this.Open);
-            this.SaveCommand = ReactiveCommand.CreateFromTask(this.SaveAsync, this.WhenAnyValue(model => model.CanSave));
+            this.SaveCommand = ReactiveCommand.CreateFromTask(this.SaveAsync, this.WhenAnyValue(model => model.Member, model => model.Role, model => model.IsBusy, (member, role, busy) => member is not null && EffectiveRole(member.Role) != role && !busy));
             this.Disposables.AddRange([this.OpenCommand, this.SaveCommand]);
-            this.Disposables.Add(this.WhenAnyValue(model => model.Member, model => model.Role, model => model.IsBusy, (member, role, busy) => member is not null && EffectiveRole(member.Role) != role && !busy).Subscribe(canSave => this.CanSave = canSave));
+            this.Disposables.Add(this.SaveCommand.CanExecute.Subscribe(canSave => this.CanSave = canSave));
             this.Disposables.Add(Observable.Merge(this.OpenCommand.ThrownExceptions, this.SaveCommand.ThrownExceptions).Subscribe(this.LogChangeFailure));
         }
 
@@ -105,7 +100,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public ReactiveCommand<RxVoid, RxVoid> SaveCommand { get; }
 
         /// <inheritdoc />
-        protected override bool CanSubmit => this.CanSave;
+        protected override bool CanSubmit => true;
 
         /// <inheritdoc />
         protected override void HandleRefusal(Error error)
@@ -115,10 +110,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
             if (error.Type == ErrorType.Conflict)
             {
                 this.Role = EffectiveRole(this.Member.Role) ?? this.Role;
-            }
-            else
-            {
-                this.Errors = [RoleChangeFailed];
             }
         }
 

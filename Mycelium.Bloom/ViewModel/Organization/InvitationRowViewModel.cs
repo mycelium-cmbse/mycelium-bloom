@@ -31,16 +31,10 @@ namespace Mycelium.Bloom.ViewModel.Organization
             var sent = new DateTimeOffset(DateTime.SpecifyKind(invitation.SentOn, DateTimeKind.Utc)).Humanize(now, CultureInfo.InvariantCulture);
             var expires = new DateTimeOffset(DateTime.SpecifyKind(invitation.ExpiresOn, DateTimeKind.Utc)).Humanize(now, CultureInfo.InvariantCulture);
 
-            this.Invitation = invitation;
             this.Id = invitation.Id;
             this.InvitedIdentity = invitation.InvitedIdentity;
             this.Details = $"Invited as {invitation.Role.Humanize()} · Sent {sent} by {invitation.SentBy.Email} · Expires {expires}";
         }
-
-        /// <summary>
-        /// Gets the invitation that the row shows, by which it is sent again or cancelled.
-        /// </summary>
-        public InvitationSummary Invitation { get; }
 
         /// <summary>
         /// Gets the identifier of the invitation, by which the list tells which row is busy or refused.

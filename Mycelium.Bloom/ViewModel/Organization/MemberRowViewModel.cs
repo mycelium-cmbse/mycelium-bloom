@@ -49,7 +49,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
             var joinedOn = membership?.CreatedOn ?? user.IsPartOfProjects.Select(member => member.CreatedOn).DefaultIfEmpty(user.CreatedOn).Min();
 
             this.User = user;
-            this.Membership = membership;
             this.Role = membership?.Role;
             this.CanChangeRole = canChangeRoles && membership is not null;
             this.JoinedText = joinedOn.ToString("MMM yyyy", CultureInfo.InvariantCulture);
@@ -62,11 +61,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// Gets the user.
         /// </summary>
         public User User { get; }
-
-        /// <summary>
-        /// Gets the membership of the user in the organization, or <see langword="null" /> for an Outside Collaborator.
-        /// </summary>
-        public IOrganizationMember Membership { get; }
 
         /// <summary>
         /// Gets the role of the user in the organization, or <see langword="null" /> for an Outside Collaborator, who has no

@@ -227,6 +227,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
 
         /// <summary>
         /// Copies an email address to the clipboard, tells whether it worked with a toast, and answers the page with the outcome.
+        /// A copy that the closing of the page stopped tells nothing.
         /// </summary>
         /// <param name="interaction">The request of the page, whose input is the email address.</param>
         /// <returns>A task that completes when the outcome is told.</returns>
@@ -234,25 +235,25 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         {
             var copied = await this.TryCopyAsync(interaction.Input);
 
-            if (copied)
+            if (copied is true)
             {
                 this.ToastService.Success("Email copied");
             }
-            else
+            else if (copied is false)
             {
                 this.ToastService.Error("The email could not be copied.");
             }
 
-            interaction.SetOutput(copied);
+            interaction.SetOutput(copied is true);
         }
 
         /// <summary>
-        /// Writes a text through the clipboard API of the browser. A refusal of the browser, a lost connection or a timeout is a
-        /// failed copy.
+        /// Writes a text through the clipboard API of the browser. A refusal of the browser, a lost connection, a call during
+        /// prerendering or a timeout is a failed copy.
         /// </summary>
         /// <param name="text">The text to copy.</param>
-        /// <returns><see langword="true" /> when the text was copied.</returns>
-        private async Task<bool> TryCopyAsync(string text)
+        /// <returns><see langword="true" /> when the text was copied, <see langword="false" /> when it failed, and <see langword="null" /> when the closing of the page stopped it.</returns>
+        private async Task<bool?> TryCopyAsync(string text)
         {
             var cancellationToken = this.disposal.Token;
 
@@ -261,7 +262,11 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
                 await this.JsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", cancellationToken, text);
                 return true;
             }
-            catch (Exception exception) when (exception is JSException or JSDisconnectedException || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
             {
                 return false;
             }
