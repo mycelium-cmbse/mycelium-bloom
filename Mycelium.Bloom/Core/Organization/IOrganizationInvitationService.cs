@@ -18,8 +18,9 @@ namespace Mycelium.Bloom.Core.Organization
     /// is a typed error, never an exception.
     /// </summary>
     /// <remarks>
-    /// Shaped for the Fabric API: the method is asynchronous and cancellable, and the answer carries no view concern. The list
-    /// is not paged, because paging belongs to the view.
+    /// Shaped for the Fabric API: every method is asynchronous and cancellable, and the answer carries no view concern. The list
+    /// is not paged, because paging belongs to the view. The placeholder never refuses with
+    /// <see cref="ErrorCodes.Forbidden" />: who may invite, resend or cancel is the rule of a later issue, enforced by Fabric.
     /// </remarks>
     public interface IOrganizationInvitationService
     {
@@ -31,5 +32,45 @@ namespace Mycelium.Bloom.Core.Organization
         /// <param name="cancellationToken">The token that cancels the request.</param>
         /// <returns>The pending invitations, or the error that tells why they cannot be returned.</returns>
         Task<ErrorOr<IReadOnlyList<InvitationSummary>>> GetPendingInvitationsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Invites a person to join an organization as an Organization Member (SSS-FB-AUTH-L0Z).
+        /// </summary>
+        /// <param name="organizationId">The identifier of the organization.</param>
+        /// <param name="request">The identity of the person and the personal message.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>
+        /// The pending invitation, or a refusal: <see cref="ErrorCodes.Conflict" /> when the person is already a member or already
+        /// invited, <see cref="ErrorCodes.Validation" /> for the identity field,
+        /// <see cref="ErrorCodes.NotFound" /> or
+        /// <see cref="ErrorCodes.Forbidden" /> when the organization does not exist or
+        /// the account may not invite, and <see cref="ErrorCodes.Unavailable" />.
+        /// </returns>
+        Task<ErrorOr<InvitationSummary>> InviteMemberAsync(Guid organizationId, InviteMemberRequest request, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Sends a pending invitation again, which renews its expiry.
+        /// </summary>
+        /// <param name="invitationId">The identifier of the invitation.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>
+        /// The renewed invitation, or a refusal: <see cref="ErrorCodes.NotFound" />
+        /// when it is unknown or no longer pending, <see cref="ErrorCodes.Forbidden" />
+        /// and <see cref="ErrorCodes.Unavailable" />.
+        /// </returns>
+        Task<ErrorOr<InvitationSummary>> ResendInvitationAsync(Guid invitationId, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Cancels a pending invitation, after which its link stops working.
+        /// </summary>
+        /// <param name="invitationId">The identifier of the invitation.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>
+        /// The identifier of the cancelled invitation, or a refusal:
+        /// <see cref="ErrorCodes.NotFound" /> when it is unknown or no longer pending,
+        /// <see cref="ErrorCodes.Forbidden" /> and
+        /// <see cref="ErrorCodes.Unavailable" />.
+        /// </returns>
+        Task<ErrorOr<Guid>> CancelInvitationAsync(Guid invitationId, CancellationToken cancellationToken);
     }
 }

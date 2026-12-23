@@ -1,0 +1,61 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ChangeMemberRoleDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IChangeMemberRoleDialogViewModel>
+
+<BbDialog Open="@(this.ViewModel.IsOpen)" OpenChanged="@(isOpen => this.ViewModel.IsOpen = isOpen)">
+    <BbDialogContent Class="@(this.BuildRootCssClass("mb-change-member-role-dialog"))" ShowClose="true" @attributes="this.AdditionalAttributes">
+        <BbDialogHeader>
+            <BbDialogTitle>Change role · @(this.ViewModel.Member?.User.UserName)</BbDialogTitle>
+            <BbDialogDescription>Organization-level role in @(this.ViewModel.OrganizationName)</BbDialogDescription>
+        </BbDialogHeader>
+
+        <div class="mb-change-member-role-dialog__fields">
+            @if (this.ViewModel.DialogError is { } dialogError)
+            {
+                <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                    <Icon>
+                        <LucideIcon Name="triangle-alert" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                    </Icon>
+                    <ChildContent>
+                        <BbAlertTitle>Role not changed</BbAlertTitle>
+                        <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+                    </ChildContent>
+                </BbAlert>
+            }
+
+            <RadioCardGroup TValue="OrganizationMembershipRole"
+                            Id="change-member-role"
+                            Options="RoleOptions"
+                            Value="@(this.ViewModel.Role)"
+                            ValueChanged="@(role => this.ViewModel.Role = role)"
+                            Disabled="@(this.ViewModel.IsBusy)"
+                            Stacked="true"
+                            aria-label="Organization role" />
+
+            <p class="mb-change-member-role-dialog__note">
+                <LucideIcon Name="info" Size="12" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                An organization must keep at least one Organization Administrator.
+            </p>
+        </div>
+
+        <BbDialogFooter>
+            <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                      Disabled="@(this.ViewModel.IsBusy)"
+                      OnClick="@(() => this.ViewModel.IsOpen = false)">
+                Cancel
+            </BbButton>
+            <BbButton Loading="@(this.ViewModel.IsBusy)"
+                      Disabled="@(!this.ViewModel.CanSave)"
+                      OnClick="this.HandleSaveClickedAsync">
+                Save changes
+            </BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>

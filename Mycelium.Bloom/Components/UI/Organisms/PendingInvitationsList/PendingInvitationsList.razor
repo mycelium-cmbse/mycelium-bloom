@@ -11,6 +11,8 @@
 
 <section class="@(this.BuildRootCssClass("mb-pending-invitations"))"
          aria-labelledby="pending-invitations-title"
+         tabindex="-1"
+         @ref="this.focusReturnTarget"
          @attributes="this.AdditionalAttributes">
     <h2 id="pending-invitations-title" class="mb-pending-invitations__title">
         Pending invitations
@@ -52,9 +54,41 @@
                     <BbItemContent Class="mb-pending-invitations__text">
                         <BbItemTitle Class="mb-pending-invitations__identity">@(row.InvitedIdentity)</BbItemTitle>
                         <BbItemDescription Class="mb-pending-invitations__details">@(row.Details)</BbItemDescription>
+                        @if (this.ViewModel.ResendErrors.TryGetValue(row.Id, out var resendError))
+                        {
+                            <BbItemDescription Class="mb-pending-invitations__row-error" role="alert">@(resendError.Description)</BbItemDescription>
+                        }
                     </BbItemContent>
+                    <BbItemActions Class="mb-pending-invitations__actions">
+                        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" Size="BlazorBlueprint.Components.ButtonSize.Small" Disabled="@(!this.ViewModel.CanAct)" Loading="@(this.ViewModel.ResendingInvitationId == row.Id)" aria-label="@($"Resend the invitation of {row.InvitedIdentity}")" OnClick="@(() => this.HandleResendClickedAsync(row))">
+                            Resend
+                        </BbButton>
+                        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" Size="BlazorBlueprint.Components.ButtonSize.Small" Disabled="@(!this.ViewModel.CanAct)" aria-label="@($"Cancel the invitation of {row.InvitedIdentity}")" OnClick="@(() => this.HandleCancelClickedAsync(row))">
+                            Cancel
+                        </BbButton>
+                    </BbItemActions>
                 </BbItem>
             }
         </BbItemGroup>
     }
 </section>
+
+<ConfirmationDialog IsOpen="@(this.ViewModel.InvitationToCancel is not null)"
+                    IsOpenChanged="this.HandleConfirmationOpenChanged"
+                    Title="Cancel this invitation?"
+                    Description="@($"The invitation of {this.ViewModel.InvitationToCancel?.InvitedIdentity} stops working and the link it holds can no longer be used.")"
+                    ConfirmText="Cancel invitation"
+                    CancelText="Keep"
+                    ConfirmVariant="BlazorBlueprint.Components.ButtonVariant.Destructive"
+                    IsConfirming="@(!this.ViewModel.CanAct)"
+                    FocusReturnTarget="this.focusReturnTarget"
+                    Confirmed="this.HandleCancelConfirmedAsync">
+    <BodyContent>
+        @if (this.ViewModel.CancelErrors.Count > 0)
+        {
+            <BbAlert Variant="AlertVariant.Danger">
+                <BbAlertDescription>@(this.ViewModel.CancelErrors[0].Description)</BbAlertDescription>
+            </BbAlert>
+        }
+    </BodyContent>
+</ConfirmationDialog>

@@ -9,18 +9,25 @@
 
 namespace Mycelium.Bloom.ViewModel.Organization
 {
+    using System.Reactive.Linq;
+
     using DynamicData;
 
     using ErrorOr;
 
     using Mycelium.Bloom.Core.Organization;
+    using Mycelium.SDK.POCO;
+
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     /// <summary>
     /// Loads the people of the organization of the page once and holds them, with the failure of the load. The people live
     /// in a source list that others can subscribe to or add to, and the rows mirror it. An account that may invite members
-    /// also gets the pending invitations of the organization.
+    /// also gets the pending invitations of the organization, and an account that may change roles gets the dialog that does.
     /// </summary>
-    public sealed class MembersViewModel : ListLoadingViewModel<MemberRowViewModel>, IMembersViewModel
+    public sealed partial class MembersViewModel : ListLoadingViewModel<MemberRowViewModel>, IMembersViewModel
     {
         /// <summary>
         /// The identifier of the organization whose people are listed.
@@ -38,36 +45,53 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly TimeProvider timeProvider;
 
         /// <summary>
+        /// Receives the failure of a command of the members page.
+        /// </summary>
+        private readonly ILogger<MembersViewModel> logger;
+
+        /// <summary>
+        /// Tells whether the current account may change the roles of the members, which gives each row its Change role entry.
+        /// </summary>
+        private readonly bool canChangeRoles;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="MembersViewModel" /> class and starts loading the people.
         /// </summary>
         /// <param name="context">The context of the organization whose people are listed, which is ready.</param>
         /// <param name="memberService">The service that provides the people.</param>
-        /// <param name="invitationsFactory">
-        /// The factory of the pending invitations block, called for an account that may invite.
-        /// </param>
+        /// <param name="invitationsFactory">The factory of the pending invitations block, called for an account that may invite.</param>
         /// <param name="timeProvider">The provider of the current time.</param>
-        /// <param name="logger">The logger that receives a failure to load the people.</param>
-        /// <exception cref="ArgumentNullException">
-        /// Thrown when <paramref name="memberService" />, <paramref name="invitationsFactory" />,
-        /// <paramref name="timeProvider" /> or <paramref name="logger" /> is <see langword="null" />.
-        /// </exception>
-        public MembersViewModel(IOrganizationContextViewModel context, IOrganizationMemberService memberService, Func<IPendingInvitationsViewModel> invitationsFactory, TimeProvider timeProvider, ILogger<MembersViewModel> logger)
+        /// <param name="logger">The logger that receives a failure to load the people or of a command.</param>
+        /// <param name="createChangeRoleDialog">The factory of the dialog that changes a role, called for an account that may change roles.</param>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null" />.</exception>
+        public MembersViewModel(IOrganizationContextViewModel context, IOrganizationMemberService memberService, Func<IPendingInvitationsViewModel> invitationsFactory, TimeProvider timeProvider, ILogger<MembersViewModel> logger, Func<IChangeMemberRoleDialogViewModel> createChangeRoleDialog)
             : base("members", logger)
         {
             ArgumentNullException.ThrowIfNull(memberService);
             ArgumentNullException.ThrowIfNull(invitationsFactory);
             ArgumentNullException.ThrowIfNull(timeProvider);
+            ArgumentNullException.ThrowIfNull(createChangeRoleDialog);
 
             this.organizationId = context.Organization.Id;
             this.memberService = memberService;
             this.timeProvider = timeProvider;
+            this.logger = logger;
             this.CanInviteMembers = context.Capabilities is { CanInviteMembers: true };
             this.CanViewOutsideCollaborators = context.Capabilities is { CanViewOutsideCollaborators: true };
+            this.canChangeRoles = context.Capabilities is { CanChangeMemberRoles: true };
             this.Invitations = this.CanInviteMembers ? invitationsFactory() : null;
+            this.ChangeRole = this.canChangeRoles ? createChangeRoleDialog() : null;
+            this.CopyEmailCommand = ReactiveCommand.CreateFromTask<string>(async email => await this.CopyEmail.Handle(email));
+            this.Disposables.AddRange([this.CopyEmailCommand, this.CopyEmailCommand.ThrownExceptions.Subscribe(this.LogCommandFailure)]);
 
             if (this.Invitations is not null)
             {
                 this.Disposables.Add(this.Invitations);
+            }
+
+            if (this.ChangeRole is not null)
+            {
+                this.Disposables.AddRange([this.ChangeRole.RoleChanged.Subscribe(this.ShowChanged), this.ChangeRole]);
             }
 
             this.BeginLoad();
@@ -79,13 +103,30 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public ISourceList<MemberRowViewModel> Members => this.Source;
 
         /// <summary>
-        /// Gets the pending invitations of the organization, or <see langword="null" /> for an account that may not invite
-        /// members and so neither loads nor sees them. They load on their own, so that a failure there never hides the members.
+        /// Gets the pending invitations of the organization, or <see langword="null" /> when the current account may not invite
+        /// members.
         /// </summary>
         public IPendingInvitationsViewModel Invitations { get; }
 
         /// <summary>
-        /// Gets a value indicating whether the current account may invite people.
+        /// Gets the dialog that changes the role of a member, or <see langword="null" /> when the current account may not change
+        /// roles.
+        /// </summary>
+        public IChangeMemberRoleDialogViewModel ChangeRole { get; }
+
+        /// <summary>
+        /// Gets the request to copy an email address to the clipboard, which the view answers by copying it and telling the user
+        /// whether it worked; the ViewModel does not read the answer.
+        /// </summary>
+        public Interaction<string, bool> CopyEmail { get; } = new();
+
+        /// <summary>
+        /// Gets the command that asks the view to copy the email address of a person.
+        /// </summary>
+        public ReactiveCommand<string, RxVoid> CopyEmailCommand { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the current account may invite members.
         /// </summary>
         public bool CanInviteMembers { get; }
 
@@ -104,7 +145,26 @@ namespace Mycelium.Bloom.ViewModel.Organization
             var result = await this.memberService.GetMembersAsync(this.organizationId, cancellationToken);
             var now = this.timeProvider.GetUtcNow();
 
-            return result.Then(members => (IReadOnlyList<MemberRowViewModel>)[.. members.Select(member => new MemberRowViewModel(member, this.organizationId, now))]);
+            return result.Then(members => (IReadOnlyList<MemberRowViewModel>)[.. members.Select(member => new MemberRowViewModel(member, this.organizationId, now, this.canChangeRoles))]);
+        }
+
+        /// <summary>
+        /// Logs the failure of a command of the members page.
+        /// </summary>
+        /// <param name="exception">The failure.</param>
+        [LoggerMessage(Level = LogLevel.Error, Message = "A command of the members page failed.")]
+        private partial void LogCommandFailure(Exception exception);
+
+        /// <summary>
+        /// Replaces the row of a member whose role changed by a row with the new role, in the same place.
+        /// </summary>
+        /// <param name="changed">The membership with the new role.</param>
+        private void ShowChanged(OrganizationMember changed)
+        {
+            if (this.Source.Items.FirstOrDefault(row => row.User.Id == changed.User.Id) is { } previous)
+            {
+                this.Source.Replace(previous, new MemberRowViewModel(previous.User, changed, this.timeProvider.GetUtcNow(), this.canChangeRoles));
+            }
         }
     }
 }

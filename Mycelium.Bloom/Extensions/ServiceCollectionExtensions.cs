@@ -281,7 +281,7 @@ namespace Mycelium.Bloom.Extensions
                 ArgumentNullException.ThrowIfNull(services);
                 ArgumentNullException.ThrowIfNull(configuration);
 
-                services.Configure<OrganizationOptions>(configuration.GetSection(OrganizationOptions.SectionName));
+                services.AddOptions<OrganizationOptions>().Bind(configuration.GetSection(OrganizationOptions.SectionName)).Validate(options => options.InvitationLifetimeDays is >= 1 and <= 90, $"{OrganizationOptions.SectionName}:{nameof(OrganizationOptions.InvitationLifetimeDays)} must be from 1 to 90.").ValidateOnStart();
                 services.AddScoped<IMockedDataService, MockedDataService>();
                 services.AddScoped<IOrganizationContextService, PlaceholderOrganizationContextService>();
                 services.AddScoped<IOrganizationContextViewModel, OrganizationContextViewModel>();
@@ -296,6 +296,8 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<Func<IMembersViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<MembersViewModel>(serviceProvider));
                 services.AddScoped<IOrganizationInvitationService, PlaceholderOrganizationInvitationService>();
                 services.AddScoped<Func<IPendingInvitationsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<PendingInvitationsViewModel>(serviceProvider));
+                services.AddScoped<Func<IInviteMemberDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<InviteMemberDialogViewModel>(serviceProvider));
+                services.AddScoped<Func<IChangeMemberRoleDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ChangeMemberRoleDialogViewModel>(serviceProvider));
                 services.AddScoped<IAccountOrganizationService, PlaceholderAccountOrganizationService>();
                 services.AddScoped<Func<IAccountOrganizationsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<AccountOrganizationsViewModel>(serviceProvider));
                 services.TryAddSingleton(TimeProvider.System);

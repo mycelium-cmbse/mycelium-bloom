@@ -42,5 +42,15 @@ namespace Mycelium.Bloom.Core.Configuration
         /// another policy.
         /// </summary>
         public ProjectDeletionPolicy PlaceholderDeletionPolicy { get; set; } = ProjectDeletionPolicy.BlockedWhenKeyVersionsUsed;
+
+        /// <summary>
+        /// Gets or sets the number of days after which an invitation expires, from 1 to 90; another value stops the start.
+        /// </summary>
+        public int InvitationLifetimeDays { get; set; } = 7;
+
+        /// <summary>
+        /// Gets the lifetime of an invitation, from <see cref="InvitationLifetimeDays" />.
+        /// </summary>
+        public TimeSpan InvitationLifetime => TimeSpan.FromDays(this.InvitationLifetimeDays);
     }
 }
