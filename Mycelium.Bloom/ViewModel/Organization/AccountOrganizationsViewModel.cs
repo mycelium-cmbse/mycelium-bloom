@@ -16,7 +16,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
     using Mycelium.Bloom.Core.Organization;
 
     /// <summary>
-    /// Loads the organizations of the current account once, when it is created, sorted by name, letter by letter.
+    /// Loads the organizations of the current account once, when it is created. The view sorts them, as it searches and pages a list.
     /// </summary>
     public sealed class AccountOrganizationsViewModel : ListLoadingViewModel<OrganizationCardViewModel>, IAccountOrganizationsViewModel
     {
@@ -46,7 +46,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public ISourceList<OrganizationCardViewModel> Organizations => this.Source;
 
         /// <summary>
-        /// Gets the organizations of the account as cards, sorted by name, letter by letter.
+        /// Gets the organizations of the account as cards.
         /// </summary>
         /// <param name="cancellationToken">The token that cancels the load.</param>
         /// <returns>The cards, or the errors of the service.</returns>
@@ -54,8 +54,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         {
             var result = await this.organizationService.GetAccountOrganizationsAsync(cancellationToken);
 
-            return result.Then(organizations => (IReadOnlyList<OrganizationCardViewModel>)
-                [.. organizations.OrderBy(organization => organization.Organization.Name, StringComparer.Ordinal).Select(organization => new OrganizationCardViewModel(organization))]);
+            return result.Then(organizations => (IReadOnlyList<OrganizationCardViewModel>)[.. organizations.Select(organization => new OrganizationCardViewModel(organization))]);
         }
     }
 }
