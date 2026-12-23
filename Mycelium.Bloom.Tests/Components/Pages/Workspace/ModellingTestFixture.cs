@@ -51,7 +51,11 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
+
+    using ReactiveUI;
+    using ReactiveUI.Primitives;
 
     using SysML2.NET.Core.POCO.Root.Namespaces;
 
@@ -186,16 +190,71 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
 
         private IRenderedComponent<BbPortalHost> portalHost;
 
+        private readonly Mock<IWorkspaceProjectViewModel> projectViewModel;
+
+        private readonly List<WorkspaceProjectAddress> openedAddresses;
+
         public ModellingTestFixture()
         {
             this.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(this);
+            this.openedAddresses = [];
+            this.projectViewModel = new Mock<IWorkspaceProjectViewModel>();
+            this.projectViewModel.SetupGet(model => model.Open).Returns(ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(address =>
+            {
+                this.openedAddresses.Add(address);
+                return RxVoid.Default;
+            }));
+            this.Services.AddSingleton(this.projectViewModel.Object);
         }
 
         [TearDown]
         public Task TearDown()
         {
             return this.DisposeAsync().AsTask();
+        }
+
+        [TestCase(false, null, "http://localhost/")]
+        [TestCase(false, "Error", "http://localhost/Error")]
+        [TestCase(true, null, "http://localhost/")]
+        public void VerifyThePageLeavesWhereTheOpeningOfTheProjectChose(bool isNotFound, string leavePath, string expectedUri)
+        {
+            var composition = this.RegisterWorkspaceServices(1, modelLoaded: false);
+            using var navigation = composition.Navigation;
+            this.projectViewModel.SetupGet(model => model.IsNotFound).Returns(isNotFound);
+            this.projectViewModel.SetupGet(model => model.LeavePath).Returns(leavePath);
+            var manager = this.Services.GetRequiredService<NavigationManager>();
+            var notFoundShown = false;
+            manager.OnNotFound += (_, _) => notFoundShown = true;
+
+            using var component = this.Render<Modelling>();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notFoundShown, Is.EqualTo(isNotFound));
+                Assert.That(manager.Uri, Is.EqualTo(expectedUri));
+            }
+        }
+
+        [Test]
+        public async Task VerifyThePageOpensTheProjectOfItsAddressAndClosesItWhenRemoved()
+        {
+            var composition = this.RegisterWorkspaceServices(1, modelLoaded: false);
+            using var navigation = composition.Navigation;
+            var manager = this.Services.GetRequiredService<NavigationManager>();
+            manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems");
+
+            this.Render<Modelling>();
+            manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems&selectedElement=element");
+            manager.NavigateTo("workspace/modeling?project=other-project");
+            var opened = this.openedAddresses.ToArray();
+            await this.DisposeComponentsAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(opened, Is.EqualTo(new[] { new WorkspaceProjectAddress("not-a-project", "orbital-systems"), new WorkspaceProjectAddress("other-project", null) }));
+                this.projectViewModel.Verify(model => model.Close(), Times.Once);
+            }
         }
 
         [Test]
