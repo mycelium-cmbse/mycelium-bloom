@@ -14,6 +14,7 @@ namespace Mycelium.Bloom.Extensions
     using Blazor.Diagrams;
 
     using Microsoft.AspNetCore.Builder;
+    using Microsoft.AspNetCore.Components.Server.Circuits;
     using Microsoft.AspNetCore.HttpOverrides;
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,8 @@ namespace Mycelium.Bloom.Extensions
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Core.Organization.Placeholder;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.Core.Session;
+    using Mycelium.Bloom.Core.Transactions;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.ViewModel.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
@@ -158,6 +161,10 @@ namespace Mycelium.Bloom.Extensions
             {
                 ArgumentNullException.ThrowIfNull(services);
 
+                services.TryAddScoped<ICommitService, CommitService>();
+                services.TryAddScoped<ITransactionService, TransactionService>();
+                services.TryAddScoped<ITransactionLifetime>(provider => provider.GetRequiredService<ITransactionService>());
+                services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, SessionCircuitHandler>());
                 services.AddDiagramServices();
                 services.AddScoped<IDragSession, DragSession>();
                 services.AddScoped<Func<IDiagramViewModel, DiagramDropZoneViewModel>>(serviceProvider =>
