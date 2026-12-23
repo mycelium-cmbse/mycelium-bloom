@@ -57,6 +57,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         /// </summary>
         /// <param name="cancellationToken">The token that cancels the request.</param>
         /// <returns>The organizations, which are none when the placeholder is set to the first-run state.</returns>
+        /// <exception cref="OperationCanceledException">Thrown when the request is cancelled.</exception>
         public async Task<ErrorOr<IReadOnlyList<AccountOrganization>>> GetAccountOrganizationsAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

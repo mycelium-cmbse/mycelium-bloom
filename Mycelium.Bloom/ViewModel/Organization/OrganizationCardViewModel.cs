@@ -9,8 +9,6 @@
 
 namespace Mycelium.Bloom.ViewModel.Organization
 {
-    using System.Globalization;
-
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Enum;
@@ -36,26 +34,26 @@ namespace Mycelium.Bloom.ViewModel.Organization
             ArgumentNullException.ThrowIfNull(organization);
 
             this.Name = organization.Organization.Name ?? string.Empty;
-            this.IsAdministrator = organization.Role != OrganizationMembershipRole.Member;
+            this.IsAdministrator = organization.Role is OrganizationMembershipRole.Administrator or OrganizationMembershipRole.Owner;
             this.RoleLabel = this.IsAdministrator ? "Organization Administrator" : "Organization Member";
             this.ProjectsText = "project".ToQuantity(organization.Organization.Projects.Count);
             this.MembersText = "member".ToQuantity(organization.Organization.InvolvedUser.Count(member => member.User.Status != ActivationStatus.Deleted));
             this.Href = OrganizationRoutes.GetOrganizationPath(organization.Slug, OrganizationSection.Overview);
-            this.Initial = this.Name.Length == 0 ? string.Empty : char.ToUpperInvariant(this.Name[0]).ToString();
-            var tileColor = (int)(this.Name.Aggregate(0u, (sum, letter) => unchecked(sum + letter)) % TileColorCount) + 1;
-            this.TileStyle = string.Create(CultureInfo.InvariantCulture, $"background: var(--collaborator-c{tileColor:D2})");
+            var trimmedName = this.Name.TrimStart();
+            this.Initial = trimmedName.Length == 0 ? string.Empty : char.ToUpperInvariant(trimmedName[0]).ToString();
+            this.TileColor = (int)(this.Name.Aggregate(0u, (sum, letter) => unchecked(sum + letter)) % TileColorCount) + 1;
         }
 
         /// <summary>
-        /// Gets the first letter of the name in upper case, shown on the tile.
+        /// Gets the first letter of the name in upper case, leading spaces skipped, shown on the tile.
         /// </summary>
         public string Initial { get; }
 
         /// <summary>
-        /// Gets the style that colours the tile with one of the collaborator colours, as the avatars of the members. The colour
-        /// comes from the name, so that an organization keeps the same colour on every load.
+        /// Gets the number, from 1 to 12, of the collaborator colour of the tile, as the avatars of the members. It comes from the
+        /// name, so that an organization keeps the same colour on every load.
         /// </summary>
-        public string TileStyle { get; }
+        public int TileColor { get; }
 
         /// <summary>
         /// Gets the name of the organization.
