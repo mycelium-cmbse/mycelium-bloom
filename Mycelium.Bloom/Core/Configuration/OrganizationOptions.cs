@@ -9,6 +9,7 @@
 
 namespace Mycelium.Bloom.Core.Configuration
 {
+    using Mycelium.Bloom.Model.Enum;
     using Mycelium.SDK;
 
     /// <summary>
@@ -34,5 +35,12 @@ namespace Mycelium.Bloom.Core.Configuration
         /// it on.
         /// </summary>
         public bool PlaceholderFirstRun { get; set; }
+
+        /// <summary>
+        /// Gets or sets the project deletion policy that the placeholder service gives to every organization, so that the
+        /// delete project dialog can be seen under each policy. A local <c>appsettings.Development.json</c> can choose
+        /// another policy.
+        /// </summary>
+        public ProjectDeletionPolicy PlaceholderDeletionPolicy { get; set; } = ProjectDeletionPolicy.BlockedWhenKeyVersionsUsed;
     }
 }

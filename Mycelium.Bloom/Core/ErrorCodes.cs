@@ -40,5 +40,10 @@ namespace Mycelium.Bloom.Core
         /// The back end could not answer the request, or it failed for a reason that the caller cannot act on.
         /// </summary>
         public const string Unavailable = "Bloom.Unavailable";
+
+        /// <summary>
+        /// The metadata key whose value names the field that an error concerns, so that a screen shows it next to that field.
+        /// </summary>
+        public const string FieldKey = "field";
     }
 }

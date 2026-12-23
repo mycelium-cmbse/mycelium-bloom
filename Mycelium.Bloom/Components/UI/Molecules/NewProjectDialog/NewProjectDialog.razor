@@ -1,0 +1,111 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="NewProjectDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<INewProjectDialogViewModel>
+
+<BbDialog Open="@(this.ViewModel.IsOpen)" OpenChanged="@(isOpen => this.ViewModel.IsOpen = isOpen)">
+    <BbDialogContent Class="@(this.BuildRootCssClass("mb-new-project-dialog"))" ShowClose="true" @attributes="this.AdditionalAttributes">
+        <BbDialogHeader>
+            <BbDialogTitle>New project</BbDialogTitle>
+            <BbDialogDescription>Create a project in @(this.ViewModel.OrganizationName). You will be its Project Administrator.</BbDialogDescription>
+        </BbDialogHeader>
+
+        <div class="mb-new-project-dialog__fields">
+            <BbField IsInvalid="@(this.ViewModel.NameError is not null)">
+                <BbFieldLabel For="new-project-name">Project name</BbFieldLabel>
+                <BbInputGroup>
+                    <BbInputGroupInput Id="new-project-name"
+                                       Value="@(this.ViewModel.Name)"
+                                       ValueChanged="@(value => this.ViewModel.Name = value)"
+                                       UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                                       Placeholder="e.g. Spacecraft Mission B"
+                                       Disabled="@(this.ViewModel.IsBusy)"
+                                       Required="true"
+                                       AriaInvalid="@(this.ViewModel.NameError is not null)"
+                                       AriaDescribedBy="@(this.ViewModel.NameError is not null ? "new-project-name-error" : null)" />
+                </BbInputGroup>
+                @if (this.ViewModel.NameError is { } nameError)
+                {
+                    <BbFieldError AdditionalAttributes="@("new-project-name-error".AsIdAttributes())">@(nameError.Description)</BbFieldError>
+                }
+            </BbField>
+
+            <BbField>
+                <BbFieldLabel For="new-project-start-from">Start from</BbFieldLabel>
+                <BbSelect TValue="string"
+                          Id="new-project-start-from"
+                          Value="@("blank")"
+                          Options="StartFromOptions"
+                          Disabled="@(this.ViewModel.IsBusy)" />
+            </BbField>
+
+            <BbField>
+                <BbFieldLabel For="new-project-description">Description</BbFieldLabel>
+                <BbTextarea Id="new-project-description"
+                            Value="@(this.ViewModel.Description)"
+                            ValueChanged="@(value => this.ViewModel.Description = value)"
+                            UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                            Placeholder="What is this project about? (optional)"
+                            Rows="3"
+                            Disabled="@(this.ViewModel.IsBusy)" />
+            </BbField>
+
+            <RadioCardGroup TValue="ProjectMode"
+                            Id="new-project-mode"
+                            Label="Project mode"
+                            Options="ModeOptions"
+                            Value="@(this.ViewModel.Mode)"
+                            ValueChanged="@(mode => this.ViewModel.Mode = mode)"
+                            Disabled="@(this.ViewModel.IsBusy)"
+                            Stacked="true" />
+
+            <BbField>
+                <BbFieldLabel For="new-project-branching">Branching</BbFieldLabel>
+                <BbSelect TValue="bool"
+                          Id="new-project-branching"
+                          Value="@(this.ViewModel.IsBranchingEnabled)"
+                          ValueChanged="@(value => this.ViewModel.IsBranchingEnabled = value)"
+                          Options="@(this.BranchingOptions)"
+                          Disabled="@(this.ViewModel.IsBusy)" />
+            </BbField>
+
+            <BbField>
+                <BbFieldLabel For="new-project-default-branch">Default branch</BbFieldLabel>
+                <BbInputGroup>
+                    <BbInputGroupInput Id="new-project-default-branch"
+                                       Value="@(this.ViewModel.DefaultBranch)"
+                                       ValueChanged="@(value => this.ViewModel.DefaultBranch = value)"
+                                       UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                                       Disabled="@(this.ViewModel.IsBusy)"
+                                       Required="true" />
+                </BbInputGroup>
+            </BbField>
+
+            @if (this.ViewModel.DialogError is { } dialogError)
+            {
+                <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                    <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+                </BbAlert>
+            }
+        </div>
+
+        <BbDialogFooter>
+            <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                      Disabled="@(this.ViewModel.IsBusy)"
+                      OnClick="@(() => this.ViewModel.IsOpen = false)">
+                Cancel
+            </BbButton>
+            <BbButton Loading="@(this.ViewModel.IsBusy)"
+                      Disabled="@(!this.ViewModel.CanCreate)"
+                      OnClick="this.HandleCreateClickedAsync">
+                Create project
+            </BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>

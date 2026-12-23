@@ -14,11 +14,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
     using ErrorOr;
 
     using Mycelium.Bloom.Core.Organization;
+    using Mycelium.Bloom.Model;
+    using Mycelium.SDK.POCO;
 
     /// <summary>
     /// Loads the projects of the organization of the page once and holds them, the most recently updated first, with the
-    /// failure of the load. The projects live in a source list that others can subscribe to or add to, and the rows mirror
-    /// it.
+    /// failure of the load and the dialogs that create, archive and delete a project. The projects live in a source list that
+    /// others can subscribe to or add to, and the rows mirror it.
     /// </summary>
     public sealed class ProjectsViewModel : ListLoadingViewModel<ProjectRowViewModel>, IProjectsViewModel
     {
@@ -33,7 +35,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly string organizationSlug;
 
         /// <summary>
-        /// Provides the projects.
+        /// Provides the projects and what the account may do with them.
         /// </summary>
         private readonly IOrganizationProjectService projectService;
 
@@ -51,21 +53,34 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <param name="projectService">The service that provides the projects.</param>
         /// <param name="timeProvider">The provider of the current time.</param>
         /// <param name="logger">The logger that receives a failure to load the projects.</param>
-        /// <exception cref="ArgumentNullException">
-        /// Thrown when <paramref name="projectService" />, <paramref name="timeProvider" /> or <paramref name="logger" /> is
-        /// <see langword="null" />.
-        /// </exception>
-        public ProjectsViewModel(IOrganizationContextViewModel context, IOrganizationProjectService projectService, TimeProvider timeProvider, ILogger<ProjectsViewModel> logger)
+        /// <param name="createNewProjectDialog">The factory of the new project dialog, created only when the account may create a project.</param>
+        /// <param name="createArchiveDialog">Creates the confirmation that archives a project.</param>
+        /// <param name="createDeleteDialog">Creates the confirmation that deletes a project.</param>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null" />.</exception>
+        public ProjectsViewModel(IOrganizationContextViewModel context, IOrganizationProjectService projectService, TimeProvider timeProvider, ILogger<ProjectsViewModel> logger, Func<INewProjectDialogViewModel> createNewProjectDialog, Func<IArchiveProjectDialogViewModel> createArchiveDialog, Func<IDeleteProjectDialogViewModel> createDeleteDialog)
             : base("projects", logger)
         {
             ArgumentNullException.ThrowIfNull(projectService);
             ArgumentNullException.ThrowIfNull(timeProvider);
+            ArgumentNullException.ThrowIfNull(createNewProjectDialog);
+            ArgumentNullException.ThrowIfNull(createArchiveDialog);
+            ArgumentNullException.ThrowIfNull(createDeleteDialog);
 
             this.organizationId = context.Organization.Id;
             this.organizationSlug = context.Location.Slug;
             this.projectService = projectService;
             this.timeProvider = timeProvider;
             this.CanCreateProject = context.Capabilities is { CanCreateProject: true };
+            this.ArchiveProject = createArchiveDialog();
+            this.DeleteProject = createDeleteDialog();
+            this.Disposables.AddRange([this.ArchiveProject.Archived.Subscribe(this.ShowArchived), this.DeleteProject.Deleted.Subscribe(this.ShowDeleted), this.ArchiveProject, this.DeleteProject]);
+
+            if (this.CanCreateProject)
+            {
+                this.NewProject = createNewProjectDialog();
+                this.Disposables.AddRange([this.NewProject.Created.Subscribe(this.ShowCreated), this.NewProject]);
+            }
+
             this.BeginLoad();
         }
 
@@ -80,17 +95,81 @@ namespace Mycelium.Bloom.ViewModel.Organization
         public bool CanCreateProject { get; }
 
         /// <summary>
-        /// Gets the projects of the organization as rows, the most recently updated first, told from one current time.
+        /// Gets the dialog that creates a project, or <see langword="null" /> when the account may not create one.
+        /// </summary>
+        public INewProjectDialogViewModel NewProject { get; }
+
+        /// <summary>
+        /// Gets the confirmation that archives a project.
+        /// </summary>
+        public IArchiveProjectDialogViewModel ArchiveProject { get; }
+
+        /// <summary>
+        /// Gets the confirmation that deletes a project.
+        /// </summary>
+        public IDeleteProjectDialogViewModel DeleteProject { get; }
+
+        /// <summary>
+        /// Gets the projects of the organization as rows, the most recently updated first, told from one current time, each with
+        /// what the account may do with it.
         /// </summary>
         /// <param name="cancellationToken">The token that cancels the load.</param>
         /// <returns>The rows, or the errors of the service.</returns>
         protected override async Task<ErrorOr<IReadOnlyList<ProjectRowViewModel>>> LoadRowsAsync(CancellationToken cancellationToken)
         {
-            var result = await this.projectService.GetProjectsAsync(this.organizationId, cancellationToken);
+            var reading = this.projectService.GetProjectsAsync(this.organizationId, cancellationToken);
+            var reachingAccess = this.projectService.GetProjectAccessAsync(this.organizationId, cancellationToken);
+            await Task.WhenAll(reading, reachingAccess);
+            var projects = await reading;
+
+            if (projects.IsError)
+            {
+                return projects.Errors;
+            }
+
+            var access = await reachingAccess;
             var now = this.timeProvider.GetUtcNow();
 
-            return result.Then(projects => (IReadOnlyList<ProjectRowViewModel>)
-                [.. projects.OrderByDescending(project => project.UpdatedOn).Select(project => new ProjectRowViewModel(project, now, this.organizationSlug))]);
+            return access.Then(entries => (IReadOnlyList<ProjectRowViewModel>)[.. projects.Value.OrderByDescending(project => project.UpdatedOn).Select(project => new ProjectRowViewModel(project, entries.FirstOrDefault(entry => entry.ProjectId == project.Id) ?? new ProjectAccess(project.Id, false, false), now, this.organizationSlug))]);
+        }
+
+        /// <summary>
+        /// Puts the created project first, as the most recently updated one, when the list is loaded; while it loads or after a
+        /// failed load the next load brings it. Its creator administers it, so the account may archive and delete it.
+        /// </summary>
+        /// <param name="project">The created project.</param>
+        private void ShowCreated(FunctionalProject project)
+        {
+            if (this.IsBusy || this.Errors.Count > 0)
+            {
+                return;
+            }
+
+            this.Source.Insert(0, new ProjectRowViewModel(project, new ProjectAccess(project.Id, true, true), this.timeProvider.GetUtcNow(), this.organizationSlug));
+        }
+
+        /// <summary>
+        /// Replaces the row of an archived project by the project in its new state, in the same place.
+        /// </summary>
+        /// <param name="archived">The project in its new state.</param>
+        private void ShowArchived(FunctionalProject archived)
+        {
+            if (this.Source.Items.FirstOrDefault(row => row.Id == archived.Id) is { } previous)
+            {
+                this.Source.Replace(previous, new ProjectRowViewModel(archived, previous.Access, this.timeProvider.GetUtcNow(), this.organizationSlug));
+            }
+        }
+
+        /// <summary>
+        /// Removes the row of a deleted project.
+        /// </summary>
+        /// <param name="projectId">The identifier of the deleted project.</param>
+        private void ShowDeleted(Guid projectId)
+        {
+            if (this.Source.Items.FirstOrDefault(row => row.Id == projectId) is { } previous)
+            {
+                this.Source.Remove(previous);
+            }
         }
     }
 }
