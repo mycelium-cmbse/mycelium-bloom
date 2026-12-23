@@ -32,8 +32,6 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     [TestFixture]
     public sealed class AccountOrganizationsViewModelTestFixture
     {
-        private static readonly string[] ExpectedNames = ["Orbital Systems", "Payload Lab"];
-
         private Mock<IAccountOrganizationService> service;
 
         private Mock<ILogger<AccountOrganizationsViewModel>> logger;
@@ -56,7 +54,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         }
 
         [Test]
-        public void VerifyTheCardsAreSortedByNameAndCountTheListsOfTheOrganization()
+        public void VerifyTheCardsCountTheListsOfTheOrganization()
         {
             var payload = new Organization { Id = Guid.NewGuid(), Name = "Payload Lab" };
             var orbital = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
@@ -73,32 +71,32 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             {
                 Assert.That(viewModel.IsBusy, Is.False);
                 Assert.That(viewModel.Organizations.Items, Has.Count.EqualTo(2));
-                Assert.That(viewModel.Rows.Select(card => card.Name), Is.EqualTo(ExpectedNames));
-                Assert.That(viewModel.Rows[0].ProjectsText, Is.EqualTo("1 project"));
-                Assert.That(viewModel.Rows[0].MembersText, Is.EqualTo("2 members"));
-                Assert.That(viewModel.Rows[0].Initial, Is.EqualTo("O"));
-                Assert.That(viewModel.Rows[0].TileStyle, Is.EqualTo("background: var(--collaborator-c10)"));
-                Assert.That(viewModel.Rows[0].Href, Is.EqualTo("organizations/orbital-systems"));
-                Assert.That((viewModel.Rows[0].IsAdministrator, viewModel.Rows[0].RoleLabel), Is.EqualTo((true, "Organization Administrator")));
-                Assert.That((viewModel.Rows[1].IsAdministrator, viewModel.Rows[1].RoleLabel), Is.EqualTo((false, "Organization Member")));
+                Assert.That(viewModel.Rows[1].ProjectsText, Is.EqualTo("1 project"));
+                Assert.That(viewModel.Rows[1].MembersText, Is.EqualTo("2 members"));
+                Assert.That(viewModel.Rows[1].Initial, Is.EqualTo("O"));
+                Assert.That(viewModel.Rows[1].TileColor, Is.EqualTo(10));
+                Assert.That(viewModel.Rows[1].Href, Is.EqualTo("organizations/orbital-systems"));
+                Assert.That((viewModel.Rows[1].IsAdministrator, viewModel.Rows[1].RoleLabel), Is.EqualTo((true, "Organization Administrator")));
+                Assert.That((viewModel.Rows[0].IsAdministrator, viewModel.Rows[0].RoleLabel), Is.EqualTo((false, "Organization Member")));
             }
         }
 
         [Test]
-        public void VerifyTheViewModelIsBusyUntilTheServiceAnswersAndANamelessOrganizationHasNoInitial()
+        public void VerifyTheViewModelIsBusyUntilTheServiceAnswersAndAnUnknownRoleDoesNotAdminister()
         {
             var answer = new TaskCompletionSource<ErrorOr<IReadOnlyList<AccountOrganization>>>();
             this.service.Setup(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>())).Returns(answer.Task);
 
             using var viewModel = new AccountOrganizationsViewModel(this.service.Object, this.logger.Object);
             var busy = (viewModel.IsBusy, viewModel.Rows.Count);
-            answer.SetResult(ErrorOrFactory.From<IReadOnlyList<AccountOrganization>>([new AccountOrganization(new Organization { Name = null }, "nameless", OrganizationMembershipRole.Owner)]));
+            answer.SetResult(ErrorOrFactory.From<IReadOnlyList<AccountOrganization>>([new AccountOrganization(new Organization { Name = null }, "nameless", OrganizationMembershipRole.Owner), new AccountOrganization(new Organization { Name = "  orbital" }, "orbital", (OrganizationMembershipRole)99)]));
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(busy, Is.EqualTo((true, 0)));
                 Assert.That(viewModel.IsBusy, Is.False);
-                Assert.That((viewModel.Rows.Single().Name, viewModel.Rows.Single().Initial), Is.EqualTo((string.Empty, string.Empty)));
+                Assert.That((viewModel.Rows[0].Initial, viewModel.Rows[0].IsAdministrator), Is.EqualTo((string.Empty, true)));
+                Assert.That((viewModel.Rows[1].Initial, viewModel.Rows[1].IsAdministrator), Is.EqualTo(("O", false)));
             }
         }
 

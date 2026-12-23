@@ -37,7 +37,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         ISourceList<OrganizationCardViewModel> Organizations { get; }
 
         /// <summary>
-        /// Gets the cards bound to the view, sorted by name, letter by letter.
+        /// Gets the cards bound to the view, in the order of the service; the view sorts them by name.
         /// </summary>
         ReadOnlyObservableCollection<OrganizationCardViewModel> Rows { get; }
     }

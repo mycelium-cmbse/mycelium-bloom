@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
 {
     using System;
     using System.Collections.ObjectModel;
+    using System.Linq;
     using System.Threading.Tasks;
 
     using BlazorBlueprint.Components;
@@ -32,6 +33,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
     [TestFixture]
     public sealed class AccountOrganizationsListTestFixture
     {
+        private static readonly string[] SortedHrefs = ["organizations/acme", "organizations/orbital-systems", "organizations/zeta"];
+
         private BunitContext context;
 
         private Mock<IAccountOrganizationsViewModel> viewModel;
@@ -50,7 +53,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
             await this.context.DisposeAsync();
         }
 
-        [TestCase(2, false, false)]
+        [TestCase(3, false, false)]
         [TestCase(0, false, false)]
         [TestCase(0, true, false)]
         [TestCase(0, false, true)]
@@ -60,8 +63,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
 
             if (cardCount > 0)
             {
-                cards.Add(new OrganizationCardViewModel(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" }, "orbital-systems", OrganizationMembershipRole.Owner)));
-                cards.Add(new OrganizationCardViewModel(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "Payload Lab" }, "payload-lab", OrganizationMembershipRole.Member)));
+                cards.Add(new OrganizationCardViewModel(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "Zeta" }, "zeta", OrganizationMembershipRole.Owner)));
+                cards.Add(new OrganizationCardViewModel(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "acme" }, "acme", OrganizationMembershipRole.Member)));
+                cards.Add(new OrganizationCardViewModel(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" }, "orbital-systems", OrganizationMembershipRole.Member)));
             }
 
             this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<OrganizationCardViewModel>(cards));
@@ -75,7 +79,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
                 Assert.That(list.FindAll("[role=alert]"), Has.Count.EqualTo(hasFailed ? 1 : 0));
                 Assert.That(list.FindAll("[role=status]"), Has.Count.EqualTo(isBusy && !hasFailed ? 1 : 0));
                 Assert.That(list.FindComponents<BbEmpty>(), Has.Count.EqualTo(cardCount == 0 && !isBusy && !hasFailed ? 1 : 0));
-                Assert.That(list.FindAll("a[href^='organizations/']"), Has.Count.EqualTo(cardCount));
+                Assert.That(list.FindAll("a[href^='organizations/']").Select(card => card.GetAttribute("href")), Is.EqualTo(cardCount == 0 ? [] : SortedHrefs));
             }
         }
     }
