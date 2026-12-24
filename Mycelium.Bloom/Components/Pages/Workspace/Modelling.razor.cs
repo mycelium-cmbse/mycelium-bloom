@@ -11,18 +11,15 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
 {
     using System.Reactive.Disposables;
     using System.Reactive.Linq;
-    using System.Reactive.Threading.Tasks;
 
     using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
-    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
 
     using ReactiveUI;
@@ -73,11 +70,6 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         private readonly CompositeDisposable subscriptions = new();
 
         /// <summary>
-        /// The cancellation of an opening of the project that is still running when the page is removed.
-        /// </summary>
-        private readonly CancellationTokenSource closing = new();
-
-        /// <summary>
         /// The Project Browser ViewModels owned by their exact durable editor-tab identities.
         /// </summary>
         private readonly Dictionary<Guid, IProjectBrowserViewModel> projectBrowserViewModels = [];
@@ -123,31 +115,6 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         private ILogger<Modelling> Logger { get; set; }
 
         /// <summary>
-        /// Gets or sets the project opened in the workspace, which this page opens from its address and the header names.
-        /// </summary>
-        [Inject]
-        private IWorkspaceProjectViewModel ProjectViewModel { get; set; }
-
-        /// <summary>
-        /// Gets or sets the navigation manager that leaves for the start, not found or error page.
-        /// </summary>
-        [Inject]
-        private NavigationManager NavigationManager { get; set; }
-
-        /// <summary>
-        /// Gets or sets the identifier of the project named by the address, kept as text so that the ViewModel decides on a
-        /// malformed one.
-        /// </summary>
-        [SupplyParameterFromQuery(Name = WorkspaceRoutes.ProjectParameter)]
-        public string Project { get; set; }
-
-        /// <summary>
-        /// Gets or sets the slug of the organization the project was opened from, named by the address.
-        /// </summary>
-        [SupplyParameterFromQuery(Name = WorkspaceRoutes.OrganizationParameter)]
-        public string Organization { get; set; }
-
-        /// <summary>
         /// Gets or sets the layout-owned URL context when rendered in the workspace route hierarchy.
         /// </summary>
         [CascadingParameter]
@@ -163,9 +130,6 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
 
         /// <summary>Tracks whether this page currently exposes a Browser reveal callback to its layout.</summary>
         private bool browserRevealRegistered;
-
-        /// <summary>The address of the project this page last opened, so that only a change of project or organization opens it again.</summary>
-        private WorkspaceProjectAddress openedAddress;
 
         /// <summary>
         /// Registers or releases the layout's Browser reveal callback when Browser availability changes.
@@ -229,44 +193,7 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
         }
 
         /// <summary>
-        /// Opens the project named by the address each time the address names another project or organization, so that a link
-        /// or a history step to another project of the same page opens it, then leaves for the page the opening chose: the not
-        /// found page for a project that does not exist, the start page without a connection, or the error page when the server
-        /// cannot be reached. A change of the other query parameters, such as the selected element, opens nothing.
-        /// </summary>
-        /// <returns>The completion of the opening.</returns>
-        protected override async Task OnParametersSetAsync()
-        {
-            var address = new WorkspaceProjectAddress(this.Project, this.Organization);
-
-            if (address == this.openedAddress)
-            {
-                return;
-            }
-
-            this.openedAddress = address;
-
-            try
-            {
-                await this.ProjectViewModel.Open.Execute(address).ToTask(this.closing.Token);
-            }
-            catch (OperationCanceledException) when (this.closing.IsCancellationRequested)
-            {
-                return;
-            }
-
-            if (this.ProjectViewModel.IsNotFound)
-            {
-                this.NavigationManager.NotFound();
-            }
-            else if (this.ProjectViewModel.LeavePath is { } leavePath)
-            {
-                this.NavigationManager.NavigateTo(leavePath, replace: true);
-            }
-        }
-
-        /// <summary>
-        /// Releases every Project Browser ViewModel still owned by this composition and forgets the opened project.
+        /// Releases every Project Browser ViewModel still owned by this composition.
         /// </summary>
         public void Dispose()
         {
@@ -276,9 +203,6 @@ namespace Mycelium.Bloom.Components.Pages.Workspace
             }
 
             this.isDisposed = true;
-            this.closing.Cancel();
-            this.closing.Dispose();
-            this.ProjectViewModel?.Close();
             this.RegisterBrowserReveal?.Invoke(this, default);
             this.subscriptions.Dispose();
             this.DisposeProjectBrowserViewModels();

@@ -200,6 +200,77 @@ namespace Mycelium.Bloom.Tests.Components.Routing
             }
         }
 
+        [TestCase("modeling", "dashboard", "orbital-systems")]
+        [TestCase("dashboard", "modeling", null)]
+        public async Task VerifyRailNavigationKeepsTheOpenedProject(string start, string destination, string organization)
+        {
+            const string project = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
+            var query = organization is null ? $"project={project}" : $"project={project}&organization={organization}";
+            var opened = new List<WorkspaceProjectAddress>();
+            using var open = ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(address =>
+            {
+                opened.Add(address);
+                return RxVoid.Default;
+            });
+            var model = new Mock<IWorkspaceProjectViewModel>();
+            model.SetupGet(value => value.Open).Returns(open);
+            this.Services.AddSingleton(model.Object);
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo($"workspace/{start}?{query}");
+
+            using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
+            var link = routes.Find($"a[href^='workspace/{destination}']").GetAttribute("href");
+
+            var expected = new WorkspaceProjectAddress(project, organization);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(opened, Is.EqualTo(new[] { expected }));
+                Assert.That(link, Is.EqualTo($"workspace/{destination}?{query}"));
+            }
+
+            await routes.InvokeAsync(() => navigation.NavigateTo(link));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(routes.Find($"a[href^='workspace/{start}']").GetAttribute("href"), Is.EqualTo($"workspace/{start}?{query}"));
+                Assert.That(opened, Has.Count.EqualTo(1));
+                model.Verify(value => value.Close(), Times.Never);
+            }
+
+            await this.DisposeComponentsAsync();
+            model.Verify(value => value.Close(), Times.Once);
+        }
+
+        [Test]
+        public async Task VerifySupersededOpeningCannotRedirectTheNewProject()
+        {
+            const string first = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
+            const string second = "project=245110a5-7999-4836-ad9b-253b4c6ff6ce";
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var open = ReactiveCommand.CreateFromTask<WorkspaceProjectAddress>(address => address.Project == first ? pending.Task : Task.CompletedTask);
+            var model = new Mock<IWorkspaceProjectViewModel>();
+            model.SetupGet(value => value.Open).Returns(open);
+            this.Services.AddSingleton(model.Object);
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo($"workspace/dashboard?project={first}&organization=orbital-systems");
+
+            using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
+            var layout = routes.FindComponent<WorkspaceLayout>();
+            await routes.InvokeAsync(() => navigation.NavigateTo($"workspace/dashboard?{second}"));
+            var renders = layout.RenderCount;
+            model.SetupGet(value => value.LeavePath).Returns("Error");
+
+            pending.SetResult();
+            await layout.WaitForStateAsync(() => layout.RenderCount > renders);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(navigation.Uri, Does.EndWith($"workspace/dashboard?{second}"));
+                Assert.That(routes.Find("a[aria-label='Modelling']").GetAttribute("href"), Is.EqualTo($"workspace/modeling?{second}"));
+            }
+        }
+
         [Test]
         public void VerifyDirectDashboardRouteUsesSharedWorkspaceLayout()
         {

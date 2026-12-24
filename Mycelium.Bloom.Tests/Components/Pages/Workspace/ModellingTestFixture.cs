@@ -217,7 +217,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         [TestCase(false, null, "http://localhost/")]
         [TestCase(false, "Error", "http://localhost/Error")]
         [TestCase(true, null, "http://localhost/")]
-        public void VerifyThePageLeavesWhereTheOpeningOfTheProjectChose(bool isNotFound, string leavePath, string expectedUri)
+        public void VerifyTheWorkspaceLeavesWhereTheOpeningOfTheProjectChose(bool isNotFound, string leavePath, string expectedUri)
         {
             var composition = this.RegisterWorkspaceServices(1, modelLoaded: false);
             using var navigation = composition.Navigation;
@@ -227,7 +227,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var notFoundShown = false;
             manager.OnNotFound += (_, _) => notFoundShown = true;
 
-            using var component = this.Render<Modelling>();
+            using var component = this.RenderWorkspaceLayoutWithModelling();
 
             using (Assert.EnterMultipleScope())
             {
@@ -237,14 +237,14 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         }
 
         [Test]
-        public async Task VerifyThePageOpensTheProjectOfItsAddressAndClosesItWhenRemoved()
+        public async Task VerifyTheWorkspaceOpensTheProjectOfItsAddressAndClosesItWhenRemoved()
         {
             var composition = this.RegisterWorkspaceServices(1, modelLoaded: false);
             using var navigation = composition.Navigation;
             var manager = this.Services.GetRequiredService<NavigationManager>();
             manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems");
 
-            this.Render<Modelling>();
+            this.RenderWorkspaceLayoutWithModelling();
             manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems&selectedElement=element");
             manager.NavigateTo("workspace/modeling?project=other-project");
             var opened = this.openedAddresses.ToArray();

@@ -22,6 +22,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.WebUtilities;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
     using Microsoft.JSInterop;
 
@@ -578,29 +579,55 @@ namespace Mycelium.Bloom.Tests.Core.Context
             Assert.That(restored, Is.EqualTo(new[] { first, second, first }));
         }
 
-        /// <summary>
-        /// Verifies NavigationRail destinations carry only current selected-element context.
-        /// </summary>
         [Test]
-        public void VerifyGetDestinationUriUsesCanonicalRouteAndCurrentSelection()
+        public void VerifyGetDestinationUri()
         {
-            var context = new ContextAwareService
-            {
-                SelectedElement = new Namespace { ElementId = "part/alpha value" }
-            };
+            const string project = "project=c6c37643-e6fc-4ed1-82fb-31ab57715af3";
+            const string organization = "organization=orbital%20%26%20systems%2Ftest";
+            const string selection = "selectedElement=part%2Falpha%20value";
+            const string dashboard = "/workspace/dashboard";
+            const string otherProject = "workspace/modeling?project=245110a5-7999-4836-ad9b-253b4c6ff6ce";
+            var context = new ContextAwareService { SelectedElement = new Namespace { ElementId = "part/alpha value" } };
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/modeling?unrelated=discard#old");
-            using var service = new WorkspaceUrlContextService(
-                navigation,
-                new Mock<IElementIdResolver>(MockBehavior.Strict).Object,
-                context,
-                NullLogger<WorkspaceUrlContextService>.Instance);
+            var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
+            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, Mock.Of<ILogger<WorkspaceUrlContextService>>());
 
-            var destination = service.GetDestinationUri("/workspace/dashboard");
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{selection}"));
 
-            Assert.That(
-                destination,
-                Is.EqualTo("/workspace/dashboard?selectedElement=part%2Falpha%20value"));
+            navigation.NavigateTo($"workspace/modeling?{project}&{organization}&panel=discard#old");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(service.GetDestinationUri($"{dashboard}?mode=review#top"), Is.EqualTo($"{dashboard}?mode=review&{project}&{organization}&{selection}#top"));
+                Assert.That(service.GetDestinationUri($"{dashboard}?selectedElement=explicit"), Is.EqualTo($"{dashboard}?selectedElement=explicit&{project}&{organization}"));
+                Assert.That(service.GetDestinationUri($"{dashboard}?organization=other"), Is.EqualTo($"{dashboard}?organization=other&{project}&{selection}"));
+                Assert.That(service.GetDestinationUri(otherProject), Is.EqualTo(otherProject));
+                Assert.That(service.GetDestinationUri("account"), Is.EqualTo("account"));
+                Assert.That(service.GetDestinationUri("https://example.org/workspace/dashboard"), Is.EqualTo("https://example.org/workspace/dashboard"));
+            }
+
+            context.SelectedElement = null;
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{project}&{organization}"));
+
+            navigation.NavigateTo(otherProject);
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?project=245110a5-7999-4836-ad9b-253b4c6ff6ce"));
+
+            navigation.NavigateTo($"Workspace/Modeling?{project}&organization=%20");
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{project}"));
+
+            navigation.NavigateTo($"workspace/modeling?{project}&organization=one&organization=two");
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{project}"));
+
+            navigation.NavigateTo($"workspace/modeling?project=invalid&{organization}");
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo(dashboard));
+
+            navigation.NavigateTo($"workspace/modeling?{organization}");
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo(dashboard));
+
+            navigation.NavigateTo($"account?{project}&{organization}");
+            context.SelectedElement = new Namespace { ElementId = "stale" };
+            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo(dashboard));
         }
 
         [Test]
@@ -660,7 +687,8 @@ namespace Mycelium.Bloom.Tests.Core.Context
                 .Returns((string id, CancellationToken _) => ValueTask.FromResult<IElement>(
                     id == "A" ? a : id == "B" ? b : id == "C" ? c : d));
             var navigation = new InspectionHistoryNavigationManager();
-            navigation.NavigateTo("/workspace/modeling?selectedElement=A&mode=review#target");
+            const string address = "project=c6c37643-e6fc-4ed1-82fb-31ab57715af3&organization=orbital&selectedElement=A&mode=review#target";
+            navigation.NavigateTo($"/workspace/modeling?{address}");
             var context = new ContextAwareService { SelectedElement = a };
             var loader = new Mock<IModelLoaderService>();
             loader.Setup(service => service.LoadQuantitiesModel()).Returns(a);
@@ -698,7 +726,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             {
                 Assert.That(context.InspectedElement, Is.Null);
                 Assert.That(context.SelectedElement, Is.SameAs(a));
-                Assert.That(navigation.Uri, Does.EndWith("selectedElement=A&mode=review#target"));
+                Assert.That(navigation.Uri, Does.EndWith(address));
                 Assert.That(navigation.EntryCount, Is.EqualTo(entries));
             }
             navigation.Move(1);

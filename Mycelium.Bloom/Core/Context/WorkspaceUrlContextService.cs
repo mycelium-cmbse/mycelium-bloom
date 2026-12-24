@@ -19,6 +19,7 @@ namespace Mycelium.Bloom.Core.Context
 
     using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Model;
 
     using ReactiveUI;
@@ -180,19 +181,52 @@ namespace Mycelium.Bloom.Core.Context
         }
 
         /// <summary>
-        /// Adds the current stable element selection to a canonical workspace destination.
+        /// Carries the current project, organization and selection between workspace pages unless the destination names its own project.
         /// </summary>
         /// <param name="canonicalHref">The canonical destination route.</param>
-        /// <returns>The destination URI carrying the transferable selected-element context.</returns>
+        /// <returns>The destination with its own parameters and any transferable workspace context.</returns>
+        /// <exception cref="ArgumentNullException">The destination is <see langword="null" />.</exception>
+        /// <exception cref="ArgumentException">The destination is empty or whitespace.</exception>
+        /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
         public string GetDestinationUri(string canonicalHref)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(canonicalHref);
 
-            var elementId = GetStableElementId(this.elementSelectionService.SelectedElement);
+            var current = this.navigationManager.ToAbsoluteUri(this.navigationManager.Uri);
+            var destination = this.navigationManager.ToAbsoluteUri(canonicalHref);
 
-            return elementId is null
-                ? canonicalHref
-                : QueryHelpers.AddQueryString(canonicalHref, SelectedElementParameterName, elementId);
+            if (!this.IsWorkspaceUri(current) || !this.IsWorkspaceUri(destination))
+            {
+                return canonicalHref;
+            }
+
+            var target = QueryHelpers.ParseQuery(destination.Query);
+
+            if (target.ContainsKey(WorkspaceRoutes.ProjectParameter))
+            {
+                return canonicalHref;
+            }
+
+            var source = QueryHelpers.ParseQuery(current.Query);
+            var parameters = new Dictionary<string, string>();
+
+            if (source.GetValueOrDefault(WorkspaceRoutes.ProjectParameter) is [var project] && Guid.TryParse(project, out _))
+            {
+                parameters[WorkspaceRoutes.ProjectParameter] = project;
+
+                if (!target.ContainsKey(WorkspaceRoutes.OrganizationParameter)
+                    && source.GetValueOrDefault(WorkspaceRoutes.OrganizationParameter) is [var organization] && !string.IsNullOrWhiteSpace(organization))
+                {
+                    parameters[WorkspaceRoutes.OrganizationParameter] = organization;
+                }
+            }
+
+            if (!target.ContainsKey(SelectedElementParameterName) && GetStableElementId(this.elementSelectionService.SelectedElement) is { } elementId)
+            {
+                parameters[SelectedElementParameterName] = elementId;
+            }
+
+            return QueryHelpers.AddQueryString(canonicalHref, parameters);
         }
 
         /// <summary>Creates an absolute canonical link for the displayed element without inspection-history metadata.</summary>
@@ -757,6 +791,15 @@ namespace Mycelium.Bloom.Core.Context
 
             return this.navigationManager.GetUriWithQueryParameters(uri, parameter);
         }
+
+        /// <summary>
+        /// Checks the exact server base before matching the workspace route case-insensitively.
+        /// </summary>
+        /// <param name="uri">The absolute source or destination address.</param>
+        /// <returns>Whether the address belongs to the current server's workspace.</returns>
+        private bool IsWorkspaceUri(Uri uri) =>
+            uri.AbsoluteUri.StartsWith(this.navigationManager.BaseUri, StringComparison.Ordinal)
+            && this.navigationManager.ToBaseRelativePath(uri.AbsoluteUri).StartsWith(WorkspaceRoutes.WorkspacePath, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Determines whether a derived location differs from the current authoritative browser URI.
