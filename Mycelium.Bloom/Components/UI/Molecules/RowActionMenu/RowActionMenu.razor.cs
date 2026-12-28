@@ -46,15 +46,25 @@ namespace Mycelium.Bloom.Components.UI.Molecules.RowActionMenu
         public string TriggerAriaLabel { get; set; }
 
         /// <summary>
-        /// Gets the entries in the shape of the action menu, identified by their position.
+        /// The entries in the shape of the action menu, identified by their position, built once per change of the parameters.
         /// </summary>
-        private IReadOnlyList<ActionMenuItem> Items => [.. this.Actions.Select((action, index) => new ActionMenuItem
+        private IReadOnlyList<ActionMenuItem> items = [];
+
+        /// <summary>
+        /// Builds the entries of the action menu from the actions received.
+        /// </summary>
+        protected override void OnParametersSet()
         {
-            Id = index.ToString(CultureInfo.InvariantCulture),
-            Label = action.Label,
-            Disabled = !action.IsEnabled,
-            Destructive = action.IsDestructive
-        })];
+            base.OnParametersSet();
+
+            this.items = [.. this.Actions.Select((action, index) => new ActionMenuItem
+            {
+                Id = index.ToString(CultureInfo.InvariantCulture),
+                Label = action.Label,
+                Disabled = !action.IsEnabled,
+                Destructive = action.IsDestructive
+            })];
+        }
 
         /// <summary>
         /// Runs the chosen entry on the row, unless the entries changed since the menu opened or the entry is disabled, because

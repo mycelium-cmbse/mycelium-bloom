@@ -135,13 +135,18 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
             await viewModel.OpenCommand.Execute("Orbiter").ToTask();
             var first = viewModel.SubmitCommand.Execute().ToTask();
-            var second = viewModel.SubmitCommand.Execute().ToTask();
+            await viewModel.SubmitCommand.Execute().ToTask();
+            var busyWhileFirstRuns = (viewModel.IsBusy, viewModel.CanClose);
             pending.SetResult(Error.Forbidden(ErrorCodes.Forbidden, "Refused."));
-            await Task.WhenAll(first, second);
+            await first;
             viewModel.Name = string.Empty;
             await viewModel.SubmitCommand.Execute().ToTask();
 
-            Assert.That(sends, Is.EqualTo(1));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(sends, Is.EqualTo(1));
+                Assert.That(busyWhileFirstRuns, Is.EqualTo((true, false)));
+            }
         }
 
         [TestCase(true)]
