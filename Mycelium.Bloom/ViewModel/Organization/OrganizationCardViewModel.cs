@@ -20,11 +20,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
     public sealed class OrganizationCardViewModel
     {
         /// <summary>
-        /// The number of collaborator colours that a tile takes its colour from, as the avatars of the members.
-        /// </summary>
-        private const int TileColorCount = 12;
-
-        /// <summary>
         /// Initializes a new instance of the <see cref="OrganizationCardViewModel" /> class.
         /// </summary>
         /// <param name="organization">The organization of the account.</param>
@@ -34,14 +29,14 @@ namespace Mycelium.Bloom.ViewModel.Organization
             ArgumentNullException.ThrowIfNull(organization);
 
             this.Name = organization.Organization.Name ?? string.Empty;
-            this.IsAdministrator = organization.Role is OrganizationMembershipRole.Administrator or OrganizationMembershipRole.Owner;
+            this.IsAdministrator = organization.Role.IsAdministrator;
             this.RoleLabel = this.IsAdministrator ? "Organization Administrator" : "Organization Member";
             this.ProjectsText = "project".ToQuantity(organization.Organization.Projects.Count);
             this.MembersText = "member".ToQuantity(organization.Organization.InvolvedUser.Count(member => member.User.Status != ActivationStatus.Deleted));
             this.Href = OrganizationRoutes.GetOrganizationPath(organization.Slug, OrganizationSection.Overview);
             var trimmedName = this.Name.TrimStart();
             this.Initial = trimmedName.Length == 0 ? string.Empty : char.ToUpperInvariant(trimmedName[0]).ToString();
-            this.TileColor = (int)(this.Name.Aggregate(0u, (sum, letter) => unchecked(sum + letter)) % TileColorCount) + 1;
+            this.TileColor = this.Name.GetCollaboratorColor();
         }
 
         /// <summary>

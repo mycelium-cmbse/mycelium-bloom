@@ -41,7 +41,7 @@
                 <li>
                     <a class="mb-account-organizations__card" href="@(card.Href)">
                         <span class="mb-account-organizations__top">
-                            <span class="mb-account-organizations__tile" style="@(GetTileStyle(card))" aria-hidden="true">@(card.Initial)</span>
+                            <span class="mb-account-organizations__tile" style="@(card.TileColor.GetCollaboratorBackgroundStyle())" aria-hidden="true">@(card.Initial)</span>
                             <span class="mb-account-organizations__identity">
                                 <span class="mb-account-organizations__name">@(card.Name)</span>
                                 <BbBadge Variant="BadgeVariant.Secondary" Class="@(card.IsAdministrator ? "mb-account-organizations__role--administrator" : null)">@(card.RoleLabel)</BbBadge>

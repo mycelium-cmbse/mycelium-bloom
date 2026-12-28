@@ -80,7 +80,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
             var organization = found.Value;
 
             var members = organization.InvolvedUser.Select(membership => membership.User).OfType<User>();
-            var canSeeCollaborators = this.options.Value.PlaceholderRole == OrganizationMembershipRole.Administrator;
+            var canSeeCollaborators = this.options.Value.PlaceholderRole.IsAdministrator;
             var collaborators = canSeeCollaborators ? organization.Projects.SelectMany(project => project.Involves).Where(member => member.IsOutsideCollaborator).Select(member => member.User).OfType<User>() : [];
             IReadOnlyList<User> people = [.. members.Concat(collaborators).Distinct().Where(user => user.Status != ActivationStatus.Deleted)];
 

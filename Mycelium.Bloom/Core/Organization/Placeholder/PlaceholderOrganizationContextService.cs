@@ -87,7 +87,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
                 return Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.");
             }
 
-            var isAdministrator = this.options.Value.PlaceholderRole == OrganizationMembershipRole.Administrator;
+            var isAdministrator = this.options.Value.PlaceholderRole.IsAdministrator;
             var capabilities = new OrganizationCapabilities(isAdministrator, isAdministrator, CanViewMembers: true, CanInviteMembers: isAdministrator, CanViewOutsideCollaborators: isAdministrator, CanChangeMemberRoles: isAdministrator);
 
             return new OrganizationContext(this.mockedDataService.CurrentUser, organization, capabilities);

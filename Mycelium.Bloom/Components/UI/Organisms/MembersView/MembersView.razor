@@ -104,7 +104,7 @@
                     <CellTemplate>
                         <div class="mb-members-view__person">
                             <BbAvatar Size="AvatarSize.Small" aria-hidden="true">
-                                <BbAvatarFallback Class="mb-members-view__avatar" style="@(GetAvatarStyle(context))">
+                                <BbAvatarFallback Class="mb-members-view__avatar" style="@(context.User.GetAvatarColor().GetCollaboratorBackgroundStyle())">
                                     @(context.User.GetInitials())
                                 </BbAvatarFallback>
                             </BbAvatar>
