@@ -9,7 +9,6 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
 {
-    using System.Globalization;
     using System.Reactive.Linq;
 
     using BlazorBlueprint.Components;
