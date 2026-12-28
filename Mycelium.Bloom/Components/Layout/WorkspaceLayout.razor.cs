@@ -11,15 +11,18 @@ namespace Mycelium.Bloom.Components.Layout
 {
     using System.Reactive.Disposables;
     using System.Reactive.Linq;
+    using System.Reactive.Threading.Tasks;
 
     using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.Components.UI.Organisms.WorkspaceShell;
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.NavigationRail;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceLayout;
 
     using ReactiveUI;
@@ -33,6 +36,11 @@ namespace Mycelium.Bloom.Components.Layout
         /// Owns renderer-dispatched URL-context subscriptions for this layout instance.
         /// </summary>
         private readonly CompositeDisposable urlContextSubscriptions = new();
+
+        /// <summary>
+        /// Cancels a pending project opening when the workspace is left.
+        /// </summary>
+        private readonly CancellationTokenSource closing = new();
 
         /// <summary>
         /// A value indicating whether the shell currently reserves the collapsed navigation width.
@@ -73,6 +81,25 @@ namespace Mycelium.Bloom.Components.Layout
         /// A value indicating whether final layout disposal has occurred.
         /// </summary>
         private bool isDisposed;
+
+        /// <summary>
+        /// Gets or sets the project opened in the workspace, shared by all workspace pages and the header.
+        /// </summary>
+        [Inject]
+        private IWorkspaceProjectViewModel ProjectViewModel { get; set; }
+
+        /// <summary>
+        /// Gets or sets the identifier of the project named by the address, kept as text so that the ViewModel decides on a
+        /// malformed one.
+        /// </summary>
+        [SupplyParameterFromQuery(Name = WorkspaceRoutes.ProjectParameter)]
+        private string Project { get; set; }
+
+        /// <summary>
+        /// Gets or sets the slug of the organization the project was opened from, named by the address.
+        /// </summary>
+        [SupplyParameterFromQuery(Name = WorkspaceRoutes.OrganizationParameter)]
+        private string Organization { get; set; }
 
         /// <summary>
         /// Gets or sets the navigation service used to reconcile the current route and presentation state.
@@ -178,6 +205,14 @@ namespace Mycelium.Bloom.Components.Layout
                 this.UrlContextService = urlContextService;
                 this.ObserveUrlContext();
 
+                this.urlContextSubscriptions.Add(this.ProjectViewModel
+                    .WhenAnyValue(model => model.IsNotFound, model => model.LeavePath)
+                    .DistinctUntilChanged()
+                    .Skip(1)
+                    .Select(decision => Observable.FromAsync(token => this.ApplyProjectNavigationAsync(decision, token)))
+                    .Switch()
+                    .Subscribe(_ => { }, exception => this.Logger.LogError(exception, "Workspace project navigation failed.")));
+
                 this.urlContextSubscriptions.Add(this.LayoutState
                     .WhenAnyValue(state => state.PropertiesCollapsed, state => state.PropertiesWidth)
                     .Skip(1)
@@ -211,7 +246,14 @@ namespace Mycelium.Bloom.Components.Layout
         }
 
         /// <summary>
-        /// Releases the navigation state owned by this layout instance.
+        /// Supplies the current workspace address to the scoped project ViewModel.
+        /// </summary>
+        /// <returns>The completion of the opening.</returns>
+        protected override Task OnParametersSetAsync() =>
+            this.ProjectViewModel.Open.Execute(new WorkspaceProjectAddress(this.Project, this.Organization)).ToTask(this.closing.Token);
+
+        /// <summary>
+        /// Closes the project and releases the navigation state owned by this layout instance.
         /// </summary>
         public void Dispose()
         {
@@ -222,6 +264,9 @@ namespace Mycelium.Bloom.Components.Layout
 
             this.isDisposed = true;
             this.urlContextSubscriptions.Dispose();
+            this.closing.Cancel();
+            this.closing.Dispose();
+            this.ProjectViewModel.Close();
             this.UrlContextService?.Dispose();
             this.NavigationViewModel?.Dispose();
         }
@@ -260,6 +305,32 @@ namespace Mycelium.Bloom.Components.Layout
                         exception => this.Logger.LogError(
                             exception,
                             "Workspace URL navigation stopped unexpectedly.")));
+        }
+
+        /// <summary>
+        /// Applies the current project navigation decision on the renderer unless a newer result or reset has superseded it.
+        /// </summary>
+        /// <param name="decision">The navigation state published by the project ViewModel.</param>
+        /// <param name="cancellationToken">Cancels queued navigation when the result changes or the layout is disposed.</param>
+        /// <returns>The completion of the renderer dispatch.</returns>
+        private Task ApplyProjectNavigationAsync((bool IsNotFound, string LeavePath) decision, CancellationToken cancellationToken)
+        {
+            return this.InvokeAsync(() =>
+            {
+                if (this.isDisposed || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (decision.IsNotFound)
+                {
+                    this.NavigationManager.NotFound();
+                }
+                else if (decision.LeavePath is { } leavePath)
+                {
+                    this.NavigationManager.NavigateTo(leavePath, replace: true);
+                }
+            });
         }
 
         /// <summary>

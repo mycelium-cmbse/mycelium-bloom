@@ -1,0 +1,11 @@
+.mb-page-title {
+    margin: 0;
+    color: var(--foreground);
+    font-size: var(--text-28);
+    font-weight: var(--font-weight-heading-md);
+    line-height: var(--spacing-34);
+}
+
+.mb-page-title:focus {
+    outline: none;
+}

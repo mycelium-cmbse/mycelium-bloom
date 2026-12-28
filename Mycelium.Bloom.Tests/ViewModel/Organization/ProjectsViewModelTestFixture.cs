@@ -24,6 +24,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
@@ -58,6 +59,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
+            this.context.SetupGet(model => model.Location).Returns(OrganizationLocation.ForOrganization("orbital-systems", OrganizationSection.Projects));
             this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true));
             this.projectService = new Mock<IOrganizationProjectService>();
             this.timeProvider = new FakeTimeProvider(this.now);
@@ -73,7 +75,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [Test]
         public void VerifyProjectsAreLoadedNewestFirst()
         {
-            this.SetUpProjects([this.CreateProject("Older", hoursAgo: 5), this.CreateProject("Newer", hoursAgo: 2)]);
+            var newer = this.CreateProject("Newer", hoursAgo: 2);
+            this.SetUpProjects([this.CreateProject("Older", hoursAgo: 5), newer]);
 
             using var viewModel = this.CreateViewModel();
 
@@ -89,6 +92,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
                 Assert.That(viewModel.Rows[0].MemberCount, Is.EqualTo(4));
                 Assert.That(viewModel.Rows[0].Lifecycle, Is.EqualTo(ProjectLifecycleKind.Open));
                 Assert.That(viewModel.Rows[0].UpdatedText, Is.EqualTo("2 hours ago"));
+                Assert.That(viewModel.Rows[0].WorkspacePath, Is.EqualTo($"workspace/modeling?project={newer.EngineeringProjectId}&organization=orbital-systems"));
             }
         }
 
@@ -114,6 +118,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             return new FunctionalProject
             {
                 Id = Guid.NewGuid(),
+                EngineeringProjectId = Guid.NewGuid(),
                 Name = name,
                 Description = description,
                 Visibility = ProjectVisibility.Private,

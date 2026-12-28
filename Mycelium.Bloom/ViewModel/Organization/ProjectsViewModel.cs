@@ -28,6 +28,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly Guid organizationId;
 
         /// <summary>
+        /// The slug of the organization whose projects are listed, which each row keeps in the address of the workspace.
+        /// </summary>
+        private readonly string organizationSlug;
+
+        /// <summary>
         /// Provides the projects.
         /// </summary>
         private readonly IOrganizationProjectService projectService;
@@ -57,6 +62,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             ArgumentNullException.ThrowIfNull(timeProvider);
 
             this.organizationId = context.Organization.Id;
+            this.organizationSlug = context.Location.Slug;
             this.projectService = projectService;
             this.timeProvider = timeProvider;
             this.CanCreateProject = context.Capabilities is { CanCreateProject: true };
@@ -84,7 +90,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             var now = this.timeProvider.GetUtcNow();
 
             return result.Then(projects => (IReadOnlyList<ProjectRowViewModel>)
-                [.. projects.OrderByDescending(project => project.UpdatedOn).Select(project => new ProjectRowViewModel(project, now))]);
+                [.. projects.OrderByDescending(project => project.UpdatedOn).Select(project => new ProjectRowViewModel(project, now, this.organizationSlug))]);
         }
     }
 }

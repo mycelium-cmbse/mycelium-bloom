@@ -113,3 +113,90 @@
     font-size: var(--text-13);
     line-height: var(--spacing-16);
 }
+
+.mb-crumbs > ol {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing-8);
+}
+
+.mb-crumbs__separator {
+    color: var(--muted-foreground);
+    font: var(--typography-typography-ui-regular-13);
+}
+
+.mb-crumbs__crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-5);
+    padding: var(--spacing-4) var(--spacing-8);
+    border-radius: var(--radius-5);
+    color: var(--foreground);
+    font: var(--typography-typography-ui-medium-13);
+    text-decoration: none;
+}
+
+.mb-crumbs__crumb svg {
+    color: var(--muted-foreground);
+}
+
+a.mb-crumbs__crumb:hover,
+button.mb-crumbs__crumb:hover {
+    background: var(--accent);
+}
+
+.mb-crumbs__crumb:focus-visible {
+    outline: var(--border-width-default) solid var(--ring);
+    outline-offset: 0;
+}
+
+.mb-account-menu {
+    width: var(--spacing-260);
+}
+
+.mb-account-menu__head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-10);
+    padding: var(--spacing-10);
+}
+
+.mb-account-menu__avatar {
+    flex: none;
+    width: var(--spacing-32);
+    height: var(--spacing-32);
+}
+
+.mb-account-menu__initials {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font: var(--typography-typography-ui-semibold-11);
+}
+
+.mb-account-menu__identity {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    min-width: 0;
+}
+
+.mb-account-menu__name {
+    overflow: hidden;
+    color: var(--foreground);
+    font: var(--typography-typography-ui-semibold-13);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mb-account-menu__email {
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font: var(--typography-typography-ui-regular-11);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mb-account-menu__separator {
+    background: var(--border);
+}

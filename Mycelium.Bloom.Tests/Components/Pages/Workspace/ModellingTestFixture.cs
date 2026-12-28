@@ -51,7 +51,11 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
     using Mycelium.Bloom.ViewModel.Diagram.Tools;
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
+
+    using ReactiveUI;
+    using ReactiveUI.Primitives;
 
     using SysML2.NET.Core.POCO.Root.Namespaces;
 
@@ -190,6 +194,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         {
             this.Services.AddApplicationServices();
             BlueprintTestSetup.Configure(this);
+            this.Services.AddSingleton(Mock.Of<IWorkspaceProjectViewModel>(model => model.Open == ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(_ => RxVoid.Default)));
         }
 
         [TearDown]

@@ -194,7 +194,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         }
 
         /// <summary>
-        /// Gets the canonical destination route with transferable selected-element context.
+        /// Gets the rail link with the current project, organization and selection when the destination accepts them.
         /// </summary>
         /// <param name="item">The canonical navigation destination.</param>
         /// <returns>The rendered destination URI.</returns>
