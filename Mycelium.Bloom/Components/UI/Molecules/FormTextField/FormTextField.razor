@@ -1,0 +1,44 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="FormTextField.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomFieldComponentBase
+
+<BbField IsInvalid="@(this.HasError)" Class="@(this.BuildRootCssClass("mb-form-text-field"))">
+    <BbFieldLabel For="@(this.FieldId)">@(this.Label)</BbFieldLabel>
+    @if (this.Rows > 0)
+    {
+        <BbTextarea Id="@(this.FieldId)"
+                    Value="@(this.Value)"
+                    ValueChanged="this.ValueChanged"
+                    UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                    Placeholder="@(this.Placeholder)"
+                    Rows="@(this.Rows)"
+                    Disabled="@(this.Disabled)"
+                    AriaInvalid="@(this.HasError)"
+                    AriaDescribedBy="@(this.DescribedBy)" />
+    }
+    else
+    {
+        <BbInputGroup>
+            <BbInputGroupInput Id="@(this.FieldId)"
+                               Value="@(this.Value)"
+                               ValueChanged="this.ValueChanged"
+                               UpdateTiming="BlazorBlueprint.Components.UpdateTiming.Immediate"
+                               Placeholder="@(this.Placeholder)"
+                               Disabled="@(this.Disabled)"
+                               Required="@(this.Required)"
+                               AriaInvalid="@(this.HasError)"
+                               AriaDescribedBy="@(this.DescribedBy)" />
+        </BbInputGroup>
+    }
+    @if (this.HasError)
+    {
+        <BbFieldError AdditionalAttributes="@(this.ErrorTextId.AsIdAttributes())">@(this.ErrorText)</BbFieldError>
+    }
+</BbField>

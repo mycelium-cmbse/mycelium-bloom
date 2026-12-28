@@ -15,6 +15,7 @@ namespace Mycelium.Bloom.Tests.Core.MockedData
 
     using Microsoft.Extensions.Time.Testing;
 
+    using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Core.MockedData;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
@@ -84,6 +85,21 @@ namespace Mycelium.Bloom.Tests.Core.MockedData
                 Assert.That(things.Select(thing => thing.Id), Is.EqualTo(otherThings.Select(thing => thing.Id)));
                 Assert.That(things, Has.All.Matches<IAuditableThing>(thing => thing.CreatedBy != null && thing.UpdatedBy != null));
                 Assert.That(things, Has.All.Matches<IAuditableThing>(thing => thing.CreatedOn <= thing.UpdatedOn && thing.UpdatedOn <= Now.UtcDateTime));
+            }
+        }
+
+        [Test]
+        public void VerifyAnOrganizationIsFoundByIdentifierOrReportedNotFound()
+        {
+            var organization = this.service.Organizations.Values.First();
+
+            var found = this.service.FindOrganization(organization.Id);
+            var missing = this.service.FindOrganization(Guid.NewGuid());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(found.Value, Is.SameAs(organization));
+                Assert.That(missing.FirstError.Code, Is.EqualTo(ErrorCodes.NotFound));
             }
         }
 

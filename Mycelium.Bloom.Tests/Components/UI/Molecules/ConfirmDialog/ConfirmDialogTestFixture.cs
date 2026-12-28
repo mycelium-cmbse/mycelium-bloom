@@ -20,9 +20,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.ConfirmDialog
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
 
-    using ConfirmDialogComponent = Mycelium.Bloom.Components.UI.Molecules.ConfirmDialog.ConfirmDialog;
     using BlueprintButtonSize = BlazorBlueprint.Components.ButtonSize;
     using BlueprintButtonVariant = BlazorBlueprint.Components.ButtonVariant;
+    using ConfirmDialogComponent = Mycelium.Bloom.Components.UI.Molecules.ConfirmDialog.ConfirmDialog;
 
     /// <summary>
     /// Tests the <see cref="ConfirmDialogComponent" /> component.
@@ -289,6 +289,28 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.ConfirmDialog
                 Assert.That(confirmButton.Instance.Loading, Is.True);
                 Assert.That(progressStatus.GetAttribute("tabindex"), Is.EqualTo("0"));
                 Assert.That(progressStatus.HasAttribute("aria-hidden"), Is.False);
+            }
+        }
+
+        [Test]
+        public async Task VerifyBodyIsShownAndDisabledConfirmationIgnoresClicks()
+        {
+            var confirmationCount = 0;
+
+            this.Render<ConfirmDialogComponent>(parameters => parameters
+                .Add(component => component.IsOpen, true)
+                .Add(component => component.ConfirmDisabled, true)
+                .Add(component => component.ChildContent, "<p>Typed body</p>")
+                .Add(component => component.Confirmed, () => confirmationCount++));
+
+            var confirm = this.FindActionButton("Confirm");
+            await confirm.ClickAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(confirm.HasAttribute("disabled"), Is.True);
+                Assert.That(confirmationCount, Is.Zero);
+                Assert.That(this.portalHost.Markup, Does.Contain("Typed body"));
             }
         }
 

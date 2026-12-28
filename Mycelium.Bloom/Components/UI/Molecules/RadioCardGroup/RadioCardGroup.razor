@@ -1,0 +1,56 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="RadioCardGroup.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@typeparam TValue
+@inherits BloomFieldComponentBase
+
+<BbField IsInvalid="@(!string.IsNullOrEmpty(this.ErrorText))"
+         Class="@(this.BuildRootCssClass("mb-radio-card-group", this.Stacked ? "mb-radio-card-group--stacked" : string.Empty))">
+    <BbFieldLabel For="@(this.FieldId)">@(this.Label)</BbFieldLabel>
+    <div class="mb-radio-card-group__frame">
+        <BbRadioGroup TValue="TValue"
+                      id="@(this.FieldId)"
+                      Value="@(this.Value)"
+                      ValueChanged="this.HandleValueChangedAsync"
+                      Disabled="@(this.Disabled)"
+                      Required="@(this.Required)"
+                      AriaLabel="@(this.Label)"
+                      AriaDescribedBy="@(this.DescribedBy)"
+                      Class="mb-radio-card-group__options"
+                      aria-invalid="@(this.AriaInvalid)"
+                      @attributes="this.AdditionalAttributes">
+            @for (var index = 0; index < this.Options.Count; index++)
+            {
+                var option = this.Options[index];
+                var optionId = $"{this.FieldId}-option-{index}";
+
+                <label class="@(this.GetCardCssClass(option))" for="@(optionId)">
+                    <span class="mb-radio-card-group__heading">
+                        <BbRadioGroupItem TValue="TValue"
+                                          Id="@(optionId)"
+                                          Value="@(option.Value)"
+                                          Disabled="@(option.Disabled)"
+                                          aria-labelledby="@($"{optionId}-title")"
+                                          aria-describedby="@($"{optionId}-description")" />
+                        <span id="@($"{optionId}-title")" class="mb-radio-card-group__title">@(option.Title)</span>
+                    </span>
+                    <span id="@($"{optionId}-description")" class="mb-radio-card-group__description">@(option.Description)</span>
+                </label>
+            }
+        </BbRadioGroup>
+    </div>
+    @if (!string.IsNullOrEmpty(this.HelpText))
+    {
+        <BbFieldDescription AdditionalAttributes="@(this.HelpTextId.AsIdAttributes())">@(this.HelpText)</BbFieldDescription>
+    }
+    @if (!string.IsNullOrEmpty(this.ErrorText))
+    {
+        <BbFieldError AdditionalAttributes="@(this.ErrorTextId.AsIdAttributes())">@(this.ErrorText)</BbFieldError>
+    }
+</BbField>

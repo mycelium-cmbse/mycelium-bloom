@@ -27,11 +27,6 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
     public sealed class PlaceholderOrganizationInvitationService : IOrganizationInvitationService
     {
         /// <summary>
-        /// The error returned for an identifier that no mocked organization has.
-        /// </summary>
-        private static readonly Error OrganizationNotFound = Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.");
-
-        /// <summary>
         /// Provides the mocked organizations and their administrators.
         /// </summary>
         private readonly IMockedDataService mockedDataService;
@@ -67,12 +62,14 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var organization = this.mockedDataService.Organizations.Values.FirstOrDefault(candidate => candidate.Id == organizationId);
+            var found = this.mockedDataService.FindOrganization(organizationId);
 
-            if (organization == null)
+            if (found.IsError)
             {
-                return OrganizationNotFound;
+                return found.Errors;
             }
+
+            var organization = found.Value;
 
             var senders = organization.InvolvedUser.Where(member => member.Role == OrganizationMembershipRole.Administrator).Select(member => member.User).OfType<User>().ToList();
             var now = this.timeProvider.GetUtcNow().UtcDateTime;

@@ -12,6 +12,8 @@ namespace Mycelium.Bloom.Core.MockedData
     using System.Security.Cryptography;
     using System.Text;
 
+    using ErrorOr;
+
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
 
@@ -228,6 +230,17 @@ namespace Mycelium.Bloom.Core.MockedData
         /// Gets every mocked project, across all organizations.
         /// </summary>
         public IReadOnlyList<FunctionalProject> Projects => this.projects;
+
+        /// <summary>
+        /// Finds a mocked organization by identifier.
+        /// </summary>
+        /// <param name="organizationId">The identifier of the organization.</param>
+        /// <returns>The organization, or a not found error when no mocked organization has this identifier.</returns>
+        public ErrorOr<Organization> FindOrganization(Guid organizationId)
+        {
+            var organization = this.organizations.Values.FirstOrDefault(candidate => candidate.Id == organizationId);
+            return organization is null ? Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.") : organization;
+        }
 
         /// <summary>
         /// Derives a stable identifier from a key.

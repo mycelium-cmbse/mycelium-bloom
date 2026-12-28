@@ -1,0 +1,19 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="RowActionMenu.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@typeparam TRow
+@inherits BloomComponentBase
+
+<ActionMenu Items="@(this.Items)"
+            TriggerAriaLabel="@(this.TriggerAriaLabel)"
+            TriggerTitle="@(this.TriggerAriaLabel)"
+            MenuClass="mb-menu"
+            ItemSelected="this.HandleItemSelectedAsync"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes" />

@@ -28,6 +28,8 @@ import { registerTree, disposeTree, scrollInspectionIntoView } from "../../Compo
 
 import { observeTrail, stopObserving } from "../../Components/UI/Organisms/DetailsPanel/InspectionTrail.razor.js";
 
+import { copyText } from "../../Components/UI/Molecules/Clipboard/Clipboard.razor.js";
+
 let dom;
 let animationFrameQueue;
 let nextAnimationFrameId;
@@ -1810,4 +1812,16 @@ test("resize arrow filtering remains scoped to its originating canvas", async ()
     outer.child.dispatchEvent(owned);
     assert.equal(owned.defaultPrevented, true);
     outer.handle.dispose();
+});
+
+test("clipboard copy reports whether the browser accepted the text", async () => {
+    const written = [];
+    const accepting = { writeText: async text => { written.push(text); } };
+    const refusing = { writeText: async () => { throw new Error("denied"); } };
+
+    assert.equal(await copyText("orbital", accepting), true);
+    assert.deepEqual(written, ["orbital"]);
+    assert.equal(await copyText("orbital", refusing), false);
+    assert.equal(await copyText("orbital", null), false);
+    assert.equal(await copyText("orbital", {}), false);
 });
