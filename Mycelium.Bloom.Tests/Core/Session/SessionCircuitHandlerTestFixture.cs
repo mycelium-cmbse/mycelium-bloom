@@ -142,7 +142,9 @@ namespace Mycelium.Bloom.Tests.Core.Session
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
             var completion = new TaskCompletionSource<ErrorOr<Commit>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var changes = new ChangeSet();
-            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Returns(completion.Task);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None))
+                .Callback(() => started.TrySetResult()).Returns(completion.Task);
             var services = new ServiceCollection();
             services.AddApplicationServices();
             services.AddScoped(_ => commits.Object);
@@ -152,6 +154,7 @@ namespace Mycelium.Bloom.Tests.Core.Session
             var transactions = scope.ServiceProvider.GetRequiredService<ITransactionService>();
             var handler = scope.ServiceProvider.GetServices<CircuitHandler>().OfType<SessionCircuitHandler>().Single();
             var first = transactions.SubmitAsync(changes, "First");
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var queued = transactions.SubmitAsync(new ChangeSet(), "Queued");
 
             var shutdown = handler.OnCircuitClosedAsync(null, new CancellationToken(canceled: true));
@@ -175,6 +178,7 @@ namespace Mycelium.Bloom.Tests.Core.Session
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.IsError, Is.EqualTo(rejected));
+                Assert.That(transactions.IsCommitting, Is.False);
                 await Assert.ThatAsync(async () => await transactions.SubmitAsync(new ChangeSet(), "After closure"), Throws.TypeOf<ObjectDisposedException>());
                 session.Verify(x => x.Close(), Times.Once);
                 commits.Verify(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None), Times.Once);

@@ -9,6 +9,7 @@
 
 namespace Mycelium.Bloom.Core.Transactions
 {
+    using System.Runtime.ExceptionServices;
     using System.Threading.Channels;
 
     using ErrorOr;
@@ -31,16 +32,33 @@ namespace Mycelium.Bloom.Core.Transactions
         private readonly ICommitService commits;
 
         /// <summary>The native counted queue consumed exclusively by the processing loop.</summary>
-        private readonly Channel<Submission> queue = Channel.CreateUnbounded<Submission>(new UnboundedChannelOptions { AllowSynchronousContinuations = true });
+        private readonly Channel<Submission> queue = Channel.CreateUnbounded<Submission>();
 
         /// <summary>The lifetime of the single sequential processing loop.</summary>
-        private readonly Task processing;
+        private readonly Task<ExceptionDispatchInfo> processing;
 
-        /// <summary>Tracks the reader's observable activity, with shutdown as a terminal transition.</summary>
-        private volatile Activity activity;
+        /// <summary>Gets whether the reader is processing submissions.</summary>
+        public bool IsCommitting
+        {
+            get;
+            private set
+            {
+                if (field == value)
+                {
+                    return;
+                }
 
-        /// <summary>Gets whether at least one submission is still in progress.</summary>
-        public bool IsCommitting => this.activity == Activity.Committing;
+                try
+                {
+                    this.RaisePropertyChanging(nameof(this.IsCommitting));
+                }
+                finally
+                {
+                    field = value;
+                    this.RaisePropertyChanged(nameof(this.IsCommitting));
+                }
+            }
+        }
 
         /// <summary>Creates a circuit-scoped submission boundary using existing context and SDK services.</summary>
         /// <param name="session">The same SDK session used for branch loading and commit submission.</param>
@@ -91,144 +109,119 @@ namespace Mycelium.Bloom.Core.Transactions
             return await submission.Completion.Task.ConfigureAwait(false);
         }
 
-        /// <summary>Closes admission without blocking an in-flight SDK call.</summary>
+        /// <summary>Closes admission without waiting for the reader or reporting idle observer failures.</summary>
         public void Dispose()
         {
             this.CloseAdmission();
         }
 
         /// <summary>Closes admission and asynchronously waits for the processing loop to leave the SDK boundary.</summary>
-        /// <returns>The completion of the sequential processing loop.</returns>
-        public ValueTask DisposeAsync()
+        /// <remarks>
+        /// This method reports the first idle observer failure only if it closes admission.
+        /// After <see cref="Dispose" />, it only drains the reader; use <see cref="StopAsync" /> to observe the failure.
+        /// </remarks>
+        /// <returns>The completion of the reader.</returns>
+        public async ValueTask DisposeAsync()
         {
-            return new ValueTask(this.StopAsync());
+            var ownsShutdown = this.CloseAdmission();
+            var failure = await this.processing.ConfigureAwait(false);
+            if (ownsShutdown)
+            {
+                failure?.Throw();
+            }
         }
 
         /// <summary>Stops admission and asynchronously waits for accepted submissions to finish cleanup.</summary>
+        /// <remarks>Reports the first idle observer failure after draining, even if another call already closed admission.</remarks>
         /// <returns>The completion of transaction cleanup without closing the shared SDK session.</returns>
         public async Task StopAsync()
         {
-            try
-            {
-                this.CloseAdmission();
-            }
-            finally
-            {
-                await this.processing.ConfigureAwait(false);
-            }
+            this.CloseAdmission();
+            var failure = await this.processing.ConfigureAwait(false);
+            failure?.Throw();
         }
 
-        /// <summary>Closes the channel once and retires its observable activity even if an observer fails.</summary>
-        private void CloseAdmission()
+        /// <summary>Prevents further submissions without interrupting an admitted write.</summary>
+        /// <returns>Whether this call initiated shutdown.</returns>
+        private bool CloseAdmission()
         {
-            if (!this.queue.Writer.TryComplete())
-            {
-                return;
-            }
-
-            try
-            {
-                if (this.IsCommitting)
-                {
-                    this.RaisePropertyChanging(nameof(this.IsCommitting));
-                }
-            }
-            finally
-            {
-                if (Interlocked.Exchange(ref this.activity, Activity.Stopped) == Activity.Committing)
-                {
-                    this.RaisePropertyChanged(nameof(this.IsCommitting));
-                }
-            }
+            return this.queue.Writer.TryComplete();
         }
 
-        /// <summary>Processes queued actions in order without holding synchronization across SDK calls or notifications.</summary>
-        /// <returns>The completion of all accepted result deliveries after the queue closes.</returns>
-        private async Task ProcessQueueAsync()
+        /// <summary>Processes submissions in order and reports idle notification failures separately from SDK outcomes.</summary>
+        /// <returns>The first idle notification failure, if any, after delivering every submission's outcome.</returns>
+        private async Task<ExceptionDispatchInfo> ProcessQueueAsync()
         {
+            ExceptionDispatchInfo notificationFailure = null;
             await foreach (var submission in this.queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
+                ErrorOr<Commit> result = default;
+                Exception failure = null;
                 try
                 {
-                    submission.Completion.TrySetResult(await this.ProcessSubmissionAsync(submission).ConfigureAwait(false));
+                    this.IsCommitting = true;
+                    result = await this.ProcessSubmissionAsync(submission).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                 {
-                    submission.Completion.TrySetException(exception);
+                    failure = exception;
+                }
+
+                if (this.queue.Reader.Count == 0)
+                {
+                    try
+                    {
+                        this.IsCommitting = false;
+                    }
+                    catch (Exception exception)
+                    {
+                        notificationFailure ??= ExceptionDispatchInfo.Capture(exception);
+                    }
+                }
+
+                if (failure is null)
+                {
+                    submission.Completion.TrySetResult(result);
+                }
+                else
+                {
+                    submission.Completion.TrySetException(failure);
                 }
             }
+
+            this.IsCommitting = false;
+            return notificationFailure;
         }
 
-        /// <summary>Submits one captured action and projects the remaining work before delivering its result.</summary>
+        /// <summary>Submits one captured action after checking admission and the original workspace target.</summary>
         /// <param name="submission">The queued action whose target must still be current.</param>
         /// <returns>The SDK result or a conflict when the workspace changed.</returns>
         /// <exception cref="ObjectDisposedException">Admission closed before the SDK call began.</exception>
         private async Task<ErrorOr<Commit>> ProcessSubmissionAsync(Submission submission)
         {
-            try
+            ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false), this);
+
+            var stopped = false;
+            var result = await this.session.MutateAsync<Commit>(async (context, admissionToken) =>
             {
-                this.SetActivity(Activity.Committing);
-                ObjectDisposedException.ThrowIf(!await this.queue.Writer.WaitToWriteAsync().ConfigureAwait(false), this);
-
-                var stopped = false;
-                var result = await this.session.MutateAsync<Commit>(async (context, admissionToken) =>
+                var sameTarget = ReferenceEquals(submission.Client, context.Client) && context.CurrentBranch == submission.Target;
+                if (!await this.queue.Writer.WaitToWriteAsync(CancellationToken.None).ConfigureAwait(false))
                 {
-                    var sameTarget = ReferenceEquals(submission.Client, context.Client) && context.CurrentBranch == submission.Target;
-                    if (!await this.queue.Writer.WaitToWriteAsync(CancellationToken.None).ConfigureAwait(false))
-                    {
-                        stopped = true;
-                        return default;
-                    }
-
-                    if (!sameTarget)
-                    {
-                        return Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
-                    }
-
-                    admissionToken.ThrowIfCancellationRequested();
-                    return await this.commits.CommitAsync(submission.Target.ProjectId, submission.Target.BranchId, submission.Changes, submission.Description,
-                        CancellationToken.None).ConfigureAwait(false);
-                }).ConfigureAwait(false);
-                ObjectDisposedException.ThrowIf(stopped, this);
-                return result;
-            }
-            finally
-            {
-                if (this.queue.Reader.Count == 0)
-                {
-                    this.SetActivity(Activity.Idle);
+                    stopped = true;
+                    return default;
                 }
-            }
-        }
 
-        /// <summary>Publishes a reader transition only if shutdown did not supersede it during notification.</summary>
-        /// <param name="next">The activity to publish.</param>
-        private void SetActivity(Activity next)
-        {
-            var previous = this.activity;
-            if (previous == next || previous == Activity.Stopped)
-            {
-                return;
-            }
+                if (!sameTarget)
+                {
+                    return Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
+                }
 
-            this.RaisePropertyChanging(nameof(this.IsCommitting));
-            if (Interlocked.CompareExchange(ref this.activity, next, previous) == previous && this.activity == next)
-            {
-                this.RaisePropertyChanged(nameof(this.IsCommitting));
-            }
-        }
-
-        /// <summary>Describes the observable lifetime of the transaction reader.</summary>
-        private enum Activity
-        {
-            /// <summary>No submissions are being processed.</summary>
-            Idle,
-
-            /// <summary>The reader is processing submissions.</summary>
-            Committing,
-
-            /// <summary>The reader can no longer publish a busy transition.</summary>
-            Stopped
+                admissionToken.ThrowIfCancellationRequested();
+                return await this.commits.CommitAsync(submission.Target.ProjectId, submission.Target.BranchId, submission.Changes, submission.Description,
+                    CancellationToken.None).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(stopped, this);
+            return result;
         }
 
         /// <summary>Captures one caller-owned action and the result awaited by its caller.</summary>
