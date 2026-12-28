@@ -35,5 +35,12 @@ namespace Mycelium.Bloom.Core.Configuration
         /// another policy.
         /// </summary>
         public ProjectDeletionPolicy PlaceholderDeletionPolicy { get; set; } = ProjectDeletionPolicy.BlockedWhenKeyVersionsUsed;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the placeholder service gives the current account no organization, so that the
+        /// first-run state of the account page can be seen. Off by default; a local <c>appsettings.Development.json</c> can turn
+        /// it on.
+        /// </summary>
+        public bool PlaceholderFirstRun { get; set; }
     }
 }

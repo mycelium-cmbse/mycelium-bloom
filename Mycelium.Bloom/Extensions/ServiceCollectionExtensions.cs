@@ -275,8 +275,8 @@ namespace Mycelium.Bloom.Extensions
             /// answer with it, the ViewModels of the organization context and of its header, one of each per circuit (the layout, the header
             /// and the page content must share the same context, which a transient registration would split in three), and
             /// the factories of the projects and members page ViewModels, which build one ViewModel per page instance, and of the
-            /// pending invitations block, one per members page, and the shared time provider. Replacing a placeholder service
-            /// changes this registration only.
+            /// pending invitations block, one per members page, and of the account organizations, one per account page, and the
+            /// shared time provider. Replacing a placeholder service changes this registration only.
             /// </summary>
             /// <param name="configuration">The application configuration containing the organization section.</param>
             /// <returns>The original service collection for continued registration chaining.</returns>
@@ -306,6 +306,8 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<Func<IInviteMemberDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<InviteMemberDialogViewModel>(serviceProvider));
                 services.AddScoped<Func<IChangeMemberRoleDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ChangeMemberRoleDialogViewModel>(serviceProvider));
                 services.AddScoped<Func<ICancelInvitationDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<CancelInvitationDialogViewModel>(serviceProvider));
+                services.AddScoped<IAccountOrganizationService, PlaceholderAccountOrganizationService>();
+                services.AddScoped<Func<IAccountOrganizationsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<AccountOrganizationsViewModel>(serviceProvider));
                 services.TryAddSingleton(TimeProvider.System);
 
                 return services;
