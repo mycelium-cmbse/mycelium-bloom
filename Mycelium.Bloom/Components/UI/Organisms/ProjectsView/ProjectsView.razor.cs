@@ -9,10 +9,18 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
 {
+    using System.Reactive.Linq;
+
     using Humanizer;
+
+    using Microsoft.AspNetCore.Components;
 
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
+
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     /// <summary>
     /// Shows the projects page of an organization: its title, the search and the filters, and the projects list.
@@ -33,6 +41,41 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
         private const int PageSize = 25;
 
         /// <summary>
+        /// The root of the page, which receives the focus when an archive or delete confirmation closes, since the row that opened
+        /// it may be gone.
+        /// </summary>
+        private ElementReference focusReturnTarget;
+
+        /// <summary>
+        /// The registration of the view as the answer to the request to open the workspace.
+        /// </summary>
+        private IDisposable openWorkspaceHandler;
+
+        /// <summary>
+        /// Answers the request of the ViewModel to open the workspace, since navigation is the view's.
+        /// </summary>
+        protected override void OnInitialized()
+        {
+            base.OnInitialized();
+
+            this.openWorkspaceHandler = this.ViewModel.OpenWorkspace.RegisterHandler(this.OpenWorkspace);
+        }
+
+        /// <summary>
+        /// Stops answering the request to open the workspace.
+        /// </summary>
+        /// <param name="disposing"><see langword="true" /> when called from <see cref="IDisposable.Dispose" />.</param>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                this.openWorkspaceHandler?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>
         /// Gets the CSS classes of the mode badge of a project, which tint the Concurrent mode.
         /// </summary>
         /// <param name="row">The row of the project.</param>
@@ -41,6 +84,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
         {
             return row.Mode == ProjectMode.Concurrent ? "mb-projects-view__mode mb-projects-view__mode--concurrent" : "mb-projects-view__mode";
         }
+
+        /// <summary>
+        /// Gets or sets the navigation that opens a project in the workspace.
+        /// </summary>
+        [Inject]
+        private NavigationManager NavigationManager { get; set; }
 
         /// <summary>
         /// Gets the lifecycle states that the status filter offers: no criterion first, then every state.
@@ -137,6 +186,25 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectsView
             this.SearchText = string.Empty;
             this.StatusFilter = null;
             this.ModeFilter = null;
+        }
+
+        /// <summary>
+        /// Opens the workspace at the address that the ViewModel asks for, as the name link of a row does.
+        /// </summary>
+        /// <param name="interaction">The request, whose input is the address of the workspace.</param>
+        private void OpenWorkspace(IInteractionContext<string, RxVoid> interaction)
+        {
+            this.NavigationManager.NavigateTo(interaction.Input);
+            interaction.SetOutput(RxVoid.Default);
+        }
+
+        /// <summary>
+        /// Opens the dialog that creates a project when New project is clicked.
+        /// </summary>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleNewProjectClickedAsync()
+        {
+            await this.ViewModel.NewProject.OpenCommand.Execute();
         }
     }
 }

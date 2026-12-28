@@ -1,0 +1,9 @@
+.mb-delete-project-dialog__text {
+    margin: 0;
+    color: var(--foreground);
+    font: var(--typography-typography-body-sm), sans-serif;
+}
+
+.mb-delete-project-dialog__loading {
+    height: var(--spacing-40);
+}
