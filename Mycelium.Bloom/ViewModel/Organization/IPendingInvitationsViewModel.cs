@@ -16,9 +16,14 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     using ErrorOr;
 
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
+
     /// <summary>
-    /// Holds the state of the pending invitations of an organization: whether it is busy, the errors of its load and the rows.
-    /// The view shows nothing when it is not busy and has no row.
+    /// Holds the state of the pending invitations of an organization: whether it is busy, the errors of its load, the rows,
+    /// the invite dialog, the resend with its refusals and the cancel confirmation. The view shows the empty state when it is
+    /// not busy and has no row.
     /// </summary>
     public interface IPendingInvitationsViewModel : IDisposable, INotifyPropertyChanged
     {
@@ -42,5 +47,40 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// list without a new request.
         /// </summary>
         ISourceList<InvitationRowViewModel> Invitations { get; }
+
+        /// <summary>
+        /// Gets the dialog that invites a member.
+        /// </summary>
+        IInviteMemberDialogViewModel Invite { get; }
+
+        /// <summary>
+        /// Gets the confirmation that cancels an invitation.
+        /// </summary>
+        ICancelInvitationDialogViewModel Cancel { get; }
+
+        /// <summary>
+        /// Gets the identifier of the invitation that is being sent again, or <see langword="null" /> when no invitation is resent.
+        /// </summary>
+        Guid? ResendingInvitationId { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether a resend or a cancellation can start, which is false while one of them runs.
+        /// </summary>
+        bool CanAct { get; }
+
+        /// <summary>
+        /// Gets why the invitation that was sent again failed, by identifier of the invitation, or an empty dictionary.
+        /// </summary>
+        IReadOnlyDictionary<Guid, Error> ResendErrors { get; }
+
+        /// <summary>
+        /// Gets the command that sends an invitation again with a new expiry.
+        /// </summary>
+        ReactiveCommand<InvitationRowViewModel, RxVoid> ResendCommand { get; }
+
+        /// <summary>
+        /// Gets the command that opens the confirmation that cancels an invitation.
+        /// </summary>
+        ReactiveCommand<InvitationRowViewModel, RxVoid> AskCancelCommand { get; }
     }
 }

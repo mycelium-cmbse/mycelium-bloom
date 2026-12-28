@@ -10,11 +10,14 @@
 namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
 {
     using System;
+    using System.Collections.Generic;
     using System.Collections.ObjectModel;
     using System.Linq;
+    using System.Reactive.Linq;
     using System.Threading.Tasks;
 
     using BlazorBlueprint.Components;
+    using BlazorBlueprint.Primitives.Services;
 
     using Bunit;
 
@@ -30,11 +33,16 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
 
+    using ReactiveUI;
+
     using Organization = Mycelium.SDK.POCO.Organization;
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     [TestFixture]
     public sealed class MembersViewTestFixture
     {
+        private const string ClipboardModule = "./Components/UI/Molecules/Clipboard/Clipboard.razor.js";
+
         private BunitContext context;
 
         private Mock<IMembersViewModel> viewModel;
@@ -44,24 +52,30 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
         private Organization organization;
 
         private Organization partner;
+        private Interaction<string, RxVoid> copyEmail;
+
+        private IRenderedComponent<BbPortalHost> portalHost;
 
         [SetUp]
         public void SetUp()
         {
             this.context = new BunitContext();
-            BlueprintTestSetup.Configure(this.context);
+            this.portalHost = BlueprintTestSetup.ConfigureWithPortalHost(this.context);
             this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
             this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
             this.partner = new Organization { Id = Guid.NewGuid(), Name = "Payload Lab" };
             this.viewModel = new Mock<IMembersViewModel>();
             this.viewModel.SetupGet(model => model.Errors).Returns([]);
             this.viewModel.SetupGet(model => model.CanViewOutsideCollaborators).Returns(true);
+            this.copyEmail = new Interaction<string, RxVoid>();
+            this.viewModel.SetupGet(model => model.CopyEmail).Returns(this.copyEmail);
             this.SetUpRows(0);
         }
 
         [TearDown]
         public async Task TearDown()
         {
+            this.portalHost.Dispose();
             await this.context.DisposeAsync();
         }
 
@@ -89,6 +103,28 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
             }
         }
 
+        [Test]
+        public void VerifyInviteMemberOpensTheDialogOfTheInvitations()
+        {
+            var opened = 0;
+            var invite = new Mock<IInviteMemberDialogViewModel>();
+            invite.SetupGet(model => model.IsOpen).Returns(false);
+            invite.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create(() => { opened++; }));
+            var invitations = new Mock<IPendingInvitationsViewModel>();
+            invitations.SetupGet(model => model.Invite).Returns(invite.Object);
+            invitations.SetupGet(model => model.Cancel).Returns(new Mock<ICancelInvitationDialogViewModel>().Object);
+            invitations.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<InvitationRowViewModel>([]));
+            invitations.SetupGet(model => model.Errors).Returns([]);
+            this.viewModel.SetupGet(model => model.IsBusy).Returns(false);
+            this.viewModel.SetupGet(model => model.CanInviteMembers).Returns(true);
+            this.viewModel.SetupGet(model => model.Invitations).Returns(invitations.Object);
+
+            var cut = this.context.Render<MembersView>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            cut.FindAll("button").Single(button => button.TextContent.Contains("Invite member", StringComparison.Ordinal)).Click();
+
+            Assert.That(opened, Is.EqualTo(1));
+        }
+
         [TestCase(true, false, false, 1)]
         [TestCase(false, false, false, 0)]
         [TestCase(true, true, false, 0)]
@@ -98,6 +134,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
             var invitations = new Mock<IPendingInvitationsViewModel>();
             invitations.SetupGet(model => model.Errors).Returns([]);
             invitations.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<InvitationRowViewModel>([]));
+            invitations.SetupGet(model => model.ResendErrors).Returns(new Dictionary<Guid, Error>());
+            invitations.SetupGet(model => model.Cancel).Returns(new Mock<ICancelInvitationDialogViewModel>().Object);
+            invitations.SetupGet(model => model.Invite).Returns(new Mock<IInviteMemberDialogViewModel>().Object);
             this.SetUpRows(2);
             this.viewModel.SetupGet(model => model.Invitations).Returns(hasInvitations ? invitations.Object : null);
             this.viewModel.SetupGet(model => model.IsBusy).Returns(isBusy);
@@ -163,6 +202,25 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyACopyRequestOfThePageCopiesTheEmailAndAlwaysAnswers(bool accepted)
+        {
+            this.SetUpRows(1);
+            var email = this.viewModel.Object.Rows[0].User.Email;
+            var copy = this.context.JSInterop.SetupModule(ClipboardModule).Setup<bool>("copyText", email);
+            copy.SetResult(accepted);
+
+            var cut = this.context.Render<MembersView>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            var answer = await cut.InvokeAsync(async () => await this.copyEmail.Handle(email));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(answer, Is.EqualTo(RxVoid.Default));
+                Assert.That(copy.Invocations, Has.Count.EqualTo(1));
+            }
+        }
+
         private User CreateMember(string name, OrganizationMembershipRole role, ActivationStatus status)
         {
             return MemberTestData.CreateMember(this.organization, name, role, status, this.now.UtcDateTime, this.now.UtcDateTime);
@@ -180,7 +238,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
 
         private void SetUpRows(params User[] people)
         {
-            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>(new ObservableCollection<MemberRowViewModel>(people.Select(person => new MemberRowViewModel(person, this.organization.Id, this.now)))));
+            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>(new ObservableCollection<MemberRowViewModel>(people.Select(person => new MemberRowViewModel(person, this.organization.Id, this.now, true)))));
         }
     }
 }

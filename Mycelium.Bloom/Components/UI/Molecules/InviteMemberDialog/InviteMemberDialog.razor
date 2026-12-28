@@ -1,0 +1,40 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="InviteMemberDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IInviteMemberDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="Invite member"
+            SubmitText="Send invitation"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>
+        They will join as an Organization Member.
+        @if (this.ViewModel.InvitationLifetimeDays is { } days)
+        {
+            <text>The invitation expires in @("day".ToQuantity(days)).</text>
+        }
+    </Description>
+    <ChildContent>
+        <FormTextField Label="Email address or username"
+                       Value="@(this.ViewModel.Identity)"
+                       ValueChanged="@(value => this.ViewModel.Identity = value)"
+                       Placeholder="colleague@example.org"
+                       Error="@(this.ViewModel.IdentityError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <FormTextField Label="Message"
+                       Value="@(this.ViewModel.Message)"
+                       ValueChanged="@(value => this.ViewModel.Message = value)"
+                       Placeholder="Add a personal message (optional)"
+                       Rows="3"
+                       Disabled="@(this.ViewModel.IsBusy)" />
+    </ChildContent>
+</FormDialog>

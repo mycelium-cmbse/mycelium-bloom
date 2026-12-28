@@ -15,7 +15,7 @@
 
         @if (this.ViewModel.CanInviteMembers)
         {
-            <BbButton Class="mb-members-view__new">
+            <BbButton Class="mb-members-view__new" OnClick="this.HandleInviteClickedAsync">
                 <Icon>
                     <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                 </Icon>
@@ -138,6 +138,11 @@
                         <StatusIndicator Label="@(context.User.Status.GetLabel())" State="@(context.User.Status)" />
                     </CellTemplate>
                 </BbDataTableColumn>
+                <BbDataTableColumn TData="MemberRowViewModel" TValue="string" Header="Actions" HeaderClass="sr-only">
+                    <CellTemplate>
+                        <RowActionMenu TRow="MemberRowViewModel" Row="context" Actions="context.Actions" TriggerAriaLabel="@($"Actions for {context.User.UserName}")" />
+                    </CellTemplate>
+                </BbDataTableColumn>
             </Columns>
         </BbDataTable>
 
@@ -148,4 +153,16 @@
     {
         <PendingInvitationsList ViewModel="this.ViewModel.Invitations" />
     }
+
+    @if (this.ViewModel.ChangeRole is not null)
+    {
+        <ChangeMemberRoleDialog ViewModel="this.ViewModel.ChangeRole" />
+    }
+
+    @if (this.ViewModel.Invitations is not null)
+    {
+        <InviteMemberDialog ViewModel="this.ViewModel.Invitations.Invite" />
+    }
+
+    <Clipboard @ref="this.clipboard" />
 </div>

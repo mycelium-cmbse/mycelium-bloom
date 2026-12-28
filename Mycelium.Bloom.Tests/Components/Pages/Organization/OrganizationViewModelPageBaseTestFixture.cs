@@ -52,6 +52,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.projectsViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>([]));
             this.projectsViewModel.SetupGet(model => model.OpenWorkspace).Returns(new Interaction<string, RxVoid>());
             this.membersViewModel = new Mock<IMembersViewModel>();
+            this.membersViewModel.SetupGet(model => model.CopyEmail).Returns(new Interaction<string, RxVoid>());
             this.membersViewModel.SetupGet(model => model.IsBusy).Returns(true);
             this.membersViewModel.SetupGet(model => model.Errors).Returns([]);
             this.membersViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>([]));

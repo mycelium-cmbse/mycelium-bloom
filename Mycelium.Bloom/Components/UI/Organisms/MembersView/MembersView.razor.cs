@@ -10,6 +10,17 @@
 namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
 {
     using System.Globalization;
+    using System.Reactive.Linq;
+
+    using BlazorBlueprint.Components;
+
+    using Microsoft.AspNetCore.Components;
+
+    using Mycelium.Bloom.Components.UI.Molecules.Clipboard;
+
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     /// <summary>
     /// Shows the people of an organization with a search and a filter by kind. It flips on the busy state, the errors and the
@@ -51,6 +62,22 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             (OutsideCollaboratorsLabel, row => row.Role is null),
             ("Deactivated", row => row.Role is not null && row.User.Status is ActivationStatus.Suspended or ActivationStatus.Archived)
         ];
+
+        /// <summary>
+        /// The registration of the view as the handler of the copy requests of the page.
+        /// </summary>
+        private IDisposable copyEmailHandler;
+
+        /// <summary>
+        /// The shared clipboard boundary rendered by this view.
+        /// </summary>
+        private Clipboard clipboard;
+
+        /// <summary>
+        /// Gets or sets the service that tells whether an email address was copied.
+        /// </summary>
+        [Inject]
+        private ToastService ToastService { get; set; }
 
         /// <summary>
         /// Gets or sets the text that the name or the email of the people must contain.
@@ -107,6 +134,30 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             : $"No member matches \"{this.SearchText.Trim()}\"";
 
         /// <summary>
+        /// Registers the view as the handler of the copy requests of the page.
+        /// </summary>
+        protected override void OnInitialized()
+        {
+            base.OnInitialized();
+
+            this.copyEmailHandler = this.ViewModel.CopyEmail.RegisterHandler(this.CopyEmailAsync);
+        }
+
+        /// <summary>
+        /// Stops handling the copy requests.
+        /// </summary>
+        /// <param name="disposing"><see langword="true" /> when called from <see cref="IDisposable.Dispose" />.</param>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                this.copyEmailHandler?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>
         /// Builds the style that gives the avatar of a person the collaborator colour of their email address.
         /// </summary>
         /// <param name="row">The row of the person.</param>
@@ -147,6 +198,34 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         {
             this.SearchText = string.Empty;
             this.FilterLabel = AllLabel;
+        }
+
+        /// <summary>
+        /// Copies an email address to the clipboard and tells whether it worked with a toast. A failed copy is told, never thrown.
+        /// </summary>
+        /// <param name="interaction">The request of the page, whose input is the email address.</param>
+        /// <returns>A task that completes when the outcome is told.</returns>
+        private async Task CopyEmailAsync(IInteractionContext<string, RxVoid> interaction)
+        {
+            if (await this.clipboard.CopyAsync(interaction.Input))
+            {
+                this.ToastService.Success("Email copied");
+            }
+            else
+            {
+                this.ToastService.Error("The email could not be copied.");
+            }
+
+            interaction.SetOutput(RxVoid.Default);
+        }
+
+        /// <summary>
+        /// Opens the dialog that invites a member when Invite member is clicked.
+        /// </summary>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleInviteClickedAsync()
+        {
+            await this.ViewModel.Invitations.Invite.OpenCommand.Execute();
         }
     }
 }

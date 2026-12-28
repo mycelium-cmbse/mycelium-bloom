@@ -19,10 +19,11 @@ namespace Mycelium.Bloom.Model
     /// (<c>SSS-FB-AUTH-L0Z</c>). The Fabric transfer object replaces this record when the Fabric client is bound; the invitation
     /// service registration is the only other place that changes.
     /// </remarks>
+    /// <param name="Id">The identifier of the invitation, by which it is resent or cancelled.</param>
     /// <param name="InvitedIdentity">The email address or the username of the invited person.</param>
     /// <param name="Role">The role that the invitation offers, which is always the member role.</param>
     /// <param name="SentBy">The user who sent the invitation.</param>
     /// <param name="SentOn">When the invitation was sent, in UTC.</param>
     /// <param name="ExpiresOn">When the invitation expires, in UTC.</param>
-    public sealed record InvitationSummary(string InvitedIdentity, OrganizationMembershipRole Role, User SentBy, DateTime SentOn, DateTime ExpiresOn);
+    public sealed record InvitationSummary(Guid Id, string InvitedIdentity, OrganizationMembershipRole Role, User SentBy, DateTime SentOn, DateTime ExpiresOn);
 }

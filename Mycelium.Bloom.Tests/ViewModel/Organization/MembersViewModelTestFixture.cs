@@ -12,7 +12,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reactive.Subjects;
+    using System.Reactive.Threading.Tasks;
     using System.Threading;
+    using System.Threading.Tasks;
 
     using ErrorOr;
 
@@ -29,11 +32,18 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
 
+    using ReactiveUI;
+
     using Organization = Mycelium.SDK.POCO.Organization;
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     [TestFixture]
     public sealed class MembersViewModelTestFixture
     {
+        private static readonly string[] CopiedEmails = ["Jean.Dupont@example.org"];
+
+        private static readonly string[] RowEntries = ["Copy email", "Change role…, Copy email", "Change role…, Copy email", "Copy email"];
+
         private DateTimeOffset now;
 
         private Organization organization;
@@ -51,6 +61,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         private Mock<IOrganizationMemberService> memberService;
 
         private Mock<IPendingInvitationsViewModel> invitations;
+
+        private Mock<IChangeMemberRoleDialogViewModel> changeRole;
+
+        private Subject<OrganizationMember> changed;
 
         private FakeTimeProvider timeProvider;
 
@@ -71,9 +85,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.collaborator = MemberTestData.CreateOutsideCollaborator(this.partner, "Priya Nair", new DateTime(2024, 11, 5, 0, 0, 0, DateTimeKind.Utc), null);
             this.context = new Mock<IOrganizationContextViewModel>();
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
-            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true, true, true, true));
-            this.memberService = new Mock<IOrganizationMemberService>();
+            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true, true, true, true, true));
+            this.memberService = new Mock<IOrganizationMemberService>(MockBehavior.Strict);
             this.invitations = new Mock<IPendingInvitationsViewModel>();
+            this.changed = new Subject<OrganizationMember>();
+            this.changeRole = new Mock<IChangeMemberRoleDialogViewModel>();
+            this.changeRole.SetupGet(model => model.Results).Returns(this.changed);
             this.timeProvider = new FakeTimeProvider(this.now);
             this.logger = new Mock<ILogger<MembersViewModel>>();
         }
@@ -81,6 +98,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [TearDown]
         public void TearDown()
         {
+            this.changed.Dispose();
             SynchronizationContext.SetSynchronizationContext(this.testContext);
         }
 
@@ -128,7 +146,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [TestCase(false)]
         public void VerifyOnlyAnAccountThatMayInviteGetsThePendingInvitationsAndTheyAreDisposedWithTheViewModel(bool canInvite)
         {
-            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true, true, canInvite, true));
+            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, true, true, canInvite, true, true));
             this.SetUpMembers([this.administrator]);
 
             var viewModel = this.CreateViewModel();
@@ -142,6 +160,45 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             }
         }
 
+        [Test]
+        public void VerifyTheRowMenuOffersChangeRoleOnlyToAdministratorsAndMembersAndARoleChangeReplacesTheRow()
+        {
+            var owner = MemberTestData.CreateMember(this.organization, "Elena Rossi", OrganizationMembershipRole.Owner, ActivationStatus.Active, new DateTime(2023, 6, 1, 0, 0, 0, DateTimeKind.Utc), null);
+            this.SetUpMembers([owner, this.administrator, this.member, this.collaborator]);
+            var promoted = new OrganizationMember { Id = Guid.NewGuid(), OwningOrganization = this.organization, User = this.member, Role = OrganizationMembershipRole.Administrator };
+            using var openRoleDialog = ReactiveCommand.Create<MemberRowViewModel>(_ => { });
+            this.changeRole.SetupGet(model => model.OpenCommand).Returns(openRoleDialog);
+
+            using var viewModel = this.CreateViewModel();
+            var entries = viewModel.Rows.Select(row => string.Join(", ", row.Actions.Select(action => action.Label))).ToList();
+            this.changeRole.SetupGet(model => model.Subject).Returns(viewModel.Rows[2]);
+            this.changed.OnNext(promoted);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(entries, Is.EqualTo(RowEntries));
+                Assert.That(viewModel.Rows.Select(row => row.Role), Is.EqualTo(new OrganizationMembershipRole?[] { OrganizationMembershipRole.Owner, OrganizationMembershipRole.Administrator, OrganizationMembershipRole.Administrator, null }));
+                Assert.That(viewModel.Rows[2].User, Is.SameAs(this.member));
+            }
+        }
+
+        [Test]
+        public async Task VerifyCopyEmailAsksTheViewToCopyTheEmailOfTheRow()
+        {
+            this.SetUpMembers([this.administrator]);
+            var copied = new List<string>();
+
+            using var viewModel = this.CreateViewModel();
+            using var handler = viewModel.CopyEmail.RegisterHandler(interaction =>
+            {
+                copied.Add(interaction.Input);
+                interaction.SetOutput(RxVoid.Default);
+            });
+            await viewModel.CopyEmailCommand.Execute(viewModel.Rows[0]).ToTask();
+
+            Assert.That(copied, Is.EqualTo(CopiedEmails));
+        }
+
         private void SetUpMembers(User[] members)
         {
             this.memberService.Setup(service => service.GetMembersAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<User>>(members));
@@ -149,7 +206,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private MembersViewModel CreateViewModel()
         {
-            return new MembersViewModel(this.context.Object, this.memberService.Object, () => this.invitations.Object, this.timeProvider, this.logger.Object);
+            return new MembersViewModel(this.context.Object, this.memberService.Object, () => this.invitations.Object, this.timeProvider, this.logger.Object, () => this.changeRole.Object);
         }
     }
 }

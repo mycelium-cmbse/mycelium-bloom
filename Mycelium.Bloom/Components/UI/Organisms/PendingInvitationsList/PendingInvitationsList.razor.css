@@ -75,3 +75,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.mb-pending-invitations ::deep .mb-pending-invitations__actions {
+    flex: none;
+    gap: var(--spacing-8);
+}
+
+.mb-pending-invitations ::deep .mb-pending-invitations__row-error {
+    color: var(--destructive);
+    font-size: var(--text-12);
+    line-height: var(--spacing-15);
+}
