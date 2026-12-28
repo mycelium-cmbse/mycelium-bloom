@@ -20,8 +20,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
     using Project = SysML2.NET.PSM.DTO.Project;
 
     /// <summary>
-    /// Defines the project opened in the workspace: read once from the address of the workspace by the page that shows it, and read
-    /// by every part of the workspace that names it, such as the breadcrumb of the header.
+    /// Owns the circuit-scoped project state for the address supplied by the workspace layout and read by the header.
     /// </summary>
     public interface IWorkspaceProjectViewModel : INotifyPropertyChanged
     {
@@ -47,8 +46,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         string OrganizationPath { get; }
 
         /// <summary>
-        /// Gets a value indicating whether the address names a project that does not exist or that the account may not open, so
-        /// that the page shows the not found page.
+        /// Gets a value indicating whether the layout should show the not found page because the project is missing or inaccessible.
         /// </summary>
         bool IsNotFound { get; }
 
@@ -59,12 +57,12 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         string LeavePath { get; }
 
         /// <summary>
-        /// Gets the command that opens the project named by the workspace address.
+        /// Gets the command that opens a changed workspace address and ignores repeats, including while the request is pending.
         /// </summary>
         ReactiveCommand<WorkspaceProjectAddress, RxVoid> Open { get; }
 
         /// <summary>
-        /// Forgets the opened project, when the page that opened it is removed.
+        /// Cancels the pending request and forgets the project and its address so the same address can be opened again.
         /// </summary>
         void Close();
     }

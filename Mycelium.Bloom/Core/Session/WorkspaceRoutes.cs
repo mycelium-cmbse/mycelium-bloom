@@ -38,9 +38,14 @@ namespace Mycelium.Bloom.Core.Session
         public const string ReturnOrganizationParameter = "returnOrganization";
 
         /// <summary>
+        /// The base-relative directory shared by workspace pages.
+        /// </summary>
+        internal const string WorkspacePath = "workspace/";
+
+        /// <summary>
         /// The route of the modelling workspace.
         /// </summary>
-        private const string ModelingPath = "workspace/modeling";
+        private const string ModelingPath = WorkspacePath + "modeling";
 
         /// <summary>
         /// The route of the start page, which opens a connection.

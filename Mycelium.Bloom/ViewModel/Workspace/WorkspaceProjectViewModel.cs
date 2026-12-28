@@ -26,10 +26,8 @@ namespace Mycelium.Bloom.ViewModel.Workspace
     using Project = SysML2.NET.PSM.DTO.Project;
 
     /// <summary>
-    /// Holds the project opened in the workspace, for the whole circuit, so that the page that opens it and the header that names
-    /// it share one reading. The project and the organization it was opened from are named by the address of the workspace, so
-    /// that a reload or a shared link opens them again; an organization that cannot be read only drops its crumb, because the
-    /// project stays the one the user opened.
+    /// Opens each distinct workspace address supplied by the layout and shares the resulting project with the header.
+    /// If the organization cannot be read, the project remains open without an organization breadcrumb.
     /// </summary>
     public sealed partial class WorkspaceProjectViewModel : DisposableViewModel, IWorkspaceProjectViewModel
     {
@@ -39,8 +37,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         private const string ErrorPath = "Error";
 
         /// <summary>
-        /// The error kept when the opening fails in a way the services do not report, so that the page shows the error page instead
-        /// of ending the circuit.
+        /// The error that lets the layout navigate to the error page after an unexpected opening failure.
         /// </summary>
         private static readonly Error OpenFailed = Error.Unexpected(ErrorCodes.Unavailable, "The project could not be opened.");
 
@@ -66,6 +63,11 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         private CancellationTokenSource opening;
 
         /// <summary>
+        /// The last address requested by the layout, retained until the workspace closes.
+        /// </summary>
+        private WorkspaceProjectAddress requestedAddress;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="WorkspaceProjectViewModel" /> class.
         /// </summary>
         /// <param name="sessionService">The session that reads the opened project from the server.</param>
@@ -86,7 +88,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
             this.Disposables.AddRange([
                 this.Open,
                 this.Open.ThrownExceptions.Subscribe(this.Fail),
-                Disposable.Create(() => this.opening?.Cancel())
+                Disposable.Create(this.Close)
             ]);
         }
 
@@ -128,8 +130,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Gets a value indicating whether the address names a project that does not exist or that the account may not open, so
-        /// that the page shows the not found page.
+        /// Gets a value indicating whether the layout should show the not found page because the project is missing or inaccessible.
         /// </summary>
         public bool IsNotFound
         {
@@ -148,16 +149,38 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Gets the command that opens the project named by the workspace address.
+        /// Gets the command that opens a changed workspace address and ignores repeats, including while the request is pending.
         /// </summary>
         public ReactiveCommand<WorkspaceProjectAddress, RxVoid> Open { get; }
 
         /// <summary>
-        /// Forgets the opened project and stops an opening still waiting for the server, when the page that opened it is removed.
+        /// Cancels the pending request and forgets the project and its address so the same address can be opened again.
         /// </summary>
-        public void Close()
+        public void Close() => this.ChangeAddress(null, null);
+
+        /// <summary>
+        /// Replaces the opening and clears its previous result before observers can react to the new address.
+        /// </summary>
+        /// <param name="address">The requested address, or <see langword="null" /> when leaving the workspace.</param>
+        /// <param name="request">The new opening's cancellation source, or <see langword="null" /> when closing.</param>
+        private void ChangeAddress(WorkspaceProjectAddress address, CancellationTokenSource request)
         {
-            this.opening?.Cancel();
+            var previous = this.opening;
+            this.opening = request;
+            this.requestedAddress = address;
+
+            using (this.DelayChangeNotifications())
+            {
+                this.ClearProject();
+                previous?.Cancel();
+            }
+        }
+
+        /// <summary>
+        /// Clears the previous result without forgetting the requested address.
+        /// </summary>
+        private void ClearProject()
+        {
             this.Project = null;
             this.Organization = null;
             this.OrganizationPath = null;
@@ -175,25 +198,28 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         /// <returns>The completion of the reading.</returns>
         private async Task OpenAsync(WorkspaceProjectAddress address, CancellationToken cancellationToken)
         {
-            this.Close();
+            if (address == this.requestedAddress)
+            {
+                return;
+            }
 
-            using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            this.opening = opening;
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
             try
             {
-                await this.ReadAsync(address, opening.Token);
+                this.ChangeAddress(address, request);
+                await this.ReadAsync(address, request.Token);
             }
             catch (Exception exception)
             {
-                if (!opening.IsCancellationRequested)
+                if (!request.IsCancellationRequested)
                 {
                     this.Fail(exception);
                 }
             }
             finally
             {
-                if (this.opening == opening)
+                if (this.opening == request)
                 {
                     this.opening = null;
                 }
@@ -201,14 +227,15 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Reads the project and the organization named by the address, as described by <see cref="OpenAsync" />. Each reading is
-        /// checked against the token, so that a page removed while the server answers leaves nothing behind on this ViewModel.
+        /// Reads the project and organization, checking for cancellation after each request before updating the shared state.
         /// </summary>
         /// <param name="address">The values of the workspace address.</param>
-        /// <param name="cancellationToken">The token that cancels the reading when the page is removed.</param>
+        /// <param name="cancellationToken">The token that cancels the request when the layout is disposed or a newer opening supersedes it.</param>
         /// <returns>The completion of the reading.</returns>
         private async Task ReadAsync(WorkspaceProjectAddress address, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (address?.Project is null)
             {
                 return;
@@ -233,11 +260,17 @@ namespace Mycelium.Bloom.ViewModel.Workspace
 
             if (project.IsError)
             {
-                this.Errors = project.Errors;
-                this.IsNotFound = project.FirstError.Type is ErrorType.NotFound or ErrorType.Forbidden;
-                this.LeavePath = this.IsNotFound ? null : ErrorPath;
+                using (this.DelayChangeNotifications())
+                {
+                    this.Errors = project.Errors;
+                    this.IsNotFound = project.FirstError.Type is ErrorType.NotFound or ErrorType.Forbidden;
+                    this.LeavePath = this.IsNotFound ? null : ErrorPath;
+                }
+
                 return;
             }
+
+            Organization organization = null;
 
             if (!string.IsNullOrWhiteSpace(organizationSlug))
             {
@@ -246,24 +279,32 @@ namespace Mycelium.Bloom.ViewModel.Workspace
 
                 if (!context.IsError)
                 {
-                    this.Organization = context.Value.Organization;
-                    this.OrganizationPath = OrganizationRoutes.GetOrganizationPath(organizationSlug, OrganizationSection.Overview);
+                    organization = context.Value.Organization;
                 }
             }
 
-            this.Project = project.Value;
+            using (this.DelayChangeNotifications())
+            {
+                this.Organization = organization;
+                this.OrganizationPath = organization is null ? null : OrganizationRoutes.GetOrganizationPath(organizationSlug, OrganizationSection.Overview);
+                this.Project = project.Value;
+            }
         }
 
         /// <summary>
-        /// Logs an unexpected failure of the opening and keeps it as an unavailable server, so that the page shows the error page.
+        /// Logs an unexpected opening failure and directs the layout to the error page.
         /// </summary>
         /// <param name="exception">The failure of the opening.</param>
         private void Fail(Exception exception)
         {
             this.LogOpeningFailure(exception);
-            this.Close();
-            this.Errors = [OpenFailed];
-            this.LeavePath = ErrorPath;
+
+            using (this.DelayChangeNotifications())
+            {
+                this.ClearProject();
+                this.Errors = [OpenFailed];
+                this.LeavePath = ErrorPath;
+            }
         }
 
         /// <summary>

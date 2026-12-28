@@ -10,8 +10,8 @@
 namespace Mycelium.Bloom.ViewModel.Workspace
 {
     /// <summary>
-    /// Holds the values of the workspace address that name the project to open, as the page reads them. The project stays text, so
-    /// that a malformed identifier reaches the not found page instead of being dropped before the ViewModel sees it.
+    /// Holds the project and organization that the workspace layout reads from the address.
+    /// The project identifier stays text so the ViewModel can distinguish a malformed identifier from an absent one.
     /// </summary>
     /// <param name="Project">The identifier of the project, or <see langword="null" /> when the address names none.</param>
     /// <param name="Organization">The slug of the organization the project was opened from, or <see langword="null" />.</param>

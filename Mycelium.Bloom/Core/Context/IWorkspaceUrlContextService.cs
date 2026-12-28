@@ -33,10 +33,13 @@ namespace Mycelium.Bloom.Core.Context
         string PrepareNavigationRequest(string uri);
 
         /// <summary>
-        /// Creates a destination URI from a canonical NavigationRail route and current shared selection.
+        /// Carries the current project, organization and selection between workspace pages unless the destination names its own project.
         /// </summary>
         /// <param name="canonicalHref">The canonical destination route.</param>
-        /// <returns>The destination URI containing only transferable selected-element context.</returns>
+        /// <returns>The destination with its own parameters and any transferable workspace context.</returns>
+        /// <exception cref="ArgumentNullException">The destination is <see langword="null" />.</exception>
+        /// <exception cref="ArgumentException">The destination is empty or whitespace.</exception>
+        /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
         string GetDestinationUri(string canonicalHref);
 
         /// <summary>Creates an absolute reopenable URL for the displayed canonical element without history metadata.</summary>
