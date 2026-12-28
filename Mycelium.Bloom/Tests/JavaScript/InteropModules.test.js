@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, before, beforeEach, test } from "node:test";
 
 import { JSDOM } from "jsdom";
+import { register as registerRail, dispose as disposeRail } from "../../Components/UI/Organisms/NavigationRail/NavigationRail.razor.js";
 import { create as createWorkspaceShell } from "../../Components/UI/Organisms/WorkspaceShell/WorkspaceShell.razor.js";
 
 import {
@@ -157,6 +158,83 @@ function createResizableShell({ deferRender = false } = {}) {
         }
     };
 }
+
+test("rail activation carries only the live address fields allowed by the canonical destination", () => {
+    const project = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
+    const next = "245110a5-7999-4836-ad9b-253b4c6ff6ce";
+    const canonical = "workspace/dashboard?mode=a%20b#top";
+    const root = document.createElement("nav");
+    root.dataset.workspacePath = "workspace/";
+    document.head.innerHTML = '<base href="/app/">';
+    root.innerHTML = `<a href="workspace/dashboard" data-canonical-href="${canonical}" data-project="project"
+        data-organization="organization" data-selection="selectedElement"><span></span></a><button disabled></button>`;
+    document.body.append(root);
+    const link = root.querySelector("a");
+    const child = root.querySelector("span");
+    const stale = `workspace/dashboard?project=${project}&organization=old&selectedElement=A`;
+    const activate = (query, expected, type = "click", modifiers = {}) => {
+        dom.reconfigure({ url: "https://bloom.test/app/Workspace/modeling?" + query });
+        link.href = stale;
+        const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, ...modifiers });
+        let atTarget;
+        child.addEventListener(type, e => {
+            atTarget = { href: link.getAttribute("href"), prevented: e.defaultPrevented };
+            e.preventDefault();
+        }, { once: true });
+        child.dispatchEvent(event);
+        assert.deepEqual(atTarget, { href: expected, prevented: false });
+    };
+
+    registerRail(root);
+    registerRail(root);
+    activate("selectedElement=B&inspectedElement=C&panel=x", "workspace/dashboard?mode=a%20b&selectedElement=B#top");
+    activate("", canonical);
+    const hex = "{0xc6c37643,0xe6fc,0x4ed1,{0x82,0xfb,0x31,0xab,0x57,0x71,0x5a,0xf3}}";
+    for (const id of [project.replaceAll("-", ""), `{${project}}`, `(${project})`, hex]) {
+        activate(`project=${id}`, `workspace/dashboard?mode=a%20b&project=${encodeURIComponent(id)}#top`);
+    }
+    activate(`project=${next}`, `workspace/dashboard?mode=a%20b&project=${next}#top`, "auxclick", { button: 1 });
+    activate(`PROJECT=${project}&organization=a%2Bb%20c&selectedElement=a%2Fb%3F%23%26`,
+        `workspace/dashboard?mode=a%20b&project=${project}&organization=a%2Bb%20c&selectedElement=a%2Fb%3F%23%26#top`, "click", { ctrlKey: true });
+    activate(`project=${next}&organization=x&organization=y`, `workspace/dashboard?mode=a%20b&project=${next}#top`, "contextmenu");
+    activate(`project=${project}&Project=${next}&organization=x&selectedElement=%20`, canonical);
+    activate("project=bad&organization=x&selectedElement=A&selectedElement=B", canonical);
+    activate("selectedElement=B&SelectedElement=B", "workspace/dashboard?mode=a%20b&selectedElement=B#top");
+
+    link.dataset.canonicalHref = "workspace/dashboard";
+    activate("selectedElement=B", "workspace/dashboard?selectedElement=B");
+
+    link.dataset.canonicalHref = "workspace/dashboard?selectedElement=explicit&organization=other";
+    delete link.dataset.selection;
+    delete link.dataset.organization;
+    activate(`project=${next}&organization=x&selectedElement=A`, link.dataset.canonicalHref + "&project=" + next);
+    disposeRail(root);
+    disposeRail(root);
+    activate("selectedElement=B", stale);
+});
+
+test("rail activation never transfers context across application boundaries or to unmarked controls", () => {
+    const root = document.createElement("nav");
+    root.dataset.workspacePath = "workspace/";
+    document.head.innerHTML = '<base href="/app/">';
+    root.innerHTML = `<a href="workspace/dashboard?project=old" data-canonical-href="workspace/dashboard"
+        data-project="project" data-selection="selectedElement"></a><a href="account"></a>`;
+    document.body.append(root);
+    const [link, account] = root.querySelectorAll("a");
+    registerRail(null);
+    disposeRail(null);
+    registerRail(root);
+    for (const path of ["account", "workspace/modeling", "app/account", "app/workspace/modeling"]) {
+        dom.reconfigure({ url: "https://bloom.test/" + path + "?selectedElement=B" });
+        link.dataset.canonicalHref = path === "app/workspace/modeling" ? "https://example.org/app/workspace/dashboard" : "workspace/dashboard";
+        link.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true }));
+        assert.equal(link.getAttribute("href"), link.dataset.canonicalHref);
+    }
+
+    account.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true }));
+    assert.equal(account.getAttribute("href"), "account");
+    disposeRail(root);
+});
 
 test('workspace right splitter bounds geometry without overwriting the preferred width', () => {
     const shell = createResizableShell();

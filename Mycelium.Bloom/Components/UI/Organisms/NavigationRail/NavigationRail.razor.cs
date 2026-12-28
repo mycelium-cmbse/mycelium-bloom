@@ -10,6 +10,9 @@
 namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
 {
     using Microsoft.AspNetCore.Components;
+    using Microsoft.AspNetCore.Components.Server;
+    using Microsoft.Extensions.Options;
+    using Microsoft.JSInterop;
 
     using Mycelium.Bloom.Components.Common;
     using Mycelium.Bloom.Components.UI.Common;
@@ -21,13 +24,18 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
     /// <summary>
     /// Presents data-driven application destinations from reactive navigation state.
     /// </summary>
-    public sealed partial class NavigationRail : BloomReactiveComponentBase<INavigationRailViewModel>
+    public sealed partial class NavigationRail : BloomReactiveComponentBase<INavigationRailViewModel>, IAsyncDisposable
     {
         /// <summary>
         /// Gets the available presentation modes in display order.
         /// </summary>
         private static readonly NavigationRailPresentationMode[] PresentationModes =
             Enum.GetValues<NavigationRailPresentationMode>();
+
+        /// <summary>
+        /// Cancels pending browser calls when the rail leaves the renderer.
+        /// </summary>
+        private readonly CancellationTokenSource lifetime = new();
 
         /// <summary>
         /// A value indicating whether the pointer is currently over this component instance.
@@ -45,12 +53,45 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         private bool isDisposed;
 
         /// <summary>
+        /// The navigation landmark that owns the delegated activation listeners.
+        /// </summary>
+        private ElementReference root;
+
+        /// <summary>
+        /// The single registration task shared by rendering and disposal.
+        /// </summary>
+        private Task initialization;
+
+        /// <summary>
+        /// The browser module owned by this rail.
+        /// </summary>
+        private IJSObjectReference module;
+
+        /// <summary>
         /// The persistent layout collapse state most recently reported to the owning composition.
         /// </summary>
         private bool? reportedCollapsedState;
 
         /// <summary>
-        /// Gets or sets the layout-owned URL context used only to derive rendered destination URIs.
+        /// Gets or sets the runtime for the rail-local activation listeners.
+        /// </summary>
+        [Inject]
+        private IJSRuntime JsRuntime { get; set; }
+
+        /// <summary>
+        /// Gets or sets the circuit timeout that explicit interop cancellation tokens otherwise replace.
+        /// </summary>
+        [Inject]
+        private IOptions<CircuitOptions> CircuitOptions { get; set; }
+
+        /// <summary>
+        /// Gets or sets the logger for interrupted browser interactions.
+        /// </summary>
+        [Inject]
+        private ILogger<NavigationRail> Logger { get; set; }
+
+        /// <summary>
+        /// Gets or sets the layout-owned URL context for rendering and activation.
         /// </summary>
         [CascadingParameter]
         private IWorkspaceUrlContextService UrlContextService { get; set; }
@@ -107,10 +148,50 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         [Parameter]
         public EventCallback<bool> LayoutCollapsedChanged { get; set; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Releases the rail listeners and module after any pending registration finishes.
+        /// </summary>
+        /// <returns>The asynchronous cleanup operation.</returns>
+        /// <exception cref="TimeoutException">A pending browser call exceeded the circuit timeout before teardown.</exception>
+        public async ValueTask DisposeAsync()
+        {
+            var pending = this.initialization;
+            var owned = this.module;
+            this.initialization = null;
+            this.module = null;
+            this.Dispose();
+
+            try
+            {
+                if (pending is not null)
+                {
+                    await pending;
+                }
+            }
+            finally
+            {
+                if (owned is not null)
+                {
+                    await this.ReleaseLinksAsync(owned);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Registers workspace link activation and reports layout width changes.
+        /// </summary>
+        /// <param name="firstRender">Whether this is the first completed render.</param>
+        /// <returns>The registration and layout notification operation.</returns>
+        /// <exception cref="TimeoutException">A browser call exceeded the circuit timeout during initialization.</exception>
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
             await base.OnAfterRenderAsync(firstRender);
+
+            if (!this.isDisposed && this.UrlContextService is not null && this.ViewModel is not null)
+            {
+                this.initialization ??= this.RegisterLinksAsync();
+                await this.initialization;
+            }
 
             if (this.isDisposed
                 || this.ViewModel is null
@@ -144,6 +225,12 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
             }
 
             this.isDisposed = true;
+
+            if (disposing)
+            {
+                this.lifetime.Cancel();
+                this.lifetime.Dispose();
+            }
 
             base.Dispose(disposing);
         }
@@ -203,6 +290,77 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
             return string.IsNullOrWhiteSpace(item.Href) || this.UrlContextService is null
                 ? item.Href
                 : this.UrlContextService.GetDestinationUri(item.Href);
+        }
+
+        /// <summary>
+        /// Gets the query keys the destination can receive from the browser address.
+        /// </summary>
+        /// <param name="item">The canonical navigation destination.</param>
+        /// <returns>The allowed keys, or none for disabled and non-workspace links.</returns>
+        private (string Project, string Organization, string Selection) GetTransferableParameters(NavigationRailItem item) =>
+            string.IsNullOrWhiteSpace(item.Href) || this.UrlContextService is null ? default : this.UrlContextService.GetTransferableParameters(item.Href);
+
+        /// <summary>
+        /// Attaches capture listeners before Blazor or the browser follows a workspace anchor.
+        /// </summary>
+        /// <returns>The import and registration operation.</returns>
+        /// <exception cref="TimeoutException">A browser call exceeded the circuit's configured timeout.</exception>
+        private async Task RegisterLinksAsync()
+        {
+            var timeout = this.CircuitOptions.Value.JSInteropDefaultCallTimeout;
+            using var deadline = new CancellationTokenSource(timeout);
+            using var calls = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token, deadline.Token);
+
+            try
+            {
+                var imported = await this.JsRuntime.InvokeAsync<IJSObjectReference>("import", calls.Token, "./Components/UI/Organisms/NavigationRail/NavigationRail.razor.js");
+
+                if (imported is null)
+                {
+                    return;
+                }
+
+                if (this.isDisposed)
+                {
+                    await imported.DisposeAsync();
+                    return;
+                }
+
+                this.module = imported;
+                deadline.CancelAfter(timeout);
+                await imported.InvokeVoidAsync("register", calls.Token, this.root);
+            }
+            catch (OperationCanceledException exception) when (exception.CancellationToken == calls.Token && calls.IsCancellationRequested)
+            {
+                if (deadline.IsCancellationRequested)
+                {
+                    throw new TimeoutException("Navigation rail initialization timed out.", exception);
+                }
+            }
+            catch (JSDisconnectedException exception)
+            {
+                this.Logger.LogDebug(exception, "The circuit disconnected before rail activation was registered.");
+            }
+        }
+
+        /// <summary>
+        /// Detaches listeners even when registration completed without an acknowledgement.
+        /// </summary>
+        /// <param name="owned">The module on which registration started.</param>
+        /// <returns>The listener and module cleanup operation.</returns>
+        private async Task ReleaseLinksAsync(IJSObjectReference owned)
+        {
+            try
+            {
+                await using (owned)
+                {
+                    await owned.InvokeVoidAsync("dispose", this.root);
+                }
+            }
+            catch (Exception exception) when (exception is JSDisconnectedException or ObjectDisposedException)
+            {
+                this.Logger.LogDebug(exception, "The browser was unavailable during rail cleanup.");
+            }
         }
 
         /// <summary>

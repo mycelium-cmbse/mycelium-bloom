@@ -225,19 +225,26 @@ namespace Mycelium.Bloom.Tests.Components.Routing
             navigation.NavigateTo($"workspace/{start}?{query}");
 
             using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
-            var link = routes.Find($"a[href^='workspace/{destination}']").GetAttribute("href");
+            var layout = routes.FindComponent<WorkspaceLayout>().Instance;
+            var anchor = routes.Find($"a[href^='workspace/{destination}']");
+            var link = anchor.GetAttribute("href");
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(model.Project, Is.SameAs(opened));
                 Assert.That(model.Organization?.Name, Is.EqualTo(organization is null ? null : "Orbital Systems"));
                 Assert.That(link, Is.EqualTo($"workspace/{destination}?{query}"));
+                Assert.That(anchor.GetAttribute("data-canonical-href"), Is.EqualTo($"workspace/{destination}"));
+                Assert.That(anchor.GetAttribute("data-project"), Is.EqualTo("project"));
+                Assert.That(anchor.GetAttribute("data-organization"), Is.EqualTo("organization"));
+                Assert.That(anchor.GetAttribute("data-selection"), Is.EqualTo("selectedElement"));
             }
 
             await routes.InvokeAsync(() => navigation.NavigateTo(link));
 
             using (Assert.EnterMultipleScope())
             {
+                Assert.That(routes.FindComponent<WorkspaceLayout>().Instance, Is.SameAs(layout));
                 Assert.That(routes.Find($"a[href^='workspace/{start}']").GetAttribute("href"), Is.EqualTo($"workspace/{start}?{query}"));
                 Assert.That(model.Project, Is.SameAs(opened));
                 session.Verify(service => service.GetProjectAsync(opened.Id, It.IsAny<CancellationToken>()), Times.Once);

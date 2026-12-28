@@ -9,13 +9,16 @@
 
 @using BlazorBlueprint.Icons.Lucide.Components
 @using BlazorBlueprint.Primitives
+@using Mycelium.Bloom.Core.Session
 @using Mycelium.Bloom.ViewModel.NavigationRail
 
 @inherits BloomReactiveComponentBase<INavigationRailViewModel>
 
 @if (this.ViewModel is { } viewModel)
 {
-    <nav @attributes="this.AdditionalAttributes"
+    <nav @ref="this.root"
+         @attributes="this.AdditionalAttributes"
+         data-workspace-path="@WorkspaceRoutes.WorkspacePath"
          class="@(this.GetCssClass())"
          aria-label="@(this.AriaLabel)"
          data-collapsed="@(this.IsVisuallyCollapsed ? "true" : "false")"
@@ -27,6 +30,7 @@
             @for (var itemIndex = 0; itemIndex < viewModel.NavigationItems.Count; itemIndex++)
             {
                 var item = viewModel.NavigationItems[itemIndex];
+                var keys = this.GetTransferableParameters(item);
 
                 @if (this.StartsNewGroup(itemIndex))
                 {
@@ -57,6 +61,10 @@
                               Size="BlazorBlueprint.Components.ButtonSize.IconSmall"
                               Class="@(this.GetItemCssClass(item))"
                               Href="@(this.GetDestinationHref(item))"
+                              data-canonical-href="@(keys.Project is null ? null : item.Href)"
+                              data-project="@keys.Project"
+                              data-organization="@keys.Organization"
+                              data-selection="@keys.Selection"
                               Disabled="@(string.IsNullOrWhiteSpace(item.Href))"
                               AriaLabel="@(item.Label)"
                               title="@(this.GetItemTitle(item))"

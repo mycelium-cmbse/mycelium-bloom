@@ -42,6 +42,16 @@ namespace Mycelium.Bloom.Core.Context
         /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
         string GetDestinationUri(string canonicalHref);
 
+        /// <summary>
+        /// Identifies the workspace query keys the canonical destination can inherit at activation.
+        /// </summary>
+        /// <param name="canonicalHref">The original route without inherited context.</param>
+        /// <returns>The allowed parameter names, with null for each parameter the destination cannot inherit.</returns>
+        /// <exception cref="ArgumentNullException">The destination is <see langword="null" />.</exception>
+        /// <exception cref="ArgumentException">The destination is empty or whitespace.</exception>
+        /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
+        (string Project, string Organization, string Selection) GetTransferableParameters(string canonicalHref);
+
         /// <summary>Creates an absolute reopenable URL for the displayed canonical element without history metadata.</summary>
         /// <param name="element">The canonical element currently displayed in Properties.</param>
         /// <returns>The canonical absolute URI, or <see langword="null" /> when unavailable.</returns>
