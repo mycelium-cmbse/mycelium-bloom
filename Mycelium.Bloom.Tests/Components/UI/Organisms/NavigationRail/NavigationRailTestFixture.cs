@@ -260,7 +260,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
             module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("register", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
                 .Callback<string, CancellationToken, object[]>((_, cancellation, _) => token = cancellation)
                 .Returns(new ValueTask<IJSVoidResult>(registration.Task));
-            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>())).Returns(ValueTask.FromResult<IJSVoidResult>(null));
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>())).ReturnsAsync((IJSVoidResult)null);
             module.Setup(reference => reference.DisposeAsync()).Returns(ValueTask.CompletedTask);
             using var viewModel = CreateViewModel();
             var (rail, _) = RenderPendingRail(context, viewModel, Task.FromResult(module.Object));
