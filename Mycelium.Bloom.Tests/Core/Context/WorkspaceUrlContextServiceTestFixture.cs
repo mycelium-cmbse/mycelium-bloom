@@ -593,7 +593,14 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
             using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, Mock.Of<ILogger<WorkspaceUrlContextService>>());
 
-            Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{selection}"));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => service.GetDestinationUri(null), Throws.TypeOf<ArgumentNullException>());
+                Assert.That(() => service.GetDestinationUri(string.Empty), Throws.TypeOf<ArgumentException>());
+                Assert.That(() => service.GetDestinationUri("   "), Throws.TypeOf<ArgumentException>());
+                Assert.That(() => service.GetDestinationUri("https://[invalid"), Throws.TypeOf<UriFormatException>());
+                Assert.That(service.GetDestinationUri(dashboard), Is.EqualTo($"{dashboard}?{selection}"));
+            }
 
             navigation.NavigateTo($"workspace/modeling?{project}&{organization}&panel=discard#old");
 

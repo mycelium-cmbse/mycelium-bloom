@@ -225,7 +225,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(opened, Is.EqualTo(new[] { expected }));
+                Assert.That(opened, Is.EqualTo([expected]));
                 Assert.That(link, Is.EqualTo($"workspace/{destination}?{query}"));
             }
 
@@ -240,35 +240,6 @@ namespace Mycelium.Bloom.Tests.Components.Routing
 
             await this.DisposeComponentsAsync();
             model.Verify(value => value.Close(), Times.Once);
-        }
-
-        [Test]
-        public async Task VerifySupersededOpeningCannotRedirectTheNewProject()
-        {
-            const string first = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
-            const string second = "project=245110a5-7999-4836-ad9b-253b4c6ff6ce";
-            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var open = ReactiveCommand.CreateFromTask<WorkspaceProjectAddress>(address => address.Project == first ? pending.Task : Task.CompletedTask);
-            var model = new Mock<IWorkspaceProjectViewModel>();
-            model.SetupGet(value => value.Open).Returns(open);
-            this.Services.AddSingleton(model.Object);
-            var navigation = this.Services.GetRequiredService<NavigationManager>();
-            navigation.NavigateTo($"workspace/dashboard?project={first}&organization=orbital-systems");
-
-            using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
-            var layout = routes.FindComponent<WorkspaceLayout>();
-            await routes.InvokeAsync(() => navigation.NavigateTo($"workspace/dashboard?{second}"));
-            var renders = layout.RenderCount;
-            model.SetupGet(value => value.LeavePath).Returns("Error");
-
-            pending.SetResult();
-            await layout.WaitForStateAsync(() => layout.RenderCount > renders);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(navigation.Uri, Does.EndWith($"workspace/dashboard?{second}"));
-                Assert.That(routes.Find("a[aria-label='Modelling']").GetAttribute("href"), Is.EqualTo($"workspace/modeling?{second}"));
-            }
         }
 
         [Test]

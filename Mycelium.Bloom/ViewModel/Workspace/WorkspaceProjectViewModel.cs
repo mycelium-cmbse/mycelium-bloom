@@ -26,10 +26,8 @@ namespace Mycelium.Bloom.ViewModel.Workspace
     using Project = SysML2.NET.PSM.DTO.Project;
 
     /// <summary>
-    /// Holds the project opened in the workspace, for the whole circuit, so that the page that opens it and the header that names
-    /// it share one reading. The project and the organization it was opened from are named by the address of the workspace, so
-    /// that a reload or a shared link opens them again; an organization that cannot be read only drops its crumb, because the
-    /// project stays the one the user opened.
+    /// Holds the project that the workspace layout opens from the address so the header can display it without a second request.
+    /// If the organization cannot be read, the project remains open without an organization breadcrumb.
     /// </summary>
     public sealed partial class WorkspaceProjectViewModel : DisposableViewModel, IWorkspaceProjectViewModel
     {
@@ -39,8 +37,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         private const string ErrorPath = "Error";
 
         /// <summary>
-        /// The error kept when the opening fails in a way the services do not report, so that the page shows the error page instead
-        /// of ending the circuit.
+        /// The error that lets the layout navigate to the error page after an unexpected opening failure.
         /// </summary>
         private static readonly Error OpenFailed = Error.Unexpected(ErrorCodes.Unavailable, "The project could not be opened.");
 
@@ -128,8 +125,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Gets a value indicating whether the address names a project that does not exist or that the account may not open, so
-        /// that the page shows the not found page.
+        /// Gets a value indicating whether the layout should show the not found page because the project is missing or inaccessible.
         /// </summary>
         public bool IsNotFound
         {
@@ -153,7 +149,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         public ReactiveCommand<WorkspaceProjectAddress, RxVoid> Open { get; }
 
         /// <summary>
-        /// Forgets the opened project and stops an opening still waiting for the server, when the page that opened it is removed.
+        /// Cancels any pending opening and clears the project when the workspace layout is disposed or another opening begins.
         /// </summary>
         public void Close()
         {
@@ -201,11 +197,10 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Reads the project and the organization named by the address, as described by <see cref="OpenAsync" />. Each reading is
-        /// checked against the token, so that a page removed while the server answers leaves nothing behind on this ViewModel.
+        /// Reads the project and organization, checking for cancellation after each request before updating the shared state.
         /// </summary>
         /// <param name="address">The values of the workspace address.</param>
-        /// <param name="cancellationToken">The token that cancels the reading when the page is removed.</param>
+        /// <param name="cancellationToken">The token that cancels the request when the layout is disposed or a newer opening supersedes it.</param>
         /// <returns>The completion of the reading.</returns>
         private async Task ReadAsync(WorkspaceProjectAddress address, CancellationToken cancellationToken)
         {
@@ -255,7 +250,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         }
 
         /// <summary>
-        /// Logs an unexpected failure of the opening and keeps it as an unavailable server, so that the page shows the error page.
+        /// Logs an unexpected opening failure and directs the layout to the error page.
         /// </summary>
         /// <param name="exception">The failure of the opening.</param>
         private void Fail(Exception exception)
