@@ -118,7 +118,8 @@ namespace Mycelium.Bloom.ViewModel
         /// <summary>
         /// Gets a value indicating whether a request runs.
         /// </summary>
-        public bool IsBusy => this.isBusy.Value;
+        /// <exception cref="InvalidOperationException">Thrown when the derived dialog did not call <see cref="InitializeCommands" />.</exception>
+        public bool IsBusy => Initialized(this.isBusy).Value;
 
         /// <summary>
         /// Gets why the last request was refused or failed, or an empty list.
@@ -137,12 +138,14 @@ namespace Mycelium.Bloom.ViewModel
         /// <summary>
         /// Gets a value indicating whether the form can be sent now.
         /// </summary>
-        public bool CanSubmit => this.canSubmit.Value;
+        /// <exception cref="InvalidOperationException">Thrown when the derived dialog did not call <see cref="InitializeCommands" />.</exception>
+        public bool CanSubmit => Initialized(this.canSubmit).Value;
 
         /// <summary>
         /// Gets a value indicating whether the dialog can be closed now.
         /// </summary>
-        public bool CanClose => this.canClose.Value;
+        /// <exception cref="InvalidOperationException">Thrown when the derived dialog did not call <see cref="InitializeCommands" />.</exception>
+        public bool CanClose => Initialized(this.canClose).Value;
 
         /// <summary>
         /// Gets the command that sends the form.
@@ -176,6 +179,18 @@ namespace Mycelium.Bloom.ViewModel
             this.canClose = this.CloseCommand.CanExecute.ToProperty(this, viewModel => viewModel.CanClose, scheduler: ImmediateSequencer.Instance);
             this.Disposables.AddRange([this.SubmitCommand, this.isBusy, this.canSubmit, this.CloseCommand, this.canClose]);
             this.LogFailuresOf(this.SubmitCommand, this.CloseCommand);
+        }
+
+        /// <summary>
+        /// Gives a state derived from the commands, or names the missing call to <see cref="InitializeCommands" /> instead of
+        /// failing with a <see cref="NullReferenceException" /> at the first binding.
+        /// </summary>
+        /// <param name="helper">The state derived from the commands.</param>
+        /// <returns>The state.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the derived dialog did not call <see cref="InitializeCommands" />.</exception>
+        private static ObservableAsPropertyHelper<bool> Initialized(ObservableAsPropertyHelper<bool> helper)
+        {
+            return helper ?? throw new InvalidOperationException($"{nameof(InitializeCommands)} must be called last by the constructor of the dialog.");
         }
 
         /// <summary>

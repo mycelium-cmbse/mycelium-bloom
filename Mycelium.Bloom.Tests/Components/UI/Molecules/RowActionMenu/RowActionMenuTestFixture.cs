@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.RowActionMenu
 {
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reactive.Subjects;
     using System.Threading.Tasks;
 
     using Bunit;
@@ -70,6 +71,36 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.RowActionMenu
                 Assert.That(component.Find("button").GetAttribute("aria-label"), Is.EqualTo("Actions for Aurora"));
                 Assert.That(archived, Is.EqualTo(AuroraOnly));
                 Assert.That(deleted, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task VerifyEntryFollowsTheEnableRuleOfItsCommand()
+        {
+            var archived = new List<string>();
+            using var idle = new BehaviorSubject<bool>(false);
+            using var command = ReactiveCommand.Create<string>(archived.Add, idle);
+            RowAction<string>[] actions = [new("Archive", true, false, command)];
+
+            var component = this.context.Render<RowActionMenu<string>>(parameters => parameters
+                .Add(menu => menu.Row, "Aurora")
+                .Add(menu => menu.Actions, actions)
+                .Add(menu => menu.TriggerAriaLabel, "Actions for Aurora"));
+            var menu = component.FindComponent<ActionMenuComponent>();
+            var disabledWhileBusy = menu.Instance.Items[0].Disabled;
+            await component.InvokeAsync(() => menu.Instance.ItemSelected.InvokeAsync(menu.Instance.Items[0]));
+            var archivedWhileBusy = archived.Count;
+
+            await component.InvokeAsync(() => idle.OnNext(true));
+            component.WaitForAssertion(() => Assert.That(component.FindComponent<ActionMenuComponent>().Instance.Items[0].Disabled, Is.False));
+            menu = component.FindComponent<ActionMenuComponent>();
+            await component.InvokeAsync(() => menu.Instance.ItemSelected.InvokeAsync(menu.Instance.Items[0]));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(disabledWhileBusy, Is.True);
+                Assert.That(archivedWhileBusy, Is.Zero);
+                Assert.That(archived, Is.EqualTo(AuroraOnly));
             }
         }
     }

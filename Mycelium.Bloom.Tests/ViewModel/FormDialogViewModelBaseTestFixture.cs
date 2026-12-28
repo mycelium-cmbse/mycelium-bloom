@@ -38,6 +38,19 @@ namespace Mycelium.Bloom.Tests.ViewModel
         }
 
         [Test]
+        public void VerifyAMissingInitializationIsNamed()
+        {
+            using var viewModel = new TestFormDialogViewModel(this.logger.Object, (name, _) => Task.FromResult<ErrorOr<string>>(name), initializeCommands: false);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => viewModel.IsBusy, Throws.InvalidOperationException.With.Message.Contains("InitializeCommands"));
+                Assert.That(() => viewModel.CanSubmit, Throws.InvalidOperationException);
+                Assert.That(() => viewModel.CanClose, Throws.InvalidOperationException);
+            }
+        }
+
+        [Test]
         public async Task VerifyOpeningResetsTheFormAndASuccessPublishesTheResultAndCloses()
         {
             var published = new List<string>();

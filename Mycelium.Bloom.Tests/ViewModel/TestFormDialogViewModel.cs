@@ -30,14 +30,17 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
         private readonly ObservableAsPropertyHelper<Error?> nameError;
 
-        public TestFormDialogViewModel(ILogger logger, Func<string, CancellationToken, Task<ErrorOr<string>>> send)
+        public TestFormDialogViewModel(ILogger logger, Func<string, CancellationToken, Task<ErrorOr<string>>> send, bool initializeCommands = true)
             : base(logger, "rename")
         {
             this.send = send;
             this.nameError = this.FieldError("name", this.WhenAnyValue(viewModel => viewModel.Name)).ToProperty(this, viewModel => viewModel.NameError, scheduler: ImmediateSequencer.Instance);
             this.OpenEmptyCommand = this.CreateOpenCommand();
             this.Disposables.Add(this.nameError);
-            this.InitializeCommands(this.WhenAnyValue(viewModel => viewModel.Name, name => !string.IsNullOrWhiteSpace(name)));
+            if (initializeCommands)
+            {
+                this.InitializeCommands(this.WhenAnyValue(viewModel => viewModel.Name, name => !string.IsNullOrWhiteSpace(name)));
+            }
         }
 
         public string Name
