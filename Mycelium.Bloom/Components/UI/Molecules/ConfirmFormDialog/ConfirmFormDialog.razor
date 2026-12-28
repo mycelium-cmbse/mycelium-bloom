@@ -11,6 +11,7 @@
 
 <ConfirmDialog IsOpen="@(this.ViewModel.IsOpen)"
                IsOpenChanged="this.HandleOpenChangedAsync"
+               FocusReturnTarget="@(this.FocusReturnTarget)"
                Title="@(this.Title)"
                Description="@(this.Description)"
                ConfirmText="@(this.ConfirmText)"

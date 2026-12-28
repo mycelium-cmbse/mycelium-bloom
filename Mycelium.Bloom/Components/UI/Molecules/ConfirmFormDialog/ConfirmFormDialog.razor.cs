@@ -38,5 +38,12 @@ namespace Mycelium.Bloom.Components.UI.Molecules.ConfirmFormDialog
         /// </summary>
         [Parameter]
         public ConfirmDialogVariant Variant { get; set; } = ConfirmDialogVariant.Default;
+
+        /// <summary>
+        /// Gets or sets the element that takes the focus back when the dialog closes, such as the list the row belongs to, which
+        /// stays when the row itself is removed.
+        /// </summary>
+        [Parameter]
+        public ElementReference? FocusReturnTarget { get; set; }
     }
 }
