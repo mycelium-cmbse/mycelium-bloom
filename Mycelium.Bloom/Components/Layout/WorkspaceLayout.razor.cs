@@ -43,11 +43,6 @@ namespace Mycelium.Bloom.Components.Layout
         private readonly CancellationTokenSource closing = new();
 
         /// <summary>
-        /// Identifies the latest opening so superseded requests cannot redirect the workspace.
-        /// </summary>
-        private WorkspaceProjectAddress openedAddress;
-
-        /// <summary>
         /// A value indicating whether the shell currently reserves the collapsed navigation width.
         /// </summary>
         private bool isNavigationCollapsed = true;
@@ -210,6 +205,14 @@ namespace Mycelium.Bloom.Components.Layout
                 this.UrlContextService = urlContextService;
                 this.ObserveUrlContext();
 
+                this.urlContextSubscriptions.Add(this.ProjectViewModel
+                    .WhenAnyValue(model => model.IsNotFound, model => model.LeavePath)
+                    .DistinctUntilChanged()
+                    .Skip(1)
+                    .Select(decision => Observable.FromAsync(token => this.ApplyProjectNavigationAsync(decision, token)))
+                    .Switch()
+                    .Subscribe(_ => { }, exception => this.Logger.LogError(exception, "Workspace project navigation failed.")));
+
                 this.urlContextSubscriptions.Add(this.LayoutState
                     .WhenAnyValue(state => state.PropertiesCollapsed, state => state.PropertiesWidth)
                     .Skip(1)
@@ -243,43 +246,11 @@ namespace Mycelium.Bloom.Components.Layout
         }
 
         /// <summary>
-        /// Opens the project only when its address changes, independently of the active workspace page and selection.
+        /// Supplies the current workspace address to the scoped project ViewModel.
         /// </summary>
         /// <returns>The completion of the opening.</returns>
-        protected override async Task OnParametersSetAsync()
-        {
-            var address = new WorkspaceProjectAddress(this.Project, this.Organization);
-
-            if (address == this.openedAddress)
-            {
-                return;
-            }
-
-            this.openedAddress = address;
-
-            try
-            {
-                await this.ProjectViewModel.Open.Execute(address).ToTask(this.closing.Token);
-            }
-            catch (OperationCanceledException) when (this.closing.IsCancellationRequested)
-            {
-                return;
-            }
-
-            if (this.isDisposed || !ReferenceEquals(this.openedAddress, address))
-            {
-                return;
-            }
-
-            if (this.ProjectViewModel.IsNotFound)
-            {
-                this.NavigationManager.NotFound();
-            }
-            else if (this.ProjectViewModel.LeavePath is { } leavePath)
-            {
-                this.NavigationManager.NavigateTo(leavePath, replace: true);
-            }
-        }
+        protected override Task OnParametersSetAsync() =>
+            this.ProjectViewModel.Open.Execute(new WorkspaceProjectAddress(this.Project, this.Organization)).ToTask(this.closing.Token);
 
         /// <summary>
         /// Closes the project and releases the navigation state owned by this layout instance.
@@ -292,10 +263,10 @@ namespace Mycelium.Bloom.Components.Layout
             }
 
             this.isDisposed = true;
+            this.urlContextSubscriptions.Dispose();
             this.closing.Cancel();
             this.closing.Dispose();
             this.ProjectViewModel.Close();
-            this.urlContextSubscriptions.Dispose();
             this.UrlContextService?.Dispose();
             this.NavigationViewModel?.Dispose();
         }
@@ -334,6 +305,32 @@ namespace Mycelium.Bloom.Components.Layout
                         exception => this.Logger.LogError(
                             exception,
                             "Workspace URL navigation stopped unexpectedly.")));
+        }
+
+        /// <summary>
+        /// Applies the current project navigation decision on the renderer unless a newer result or reset has superseded it.
+        /// </summary>
+        /// <param name="decision">The navigation state published by the project ViewModel.</param>
+        /// <param name="cancellationToken">Cancels queued navigation when the result changes or the layout is disposed.</param>
+        /// <returns>The completion of the renderer dispatch.</returns>
+        private Task ApplyProjectNavigationAsync((bool IsNotFound, string LeavePath) decision, CancellationToken cancellationToken)
+        {
+            return this.InvokeAsync(() =>
+            {
+                if (this.isDisposed || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (decision.IsNotFound)
+                {
+                    this.NavigationManager.NotFound();
+                }
+                else if (decision.LeavePath is { } leavePath)
+                {
+                    this.NavigationManager.NavigateTo(leavePath, replace: true);
+                }
+            });
         }
 
         /// <summary>

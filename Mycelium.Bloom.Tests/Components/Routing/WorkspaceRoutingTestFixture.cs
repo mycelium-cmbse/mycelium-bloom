@@ -22,6 +22,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
     using Microsoft.AspNetCore.Components;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Logging.Abstractions;
+    using Microsoft.Extensions.Logging.Testing;
     using Microsoft.Extensions.Options;
 
     using Moq;
@@ -32,9 +33,11 @@ namespace Mycelium.Bloom.Tests.Components.Routing
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Core.Presentation;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Extensions;
+    using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
@@ -45,6 +48,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
     using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
     using Mycelium.SDK;
+    using Mycelium.SDK.REST;
 
     using ReactiveUI;
     using ReactiveUI.Primitives;
@@ -56,6 +60,8 @@ namespace Mycelium.Bloom.Tests.Components.Routing
     using DetailsPanelComponent = Mycelium.Bloom.Components.UI.Organisms.DetailsPanel.DetailsPanel;
     using EditorWorkspaceComponent = Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace.EditorWorkspace;
     using NavigationRailComponent = Mycelium.Bloom.Components.UI.Organisms.NavigationRail.NavigationRail;
+    using Organization = Mycelium.SDK.POCO.Organization;
+    using Project = SysML2.NET.PSM.DTO.Project;
     using ProjectBrowserComponent = Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser.ProjectBrowser;
     using StatusBarComponent = Mycelium.Bloom.Components.UI.Organisms.StatusBar.StatusBar;
     using WorkspaceShellComponent = Mycelium.Bloom.Components.UI.Organisms.WorkspaceShell.WorkspaceShell;
@@ -206,26 +212,25 @@ namespace Mycelium.Bloom.Tests.Components.Routing
         {
             const string project = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
             var query = organization is null ? $"project={project}" : $"project={project}&organization={organization}";
-            var opened = new List<WorkspaceProjectAddress>();
-            using var open = ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(address =>
-            {
-                opened.Add(address);
-                return RxVoid.Default;
-            });
-            var model = new Mock<IWorkspaceProjectViewModel>();
-            model.SetupGet(value => value.Open).Returns(open);
-            this.Services.AddSingleton(model.Object);
+            var opened = new Project { Id = Guid.Parse(project), Name = "Orbital Explorer" };
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            session.SetupGet(service => service.ServerAddress).Returns(new Uri("https://fabric.example.org"));
+            session.Setup(service => service.GetProjectAsync(opened.Id, It.IsAny<CancellationToken>())).ReturnsAsync(opened);
+            var organizations = new Mock<IOrganizationContextService>(MockBehavior.Strict);
+            organizations.Setup(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OrganizationContext(null, new Organization { Name = "Orbital Systems" }, null));
+            using var model = new WorkspaceProjectViewModel(session.Object, organizations.Object, new FakeLogger<WorkspaceProjectViewModel>());
+            this.Services.AddSingleton<IWorkspaceProjectViewModel>(model);
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo($"workspace/{start}?{query}");
 
             using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
             var link = routes.Find($"a[href^='workspace/{destination}']").GetAttribute("href");
 
-            var expected = new WorkspaceProjectAddress(project, organization);
-
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(opened, Is.EqualTo([expected]));
+                Assert.That(model.Project, Is.SameAs(opened));
+                Assert.That(model.Organization?.Name, Is.EqualTo(organization is null ? null : "Orbital Systems"));
                 Assert.That(link, Is.EqualTo($"workspace/{destination}?{query}"));
             }
 
@@ -234,12 +239,24 @@ namespace Mycelium.Bloom.Tests.Components.Routing
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(routes.Find($"a[href^='workspace/{start}']").GetAttribute("href"), Is.EqualTo($"workspace/{start}?{query}"));
-                Assert.That(opened, Has.Count.EqualTo(1));
-                model.Verify(value => value.Close(), Times.Never);
+                Assert.That(model.Project, Is.SameAs(opened));
+                session.Verify(service => service.GetProjectAsync(opened.Id, It.IsAny<CancellationToken>()), Times.Once);
+            }
+
+            var element = new Namespace { ElementId = "selected" };
+            this.elementIdResolver.Setup(resolver => resolver.ResolveAsync("selected", It.IsAny<CancellationToken>())).ReturnsAsync(element);
+
+            await routes.InvokeAsync(() => navigation.NavigateTo($"{link}&selectedElement=selected"));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.context.SelectedElement, Is.SameAs(element));
+                Assert.That(model.Project, Is.SameAs(opened));
+                session.Verify(service => service.GetProjectAsync(opened.Id, It.IsAny<CancellationToken>()), Times.Once);
             }
 
             await this.DisposeComponentsAsync();
-            model.Verify(value => value.Close(), Times.Once);
+            Assert.That(model.Project, Is.Null);
         }
 
         [Test]

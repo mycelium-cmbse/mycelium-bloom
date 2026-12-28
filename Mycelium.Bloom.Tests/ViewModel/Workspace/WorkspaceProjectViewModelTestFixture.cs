@@ -17,6 +17,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
     using ErrorOr;
 
     using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Testing;
 
     using Moq;
 
@@ -36,7 +37,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
 
         private Mock<IOrganizationContextService> organizationService;
 
-        private Mock<ILogger<WorkspaceProjectViewModel>> logger;
+        private FakeLogger<WorkspaceProjectViewModel> logger;
 
         private Project project;
 
@@ -47,8 +48,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
         [SetUp]
         public void SetUp()
         {
-            this.project = new Project { Id = Guid.NewGuid(), Name = "Spacecraft Mission" };
-            this.organization = new Organization { Id = Guid.NewGuid(), Name = "Orbital Systems" };
+            this.project = new Project { Id = Guid.Parse("c6c37643-e6fc-4ed1-82fb-31ab57715af3"), Name = "Spacecraft Mission" };
+            this.organization = new Organization { Id = Guid.Parse("5cb35abb-552d-427f-8870-e5feb183c7f7"), Name = "Orbital Systems" };
             this.sessionService = new Mock<ISessionService>(MockBehavior.Strict);
             this.sessionService.SetupGet(service => service.ServerAddress).Returns(new Uri("https://fabric.example.org"));
             this.sessionService.Setup(service => service.GetProjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(SessionErrors.ProjectNotFound());
@@ -56,15 +57,161 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
             this.organizationService = new Mock<IOrganizationContextService>(MockBehavior.Strict);
             this.organizationService.Setup(service => service.GetOrganizationContextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Error.NotFound(ErrorCodes.NotFound, "The organization does not exist."));
             this.organizationService.Setup(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationContext(null, this.organization, null));
-            this.logger = new Mock<ILogger<WorkspaceProjectViewModel>>();
-            this.logger.Setup(logger => logger.IsEnabled(LogLevel.Error)).Returns(true);
-            this.viewModel = new WorkspaceProjectViewModel(this.sessionService.Object, this.organizationService.Object, this.logger.Object);
+            this.logger = new FakeLogger<WorkspaceProjectViewModel>();
+            this.viewModel = new WorkspaceProjectViewModel(this.sessionService.Object, this.organizationService.Object, this.logger);
         }
 
         [TearDown]
         public void TearDown()
         {
             this.viewModel.Dispose();
+        }
+
+        [Test]
+        public async Task VerifyEqualAddressesReuseThePendingAndCompletedOpeningUntilClose()
+        {
+            var address = new WorkspaceProjectAddress(this.project.Id.ToString(), "orbital-systems");
+            var pending = new TaskCompletionSource<ErrorOr<Project>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var token = CancellationToken.None;
+            this.sessionService.Setup(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>()))
+                .Returns((Guid _, CancellationToken cancellation) =>
+                {
+                    token = cancellation;
+                    return pending.Task;
+                });
+
+            var first = this.viewModel.Open.Execute(address).ToTask();
+            var repeated = this.viewModel.Open.Execute(address with { }).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first.IsCompleted, Is.False);
+                Assert.That(token.IsCancellationRequested, Is.False);
+                this.sessionService.Verify(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>()), Times.Once);
+            }
+
+            pending.SetResult(this.project);
+            await Task.WhenAll(first, repeated);
+            await this.viewModel.Open.Execute(address with { }).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.SameAs(this.project));
+                Assert.That(this.viewModel.Organization, Is.SameAs(this.organization));
+                this.sessionService.Verify(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>()), Times.Once);
+                this.organizationService.Verify(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>()), Times.Once);
+            }
+
+            this.viewModel.Close();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.Null);
+                Assert.That(this.viewModel.Organization, Is.Null);
+                Assert.That(this.viewModel.OrganizationPath, Is.Null);
+            }
+
+            await this.viewModel.Open.Execute(address).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.SameAs(this.project));
+                this.sessionService.Verify(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+        }
+
+        [Test]
+        public async Task VerifyChangingOnlyTheOrganizationReopensTheProjectAndRemovingTheProjectClearsIt()
+        {
+            var address = new WorkspaceProjectAddress(this.project.Id.ToString(), "orbital-systems");
+            await this.viewModel.Open.Execute(address).ToTask();
+            Assert.That(this.viewModel.Organization, Is.SameAs(this.organization));
+
+            await this.viewModel.Open.Execute(address with { Organization = null }).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.SameAs(this.project));
+                Assert.That(this.viewModel.Organization, Is.Null);
+                Assert.That(this.viewModel.OrganizationPath, Is.Null);
+                this.sessionService.Verify(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+
+            await this.viewModel.Open.Execute(new WorkspaceProjectAddress(null, null)).ToTask();
+            await this.viewModel.Open.Execute(new WorkspaceProjectAddress(null, null)).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.Null);
+                Assert.That(this.viewModel.IsNotFound, Is.False);
+                Assert.That(this.viewModel.LeavePath, Is.Null);
+                this.sessionService.Verify(service => service.GetProjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyReturningToTheFirstAddressRejectsBothSupersededResponses(bool throws)
+        {
+            var address = new WorkspaceProjectAddress(this.project.Id.ToString(), null);
+            var other = Guid.Parse("245110a5-7999-4836-ad9b-253b4c6ff6ce");
+            var original = new TaskCompletionSource<ErrorOr<Project>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var intermediate = new TaskCompletionSource<ErrorOr<Project>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            this.sessionService.SetupSequence(service => service.GetProjectAsync(this.project.Id, It.IsAny<CancellationToken>())).Returns(original.Task).ReturnsAsync(this.project);
+            this.sessionService.Setup(service => service.GetProjectAsync(other, It.IsAny<CancellationToken>())).Returns(intermediate.Task);
+
+            var first = this.viewModel.Open.Execute(address).ToTask();
+            var second = this.viewModel.Open.Execute(new WorkspaceProjectAddress(other.ToString(), null)).ToTask();
+            await this.viewModel.Open.Execute(address with { }).ToTask();
+            Assert.That(this.viewModel.Project, Is.SameAs(this.project));
+
+            if (throws)
+            {
+                intermediate.SetException(new InvalidOperationException());
+            }
+            else
+            {
+                intermediate.SetResult(SessionErrors.Unavailable());
+            }
+
+            await second;
+            original.SetResult(new Project { Id = this.project.Id, Name = "Earlier reading" });
+            await first;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Project, Is.SameAs(this.project));
+                Assert.That(this.viewModel.Errors, Is.Empty);
+                Assert.That(this.viewModel.IsNotFound, Is.False);
+                Assert.That(this.viewModel.LeavePath, Is.Null);
+                Assert.That(this.logger.Collector.Count, Is.Zero);
+                this.sessionService.Verify(service => service.GetProjectAsync(this.project.Id, It.Is<CancellationToken>(token => token.IsCancellationRequested)), Times.Once);
+                this.sessionService.Verify(service => service.GetProjectAsync(other, It.Is<CancellationToken>(token => token.IsCancellationRequested)), Times.Once);
+            }
+        }
+
+        [Test]
+        public async Task VerifyClosingWhenTheOrganizationIsPublishedClearsTheWholeOpening()
+        {
+            var observed = false;
+            this.viewModel.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(WorkspaceProjectViewModel.Organization) && this.viewModel.Organization is not null)
+                {
+                    observed = true;
+                    this.viewModel.Close();
+                }
+            };
+
+            await this.viewModel.Open.Execute(new WorkspaceProjectAddress(this.project.Id.ToString(), "orbital-systems")).ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(observed, Is.True);
+                Assert.That(this.viewModel.Project, Is.Null);
+                Assert.That(this.viewModel.Organization, Is.Null);
+                Assert.That(this.viewModel.OrganizationPath, Is.Null);
+            }
         }
 
         [TestCase("orbital-systems", true, 1)]
@@ -170,7 +317,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
         }
 
         [Test]
-        public async Task VerifyAPageRemovedWhileTheServerAnswersLeavesNothingBehind()
+        public async Task VerifyClosingWhileTheOrganizationIsReadLeavesNothingBehind()
         {
             this.organizationService.Setup(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
@@ -195,11 +342,16 @@ namespace Mycelium.Bloom.Tests.ViewModel.Workspace
             var failure = new InvalidOperationException();
             this.organizationService.Setup(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 
-            await this.viewModel.Open.Execute(new WorkspaceProjectAddress(this.project.Id.ToString(), "orbital-systems")).ToTask();
+            var address = new WorkspaceProjectAddress(this.project.Id.ToString(), "orbital-systems");
+            await this.viewModel.Open.Execute(address).ToTask();
+            await this.viewModel.Open.Execute(address with { }).ToTask();
+
+            Assert.That(this.logger.Collector.Count, Is.EqualTo(1));
 
             using (Assert.EnterMultipleScope())
             {
-                this.logger.Verify(logger => logger.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+                Assert.That(this.logger.LatestRecord.Level, Is.EqualTo(LogLevel.Error));
+                Assert.That(this.logger.LatestRecord.Exception, Is.SameAs(failure));
                 Assert.That(this.viewModel.Errors[0].Code, Is.EqualTo(ErrorCodes.Unavailable));
                 Assert.That(this.viewModel.Project, Is.Null);
                 Assert.That(this.viewModel.LeavePath, Is.EqualTo("Error"));

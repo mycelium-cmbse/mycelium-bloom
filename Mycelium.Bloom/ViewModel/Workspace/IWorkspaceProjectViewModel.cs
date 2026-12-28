@@ -20,7 +20,7 @@ namespace Mycelium.Bloom.ViewModel.Workspace
     using Project = SysML2.NET.PSM.DTO.Project;
 
     /// <summary>
-    /// Exposes the circuit-scoped project state that the workspace layout manages and the header reads without another request.
+    /// Owns the circuit-scoped project state for the address supplied by the workspace layout and read by the header.
     /// </summary>
     public interface IWorkspaceProjectViewModel : INotifyPropertyChanged
     {
@@ -57,12 +57,12 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         string LeavePath { get; }
 
         /// <summary>
-        /// Gets the command that opens the project named by the workspace address.
+        /// Gets the command that opens a changed workspace address and ignores repeats, including while the request is pending.
         /// </summary>
         ReactiveCommand<WorkspaceProjectAddress, RxVoid> Open { get; }
 
         /// <summary>
-        /// Cancels any pending opening and clears the project when the workspace layout is disposed or another opening begins.
+        /// Cancels the pending request and forgets the project and its address so the same address can be opened again.
         /// </summary>
         void Close();
     }

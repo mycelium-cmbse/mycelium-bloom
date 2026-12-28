@@ -10,7 +10,6 @@
 namespace Mycelium.Bloom.Tests.Components.Layout
 {
     using System;
-    using System.Collections.Generic;
     using System.ComponentModel;
     using System.IO;
     using System.Linq;
@@ -111,9 +110,15 @@ namespace Mycelium.Bloom.Tests.Components.Layout
         [TestCase(true, null, "http://localhost/")]
         public void VerifyTheWorkspaceLeavesWhereTheOpeningOfTheProjectChose(bool isNotFound, string leavePath, string expectedUri)
         {
-            this.ProjectViewModel.SetupGet(model => model.IsNotFound).Returns(isNotFound);
-            this.ProjectViewModel.SetupGet(model => model.LeavePath).Returns(leavePath);
-            var manager = this.Services.GetRequiredService<NavigationManager>();
+            var model = this.ProjectViewModel;
+            using var open = ReactiveCommand.Create<WorkspaceProjectAddress>(_ =>
+            {
+                model.SetupGet(value => value.IsNotFound).Returns(isNotFound);
+                model.SetupGet(value => value.LeavePath).Returns(leavePath);
+                model.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs(null));
+            });
+            model.SetupGet(value => value.Open).Returns(open);
+            var manager = (BunitNavigationManager)this.Services.GetRequiredService<NavigationManager>();
             var notFoundShown = false;
             manager.OnNotFound += (_, _) => notFoundShown = true;
 
@@ -124,51 +129,123 @@ namespace Mycelium.Bloom.Tests.Components.Layout
                 Assert.That(notFoundShown, Is.EqualTo(isNotFound));
                 Assert.That(manager.Uri, Is.EqualTo(expectedUri));
             }
-        }
 
-        [Test]
-        public async Task VerifyTheWorkspaceOpensTheProjectOfItsAddressAndClosesItWhenRemoved()
-        {
-            var opened = new List<WorkspaceProjectAddress>();
-            using var open = ReactiveCommand.Create<WorkspaceProjectAddress>(opened.Add);
-            this.ProjectViewModel.SetupGet(model => model.Open).Returns(open);
-            var first = new WorkspaceProjectAddress("not-a-project", "orbital-systems");
-            var second = new WorkspaceProjectAddress("other-project", null);
-            var element = new SysML2.NET.Core.POCO.Root.Namespaces.Namespace { ElementId = "element" };
-            this.elementIdResolver.Setup(resolver => resolver.ResolveAsync("element", It.IsAny<CancellationToken>())).ReturnsAsync(element);
-            var manager = this.Services.GetRequiredService<NavigationManager>();
-            manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems");
-
-            this.RenderLayout(CreateBody("Editor", "Modelling"));
-            manager.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems&selectedElement=element");
-            manager.NavigateTo("workspace/modeling?project=other-project");
-            await this.DisposeComponentsAsync();
-
-            using (Assert.EnterMultipleScope())
+            if (leavePath is not null)
             {
-                Assert.That(opened, Is.EqualTo([first, second]));
-                this.ProjectViewModel.Verify(model => model.Close(), Times.Once);
+                Assert.That(manager.History.Single().Options.ReplaceHistoryEntry, Is.True);
             }
         }
 
         [Test]
-        public async Task VerifySupersededOpeningCannotRedirectTheNewProject()
+        public async Task VerifyTheLayoutForwardsTheAddressAndClosesTheProjectWhenRemoved()
+        {
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo("workspace/modeling?project=not-a-project&organization=orbital-systems");
+            var model = this.ProjectViewModel;
+            WorkspaceProjectAddress requested = null;
+            using var open = ReactiveCommand.Create<WorkspaceProjectAddress>(address => { requested = address; });
+            model.SetupGet(value => value.Open).Returns(open);
+
+            var layout = this.RenderLayout(CreateBody("Editor", "Modelling"));
+            Assert.That(requested, Is.EqualTo(new WorkspaceProjectAddress("not-a-project", "orbital-systems")));
+
+            await layout.InvokeAsync(() => navigation.NavigateTo("workspace/modeling?project=other-project"));
+            Assert.That(requested, Is.EqualTo(new WorkspaceProjectAddress("other-project", null)));
+
+            await this.DisposeComponentsAsync();
+            model.Verify(value => value.Close(), Times.Once);
+        }
+
+        [Test]
+        public async Task VerifyProjectNavigationUsesTheRendererAndStopsOnDisposal()
+        {
+            var model = this.ProjectViewModel;
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            var redirects = 0;
+            var onRenderer = false;
+            navigation.OnNotFound += (_, _) =>
+            {
+                redirects++;
+                onRenderer = this.Renderer.Dispatcher.CheckAccess();
+            };
+            var layout = this.RenderLayout(CreateBody("Editor", "Modelling"));
+
+            void PublishNotFound(bool value)
+            {
+                model.SetupGet(project => project.IsNotFound).Returns(value);
+                model.Raise(project => project.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IWorkspaceProjectViewModel.IsNotFound)));
+            }
+
+            await Task.Run(() => PublishNotFound(true));
+            await layout.InvokeAsync(() => PublishNotFound(true));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(redirects, Is.EqualTo(1));
+                Assert.That(onRenderer, Is.True);
+            }
+
+            await layout.InvokeAsync(() => PublishNotFound(false));
+            await layout.InvokeAsync(() => PublishNotFound(true));
+            Assert.That(redirects, Is.EqualTo(2));
+
+            await this.DisposeComponentsAsync();
+            PublishNotFound(false);
+            PublishNotFound(true);
+            await this.Renderer.Dispatcher.InvokeAsync(() => { });
+
+            Assert.That(redirects, Is.EqualTo(2));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyQueuedProjectRedirectIsCancelledByResetOrDisposal(bool dispose)
         {
             const string first = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
             const string second = "project=245110a5-7999-4836-ad9b-253b4c6ff6ce";
-            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var open = ReactiveCommand.CreateFromTask<WorkspaceProjectAddress>(address => address.Project == first ? pending.Task : Task.CompletedTask);
-            this.ProjectViewModel.SetupGet(model => model.Open).Returns(open);
+            var model = this.ProjectViewModel;
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo($"workspace/dashboard?project={first}&organization=orbital-systems");
-
             using var layout = this.RenderLayout(CreateBody("Dashboard content", "Dashboard"));
-            await layout.InvokeAsync(() => navigation.NavigateTo($"workspace/dashboard?{second}"));
-            var renders = layout.RenderCount;
-            this.ProjectViewModel.SetupGet(model => model.LeavePath).Returns("Error");
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var published = new Barrier(2);
 
-            pending.SetResult();
-            await layout.WaitForStateAsync(() => layout.RenderCount > renders);
+            void PublishLeavePath(string path)
+            {
+                model.SetupGet(value => value.LeavePath).Returns(path);
+                model.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IWorkspaceProjectViewModel.LeavePath)));
+            }
+
+            var publish = Task.Run(async () =>
+            {
+                await entered.Task;
+                PublishLeavePath("Error");
+                published.SignalAndWait(TimeSpan.FromSeconds(5));
+            });
+
+            await layout.InvokeAsync(() =>
+            {
+                entered.SetResult();
+                Assert.That(published.SignalAndWait(TimeSpan.FromSeconds(5)), Is.True);
+
+                if (dispose)
+                {
+                    layout.Instance.Dispose();
+                }
+                else
+                {
+                    navigation.NavigateTo($"workspace/dashboard?{second}");
+                    PublishLeavePath(null);
+                }
+            });
+            await publish;
+            await this.Renderer.Dispatcher.InvokeAsync(() => { });
+
+            if (dispose)
+            {
+                Assert.That(navigation.Uri, Does.EndWith($"workspace/dashboard?project={first}&organization=orbital-systems"));
+                return;
+            }
 
             using (Assert.EnterMultipleScope())
             {

@@ -22,8 +22,8 @@ namespace Mycelium.Bloom.Tests.Core.Context
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.WebUtilities;
     using Microsoft.Extensions.DependencyInjection;
-    using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
+    using Microsoft.Extensions.Logging.Testing;
     using Microsoft.JSInterop;
 
     using Moq;
@@ -591,7 +591,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/modeling?unrelated=discard#old");
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, Mock.Of<ILogger<WorkspaceUrlContextService>>());
+            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, new FakeLogger<WorkspaceUrlContextService>());
 
             using (Assert.EnterMultipleScope())
             {
