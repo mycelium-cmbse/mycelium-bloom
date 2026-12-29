@@ -12,11 +12,18 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
     using System;
     using System.IO;
     using System.Linq;
+    using System.Threading;
     using System.Threading.Tasks;
 
     using Bunit;
 
+    using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Testing;
     using Microsoft.JSInterop;
+    using Microsoft.JSInterop.Infrastructure;
+
+    using Moq;
 
     using Mycelium.Bloom.Tests.Common;
 
@@ -26,9 +33,141 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
     /// Tests the <see cref="WorkspaceShellComponent" /> component.
     /// </summary>
     [TestFixture]
-    [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
-    public sealed class WorkspaceShellTestFixture : BunitContext
+    public sealed class WorkspaceShellTestFixture
     {
+        private BunitContext context;
+        private FakeLogger<WorkspaceShellComponent> logger;
+
+        [SetUp]
+        public void SetUp()
+        {
+            this.context = new BunitContext();
+            this.logger = new FakeLogger<WorkspaceShellComponent>();
+            this.context.Services.AddSingleton<ILogger<WorkspaceShellComponent>>(this.logger);
+        }
+
+        [TearDown]
+        public async Task TearDown()
+        {
+            await this.context.DisposeAsync();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyDisposalCancelsPendingImportAndReleasesALateModule(bool cancelled)
+        {
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            module.Setup(js => js.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            var (shell, token) = this.RenderShell(import.Task);
+            var cancellation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = token.Register(cancellation.SetResult);
+
+            var disposal = shell.Instance.DisposeAsync();
+            await cancellation.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(disposal.IsCompleted, Is.False);
+
+            if (cancelled)
+            {
+                import.SetCanceled(token);
+            }
+            else
+            {
+                import.SetResult(module.Object);
+            }
+
+            await disposal;
+            await shell.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(this.logger.Collector.GetSnapshot().Any(record => record.Level >= LogLevel.Warning), Is.False);
+                module.Verify(js => js.InvokeAsync<IJSObjectReference>("create", It.IsAny<object[]>()), Times.Never);
+                module.Verify(js => js.DisposeAsync(), cancelled ? Times.Never() : Times.Once());
+            }
+        }
+
+        [TestCase("timeout", LogLevel.Warning)]
+        [TestCase("disconnect", LogLevel.Debug)]
+        [TestCase("unexpected", LogLevel.Warning)]
+        public async Task VerifyImportFailureIsReportedWithoutLosingTheShell(string reason, LogLevel level)
+        {
+            Exception failure = reason switch
+            {
+                "disconnect" => new JSDisconnectedException("Disconnected"),
+                "timeout" => new TaskCanceledException(),
+                _ => new JSException("Import failed")
+            };
+
+            var (shell, _) = this.RenderShell(Task.FromException<IJSObjectReference>(failure));
+            shell.Render(parameters => parameters.Add(value => value.RightPanelWidth, 450));
+            var separator = shell.Find("[role='separator']");
+            await shell.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(separator.GetAttribute("aria-valuenow"), Is.EqualTo("450"));
+                Assert.That(this.logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(this.logger.LatestRecord.Level, Is.EqualTo(level));
+                Assert.That(this.logger.LatestRecord.Exception, Is.SameAs(failure));
+            }
+        }
+
+        [TestCase("create")]
+        [TestCase("dispose")]
+        [TestCase("late")]
+        public async Task VerifyTeardownReleasesTheCallbackAndLateInteractionEvenAfterBrowserFailure(string operation)
+        {
+            var pending = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            var interaction = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            var failure = new JSException("Interaction failed");
+            DotNetObjectReference<WorkspaceShellComponent> callback = null;
+            module.Setup(js => js.InvokeAsync<IJSObjectReference>("create", It.IsAny<object[]>()))
+                .Callback<string, object[]>((_, args) => callback = (DotNetObjectReference<WorkspaceShellComponent>)args[1])
+                .Returns(new ValueTask<IJSObjectReference>(pending.Task));
+            module.Setup(js => js.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            interaction.Setup(js => js.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            var detach = interaction.Setup(js => js.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<CancellationToken>(), It.IsAny<object[]>()));
+
+            if (operation == "dispose")
+            {
+                detach.ThrowsAsync(failure);
+            }
+            else
+            {
+                detach.ReturnsAsync((IJSVoidResult)null);
+            }
+
+            var (shell, _) = this.RenderShell(Task.FromResult(module.Object));
+            var disposal = shell.Instance.DisposeAsync();
+            Assert.That(disposal.IsCompleted, Is.False);
+
+            if (operation == "create")
+            {
+                pending.SetException(failure);
+            }
+            else
+            {
+                pending.SetResult(interaction.Object);
+            }
+
+            await disposal;
+            var expected = operation == "create" ? Times.Never() : Times.Once();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => callback.Value, Throws.TypeOf<ObjectDisposedException>());
+                Assert.That(this.logger.Collector.Count, Is.EqualTo(operation == "late" ? 0 : 1));
+                interaction.Verify(js => js.InvokeAsync<IJSVoidResult>("update", It.IsAny<object[]>()), Times.Never);
+                interaction.Verify(js => js.InvokeAsync<IJSVoidResult>("dispose", It.Is<CancellationToken>(token => token.CanBeCanceled && !token.IsCancellationRequested),
+                    It.IsAny<object[]>()), expected);
+                interaction.Verify(js => js.DisposeAsync(), expected);
+                module.Verify(js => js.DisposeAsync(), Times.Once);
+            }
+        }
+
         [TestCase(double.NaN, 260, 600, 320, "rightPanelWidth")]
         [TestCase(double.PositiveInfinity, 260, 600, 320, "rightPanelWidth")]
         [TestCase(380, double.NaN, 600, 320, "rightPanelMinimumWidth")]
@@ -44,7 +183,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         public void VerifyInvalidResizeConfigurationIdentifiesItsArgument(
             double width, double minimum, double maximum, double centerMinimum, string argument)
         {
-            Assert.That(() => this.Render<WorkspaceShellComponent>(parameters => parameters
+            Assert.That(() => this.context.Render<WorkspaceShellComponent>(parameters => parameters
                     .Add(shell => shell.MainContent, "<span>Canvas</span>")
                     .Add(shell => shell.RightPanelResizable, true)
                     .Add(shell => shell.RightPanelWidth, width)
@@ -58,7 +197,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyResizeValidationRemainsOptIn()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanelWidth, double.NaN)
                 .Add(shell => shell.RightPanelMinimumWidth, -1));
@@ -70,7 +209,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [TestCase(true)]
         public async Task VerifyDisposalRemainsIdempotentWhenTheCircuitDisconnects(bool disconnected)
         {
-            var module = this.JSInterop.SetupModule("./Components/UI/Organisms/WorkspaceShell/WorkspaceShell.razor.js");
+            var module = this.context.JSInterop.SetupModule("./Components/UI/Organisms/WorkspaceShell/WorkspaceShell.razor.js");
             var interaction = module.SetupModule("create", _ => true);
             interaction.Mode = JSRuntimeMode.Loose;
             var disposal = interaction.SetupVoid("dispose");
@@ -82,7 +221,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
             {
                 disposal.SetVoidResult();
             }
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanel, "<span>Properties</span>")
                 .Add(shell => shell.RightPanelResizable, true));
@@ -96,8 +235,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public async Task VerifyControlledCollapseRetainsContentAndCompactReveal()
         {
-            this.JSInterop.Mode = JSRuntimeMode.Loose;
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            this.context.JSInterop.Mode = JSRuntimeMode.Loose;
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanel, "<input aria-label='Panel input' />")
                 .Add(shell => shell.RightPanelWidth, 460)
@@ -112,11 +251,17 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
             }
             component.Render(parameters => parameters.Add(shell => shell.RightPanelCollapsed, false));
             await component.InvokeAsync(component.Instance.RevealRightPanel);
+
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(component.Find(".mb-workspace-shell__right-panel").GetAttribute("data-narrow-active"), Is.EqualTo("true"));
                 Assert.That(component.Instance.RightPanelWidth, Is.EqualTo(460));
             }
+
+            await component.InvokeAsync(component.Instance.RevealMainContent);
+            Assert.That(component.Find(".mb-workspace-shell__main").GetAttribute("data-narrow-active"), Is.EqualTo("true"));
+
+            await component.InvokeAsync(component.Instance.RevealRightPanel);
             component.Render(parameters => parameters.Add(shell => shell.RightPanelCollapsed, true));
             Assert.That(component.Find(".mb-workspace-shell__main").GetAttribute("data-narrow-active"), Is.EqualTo("true"));
             component.Render(parameters => parameters.Add(shell => shell.RightPanelVisible, false));
@@ -126,16 +271,16 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public async Task VerifyResizeOptInPublishesBoundedWidthWithoutMutatingParameters()
         {
-            this.JSInterop.Mode = JSRuntimeMode.Loose;
+            this.context.JSInterop.Mode = JSRuntimeMode.Loose;
             double? requested = null;
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanel, "<span>Inspector</span>")
                 .Add(shell => shell.RightPanelWidthChanged, width => requested = width));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(component.FindAll("[role='separator']"), Is.Empty);
-                Assert.That(this.JSInterop.Invocations, Is.Empty);
+                Assert.That(this.context.JSInterop.Invocations, Is.Empty);
             }
             component.Render(parameters => parameters.Add(shell => shell.RightPanelResizable, true));
             var separator = component.Find("[role='separator']");
@@ -161,15 +306,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
                 Assert.That(requested, Is.EqualTo(260));
                 Assert.That(component.FindAll("[role='separator']"), Is.Empty);
             }
-        }
 
-        /// <summary>
-        /// Disposes the bUnit test context after each test.
-        /// </summary>
-        [TearDown]
-        public void TearDown()
-        {
-            this.Dispose();
+            component.Render(parameters => parameters.Add(shell => shell.RightPanelCollapsed, false));
+            await component.Instance.DisposeAsync();
+            await component.InvokeAsync(() => component.Instance.CommitRightPanelWidth(450));
+
+            Assert.That(requested, Is.EqualTo(260));
         }
 
         /// <summary>
@@ -178,7 +320,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyAllRegionsRenderSemanticStructure()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(component => component.Header, "<span>Header</span>")
                 .Add(component => component.LeftPanel, "<span>Left</span>")
                 .Add(component => component.MainContent, "<span>Main</span>")
@@ -220,7 +362,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public async Task VerifyNarrowPaneControlsRemainIndependent()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.LeftPanel, "<span>Navigation</span>")
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanel, "<span>Details</span>")
@@ -279,7 +421,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyRemovingActiveOptionalPaneSelectsMainContent()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.LeftPanel, "<span>Navigation</span>")
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.RightPanel, "<span>Details</span>"));
@@ -317,7 +459,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyPanelVisibilityChangesApply()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(component => component.LeftPanel, "<span>Left</span>")
                 .Add(component => component.MainContent, "<span>Main remains</span>")
                 .Add(component => component.RightPanel, "<span>Right</span>")
@@ -349,7 +491,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyLeftPanelCollapseStateAndCustomAttributesApply()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.LeftPanel, "<span>Navigation remains</span>")
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.LeftPanelCollapsed, true)
@@ -387,7 +529,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyControlledCollapseStateOverridesConflictingUnmatchedAttribute()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.MainContent, "<span>Canvas</span>")
                 .Add(shell => shell.LeftPanelCollapsed, true)
                 .AddUnmatched("data-navigation-collapsed", "false"));
@@ -402,7 +544,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyFullApplicationPresentationStateApplies()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(shell => shell.Header, "<span>Header</span>")
                 .Add(shell => shell.LeftPanel, "<span>Navigation</span>")
                 .Add(shell => shell.MainContent, "<span>Editor</span>")
@@ -499,7 +641,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyAbsentOptionalRegionsAreOmitted()
         {
-            var component = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var component = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(component => component.MainContent, "<span>Main only</span>"));
 
             using (Assert.EnterMultipleScope())
@@ -519,11 +661,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
         [Test]
         public void VerifyInstancesRemainIndependent()
         {
-            var hiddenPanels = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var hiddenPanels = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(component => component.MainContent, "<span>First</span>")
                 .Add(component => component.LeftPanel, "<span>First left</span>")
                 .Add(component => component.LeftPanelVisible, false));
-            var visiblePanels = this.Render<WorkspaceShellComponent>(parameters => parameters
+            var visiblePanels = this.context.Render<WorkspaceShellComponent>(parameters => parameters
                 .Add(component => component.MainContent, "<span>Second</span>")
                 .Add(component => component.LeftPanel, "<span>Second left</span>"));
 
@@ -554,6 +696,23 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.WorkspaceShell
             Assert.That(closingBraceIndex, Is.GreaterThan(openingBraceIndex));
 
             return style.Substring(openingBraceIndex + 1, closingBraceIndex - openingBraceIndex - 1);
+        }
+
+        private (IRenderedComponent<WorkspaceShellComponent> Shell, CancellationToken Token) RenderShell(Task<IJSObjectReference> import)
+        {
+            var token = CancellationToken.None;
+            var runtime = new Mock<IJSRuntime>(MockBehavior.Strict);
+            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
+                .Callback<string, CancellationToken, object[]>((_, cancellation, _) => token = cancellation)
+                .Returns(new ValueTask<IJSObjectReference>(import));
+            this.context.Services.AddSingleton(runtime.Object);
+
+            var shell = this.context.Render<WorkspaceShellComponent>(parameters => parameters
+                .Add(value => value.MainContent, "<span>Canvas</span>")
+                .Add(value => value.RightPanel, "<span>Properties</span>")
+                .Add(value => value.RightPanelResizable, true));
+
+            return (shell, token);
         }
     }
 }
