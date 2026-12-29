@@ -60,12 +60,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         /// <summary>
         /// The single registration task shared by rendering and disposal.
         /// </summary>
-        private Task initialization;
-
-        /// <summary>
-        /// The browser module owned by this rail.
-        /// </summary>
-        private IJSObjectReference module;
+        private Task<IJSObjectReference> initialization;
 
         /// <summary>
         /// The persistent layout collapse state most recently reported to the owning composition.
@@ -152,63 +147,49 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         /// Releases the rail listeners and module after any pending registration finishes.
         /// </summary>
         /// <returns>The asynchronous cleanup operation.</returns>
-        /// <exception cref="TimeoutException">A pending browser call exceeded the circuit timeout before teardown.</exception>
         public async ValueTask DisposeAsync()
         {
             var pending = this.initialization;
-            var owned = this.module;
             this.initialization = null;
-            this.module = null;
             this.Dispose();
 
-            try
+            if (pending is not null && await pending is { } module)
             {
-                if (pending is not null)
-                {
-                    await pending;
-                }
-            }
-            finally
-            {
-                if (owned is not null)
-                {
-                    await this.ReleaseLinksAsync(owned);
-                }
+                await this.ReleaseLinksAsync(module, true);
             }
         }
 
         /// <summary>
-        /// Registers workspace link activation and reports layout width changes.
+        /// Reports layout changes independently of the optional activation listeners.
         /// </summary>
         /// <param name="firstRender">Whether this is the first completed render.</param>
-        /// <returns>The registration and layout notification operation.</returns>
-        /// <exception cref="TimeoutException">A browser call exceeded the circuit timeout during initialization.</exception>
+        /// <returns>The layout notification and registration operation.</returns>
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
             await base.OnAfterRenderAsync(firstRender);
 
-            if (!this.isDisposed && this.UrlContextService is not null && this.ViewModel is not null)
-            {
-                this.initialization ??= this.RegisterLinksAsync();
-                await this.initialization;
-            }
-
-            if (this.isDisposed
-                || this.ViewModel is null
-                || !this.LayoutCollapsedChanged.HasDelegate)
+            if (this.isDisposed || this.ViewModel is null)
             {
                 return;
+            }
+
+            if (this.UrlContextService is not null)
+            {
+                this.initialization ??= this.RegisterLinksAsync();
             }
 
             var isCollapsed = this.IsLayoutCollapsed;
 
-            if (this.reportedCollapsedState == isCollapsed)
+            if (this.LayoutCollapsedChanged.HasDelegate && this.reportedCollapsedState != isCollapsed)
             {
-                return;
+                this.reportedCollapsedState = isCollapsed;
+                await this.LayoutCollapsedChanged.InvokeAsync(isCollapsed);
             }
 
-            this.reportedCollapsedState = isCollapsed;
-            await this.LayoutCollapsedChanged.InvokeAsync(isCollapsed);
+            if (this.initialization is not null)
+            {
+                await this.initialization;
+            }
         }
 
         /// <summary>
@@ -303,63 +284,77 @@ namespace Mycelium.Bloom.Components.UI.Organisms.NavigationRail
         /// <summary>
         /// Attaches capture listeners before Blazor or the browser follows a workspace anchor.
         /// </summary>
-        /// <returns>The import and registration operation.</returns>
-        /// <exception cref="TimeoutException">A browser call exceeded the circuit's configured timeout.</exception>
-        private async Task RegisterLinksAsync()
+        /// <returns>The registered module, or null when the rail must rely on the rendered links.</returns>
+        private async Task<IJSObjectReference> RegisterLinksAsync()
         {
             var timeout = this.CircuitOptions.Value.JSInteropDefaultCallTimeout;
             using var deadline = new CancellationTokenSource(timeout);
             using var calls = CancellationTokenSource.CreateLinkedTokenSource(this.lifetime.Token, deadline.Token);
+            IJSObjectReference module = null;
+            var registering = false;
 
             try
             {
-                var imported = await this.JsRuntime.InvokeAsync<IJSObjectReference>("import", calls.Token, "./Components/UI/Organisms/NavigationRail/NavigationRail.razor.js");
+                module = await this.JsRuntime.InvokeAsync<IJSObjectReference>("import", calls.Token, "./Components/UI/Organisms/NavigationRail/NavigationRail.razor.js");
 
-                if (imported is null)
+                if (module is not null && !this.isDisposed)
                 {
-                    return;
-                }
+                    registering = true;
+                    deadline.CancelAfter(timeout);
+                    await module.InvokeVoidAsync("register", calls.Token, this.root);
 
-                if (this.isDisposed)
-                {
-                    await imported.DisposeAsync();
-                    return;
+                    return module;
                 }
-
-                this.module = imported;
-                deadline.CancelAfter(timeout);
-                await imported.InvokeVoidAsync("register", calls.Token, this.root);
             }
             catch (OperationCanceledException exception) when (exception.CancellationToken == calls.Token && calls.IsCancellationRequested)
             {
                 if (deadline.IsCancellationRequested)
                 {
-                    throw new TimeoutException("Navigation rail initialization timed out.", exception);
+                    this.Logger.LogWarning(exception, "Rail activation timed out. Using the rendered links.");
                 }
             }
             catch (JSDisconnectedException exception)
             {
                 this.Logger.LogDebug(exception, "The circuit disconnected before rail activation was registered.");
             }
+            catch (Exception exception)
+            {
+                this.Logger.LogWarning(exception, "Could not initialize rail activation. Using the rendered links.");
+            }
+
+            if (module is not null)
+            {
+                await this.ReleaseLinksAsync(module, registering);
+            }
+
+            return null;
         }
 
         /// <summary>
         /// Detaches listeners even when registration completed without an acknowledgement.
         /// </summary>
-        /// <param name="owned">The module on which registration started.</param>
+        /// <param name="owned">The module to release.</param>
+        /// <param name="detach">Whether registration could have attached listeners.</param>
         /// <returns>The listener and module cleanup operation.</returns>
-        private async Task ReleaseLinksAsync(IJSObjectReference owned)
+        private async Task ReleaseLinksAsync(IJSObjectReference owned, bool detach)
         {
             try
             {
                 await using (owned)
                 {
-                    await owned.InvokeVoidAsync("dispose", this.root);
+                    if (detach)
+                    {
+                        await owned.InvokeVoidAsync("dispose", this.root);
+                    }
                 }
             }
             catch (Exception exception) when (exception is JSDisconnectedException or ObjectDisposedException)
             {
                 this.Logger.LogDebug(exception, "The browser was unavailable during rail cleanup.");
+            }
+            catch (Exception exception)
+            {
+                this.Logger.LogWarning(exception, "Could not release rail activation resources.");
             }
         }
 

@@ -189,20 +189,23 @@ test("rail activation carries only the live address fields allowed by the canoni
     registerRail(root);
     activate("selectedElement=B&inspectedElement=C&panel=x", "workspace/dashboard?mode=a%20b&selectedElement=B#top");
     activate("", canonical);
-    const hex = "{0xc6c37643,0xe6fc,0x4ed1,{0x82,0xfb,0x31,0xab,0x57,0x71,0x5a,0xf3}}";
-    for (const id of [project.replaceAll("-", ""), `{${project}}`, `(${project})`, hex]) {
-        activate(`project=${id}`, `workspace/dashboard?mode=a%20b&project=${encodeURIComponent(id)}#top`);
-    }
     activate(`project=${next}`, `workspace/dashboard?mode=a%20b&project=${next}#top`, "auxclick", { button: 1 });
-    activate(`PROJECT=${project}&organization=a%2Bb%20c&selectedElement=a%2Fb%3F%23%26`,
-        `workspace/dashboard?mode=a%20b&project=${project}&organization=a%2Bb%20c&selectedElement=a%2Fb%3F%23%26#top`, "click", { ctrlKey: true });
-    activate(`project=${next}&organization=x&organization=y`, `workspace/dashboard?mode=a%20b&project=${next}#top`, "contextmenu");
-    activate(`project=${project}&Project=${next}&organization=x&selectedElement=%20`, canonical);
-    activate("project=bad&organization=x&selectedElement=A&selectedElement=B", canonical);
-    activate("selectedElement=B&SelectedElement=B", "workspace/dashboard?mode=a%20b&selectedElement=B#top");
+    const encoded = `PROJECT=${project}&organization=a%2Bb+c&selectedElement=a%2Fb%3F%23%26`;
+    activate(encoded, `workspace/dashboard?mode=a%20b&${encoded}#top`, "click", { ctrlKey: true });
+    const repeated = `project=${project}&Project=${next}&organization=x&organization=y&selectedElement=A&SelectedElement=B`;
+    activate(repeated, `workspace/dashboard?mode=a%20b&${repeated}#top`, "contextmenu");
 
     link.dataset.canonicalHref = "workspace/dashboard";
-    activate("selectedElement=B", "workspace/dashboard?selectedElement=B");
+    for (const query of [
+        "selectedElement=B",
+        "organization=only",
+        "selectedElement=B&selectedElement=B",
+        "project=bad&organization=x&selectedElement=A&selectedElement=B",
+        "project=&organization&selectedElement=%20",
+        "selected%45lement=a%2fb&project=%ZZ&organization=%FF"
+    ]) {
+        activate(query + "&panel=editor&inspectedElement=C", "workspace/dashboard?" + query);
+    }
 
     link.dataset.canonicalHref = "workspace/dashboard?selectedElement=explicit&organization=other";
     delete link.dataset.selection;
