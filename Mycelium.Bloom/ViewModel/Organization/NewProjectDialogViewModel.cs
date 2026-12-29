@@ -9,8 +9,6 @@
 
 namespace Mycelium.Bloom.ViewModel.Organization
 {
-    using System.Reactive.Disposables;
-
     using ErrorOr;
 
     using Mycelium.Bloom.Core;
@@ -61,11 +59,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly ObservableAsPropertyHelper<Error?> nameError;
 
         /// <summary>
-        /// Cancels the read of the defaults when the dialog is disposed.
-        /// </summary>
-        private readonly CancellationDisposable disposal = new();
-
-        /// <summary>
         /// Initializes a new instance of the <see cref="NewProjectDialogViewModel" /> class.
         /// </summary>
         /// <param name="context">The context of the organization page.</param>
@@ -87,7 +80,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.OrganizationName = context.Organization.Name;
             this.nameError = this.FieldError(ErrorFields.Name, this.WhenAnyValue(viewModel => viewModel.Name)).ToProperty(this, viewModel => viewModel.NameError, scheduler: ImmediateSequencer.Instance);
             this.OpenCommand = ReactiveCommand.CreateFromTask(this.OpenAsync, this.WhenAnyValue(viewModel => viewModel.IsOpen, isOpen => !isOpen));
-            this.Disposables.AddRange([this.disposal, this.nameError, this.OpenCommand]);
+            this.Disposables.AddRange([this.nameError, this.OpenCommand]);
             this.LogFailuresOf(this.OpenCommand);
             this.InitializeCommands(this.WhenAnyValue(viewModel => viewModel.Name, viewModel => viewModel.DefaultBranch, (name, branch) => !string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(branch)));
         }
@@ -207,7 +200,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <returns>A task that completes when the dialog is open, or at once when the read was cancelled.</returns>
         private async Task OpenAsync(CancellationToken cancellationToken)
         {
-            using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.disposal.Token);
+            using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.DisposalToken);
             var branchingByDefault = true;
 
             try

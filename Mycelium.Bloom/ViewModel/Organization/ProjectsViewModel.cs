@@ -207,7 +207,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <param name="archived">The project in its new state.</param>
         private void ShowArchived(FunctionalProject archived)
         {
-            if (this.Source.Items.FirstOrDefault(row => row.Id == archived.Id) is { } previous)
+            if (this.FindRow(archived.Id) is { } previous)
             {
                 this.ReplaceRow(this.CreateRow(archived, previous.Access, this.timeProvider.GetUtcNow()));
             }
