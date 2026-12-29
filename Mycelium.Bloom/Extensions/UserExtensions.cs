@@ -17,11 +17,6 @@ namespace Mycelium.Bloom.Extensions
     public static class UserExtensions
     {
         /// <summary>
-        /// The number of avatar colours that the design defines.
-        /// </summary>
-        private const int AvatarColorCount = 12;
-
-        /// <summary>
         /// The most letters that the initials of a person hold.
         /// </summary>
         private const int MaximumInitials = 2;
@@ -62,7 +57,7 @@ namespace Mycelium.Bloom.Extensions
             {
                 ArgumentNullException.ThrowIfNull(user);
 
-                return (int)(user.Email.Aggregate(0u, (sum, letter) => unchecked(sum + letter)) % AvatarColorCount) + 1;
+                return user.Email.GetCollaboratorColor();
             }
         }
     }

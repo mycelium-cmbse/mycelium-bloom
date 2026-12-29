@@ -42,7 +42,19 @@ namespace Mycelium.Bloom.Components.Pages.Organization
         private NavigationManager NavigationManager { get; set; }
 
         /// <summary>
-        /// Creates the state of the page with the projects of the open connection, or goes back to the start page without one.
+        /// Gets or sets the factory that creates the organizations of the account, owned by this page instance.
+        /// </summary>
+        [Inject]
+        private Func<IAccountOrganizationsViewModel> OrganizationsFactory { get; set; }
+
+        /// <summary>
+        /// Gets the organizations of the account, created only with an open connection.
+        /// </summary>
+        private IAccountOrganizationsViewModel Organizations { get; set; }
+
+        /// <summary>
+        /// Creates the state of the page with the projects of the open connection and the organizations of the account, or goes
+        /// back to the start page without a connection.
         /// </summary>
         protected override void OnInitialized()
         {
@@ -52,7 +64,10 @@ namespace Mycelium.Bloom.Components.Pages.Organization
             if (!this.ViewModel.IsConnected)
             {
                 this.NavigationManager.NavigateTo(StartRoute, replace: true);
+                return;
             }
+
+            this.Organizations = this.OrganizationsFactory();
         }
 
         /// <summary>
@@ -64,6 +79,7 @@ namespace Mycelium.Bloom.Components.Pages.Organization
             if (disposing)
             {
                 this.ViewModel?.Dispose();
+                this.Organizations?.Dispose();
             }
 
             base.Dispose(disposing);

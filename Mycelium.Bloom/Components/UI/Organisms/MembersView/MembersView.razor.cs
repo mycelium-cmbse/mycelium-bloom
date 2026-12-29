@@ -9,7 +9,6 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
 {
-    using System.Globalization;
     using System.Reactive.Linq;
 
     using BlazorBlueprint.Components;
@@ -57,7 +56,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         private static readonly (string Label, Func<MemberRowViewModel, bool> Matches)[] Filters =
         [
             (AllLabel, _ => true),
-            ("Administrators", row => row.Role is OrganizationMembershipRole.Administrator or OrganizationMembershipRole.Owner),
+            ("Administrators", row => row.Role?.IsAdministrator is true),
             ("Members", row => row.Role == OrganizationMembershipRole.Member),
             (OutsideCollaboratorsLabel, row => row.Role is null),
             ("Deactivated", row => row.Role is not null && row.User.Status is ActivationStatus.Suspended or ActivationStatus.Archived)
@@ -158,16 +157,6 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         }
 
         /// <summary>
-        /// Builds the style that gives the avatar of a person the collaborator colour of their email address.
-        /// </summary>
-        /// <param name="row">The row of the person.</param>
-        /// <returns>The style.</returns>
-        private static string GetAvatarStyle(MemberRowViewModel row)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"background: var(--collaborator-c{row.User.GetAvatarColor():D2})");
-        }
-
-        /// <summary>
         /// Gets the CSS class that tints the role badge of an Organization Administrator and of the owner, who administers the
         /// organization too.
         /// </summary>
@@ -175,7 +164,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
         /// <returns>The CSS class, or an empty text for any other role.</returns>
         private static string GetRoleCssClass(MemberRowViewModel row)
         {
-            return row.Role is OrganizationMembershipRole.Administrator or OrganizationMembershipRole.Owner ? "mb-members-view__role--administrator" : string.Empty;
+            return row.Role?.IsAdministrator is true ? "mb-members-view__role--administrator" : string.Empty;
         }
 
         /// <summary>

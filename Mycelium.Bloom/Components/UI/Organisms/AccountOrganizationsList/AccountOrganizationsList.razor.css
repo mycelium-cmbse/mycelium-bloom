@@ -1,0 +1,114 @@
+.mb-account-organizations {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-16);
+    min-width: 0;
+}
+
+.mb-account-organizations__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-16);
+}
+
+.mb-account-organizations__title {
+    margin: 0;
+    color: var(--foreground);
+    font: var(--typography-typography-heading-xs);
+}
+
+.mb-account-organizations__error {
+    margin: 0;
+    color: var(--foreground);
+    font: var(--typography-typography-body-md), sans-serif;
+}
+
+.mb-account-organizations__loading {
+    height: var(--spacing-80);
+}
+
+.mb-account-organizations__cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--spacing-16);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mb-account-organizations__card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-12);
+    min-width: 0;
+    padding: var(--spacing-16) var(--spacing-20);
+    border: var(--border-width-default) solid var(--border);
+    border-radius: var(--radius-10);
+    color: var(--foreground);
+    background: var(--card);
+    box-shadow: var(--shadow-sm);
+    text-decoration: none;
+}
+
+.mb-account-organizations__card:hover {
+    background: var(--accent);
+}
+
+.mb-account-organizations__card:focus-visible {
+    outline: var(--border-width-default) solid var(--ring);
+    outline-offset: var(--spacing-4);
+}
+
+.mb-account-organizations__top {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-12);
+    min-width: 0;
+}
+
+.mb-account-organizations__tile {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--spacing-32);
+    height: var(--spacing-32);
+    border-radius: var(--radius-8);
+    color: var(--primary-foreground);
+    font: var(--typography-typography-ui-semibold-13);
+}
+
+.mb-account-organizations__identity {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-4);
+    min-width: 0;
+}
+
+.mb-account-organizations__name {
+    overflow: hidden;
+    max-width: 100%;
+    font: var(--typography-typography-ui-semibold-13);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mb-account-organizations ::deep .mb-account-organizations__role--administrator {
+    color: var(--success-strong);
+    background: var(--success-subtle);
+}
+
+.mb-account-organizations ::deep .mb-account-organizations__arrow {
+    flex: none;
+    color: var(--muted-foreground);
+}
+
+.mb-account-organizations__counts {
+    display: flex;
+    gap: var(--spacing-16);
+    color: var(--muted-foreground);
+    font: var(--typography-typography-ui-regular-11);
+}
