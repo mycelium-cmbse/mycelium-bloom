@@ -29,6 +29,7 @@
               tabindex="@(this.IsActionInProgress() ? "0" : null)">
             @(this.GetIndicatorText())
         </span>
+        @(this.ChildContent)
     </ChildContent>
 
     <FooterContent>
@@ -44,7 +45,7 @@
         <BbButton Type="BlazorBlueprint.Components.ButtonType.Button"
                   Variant="@(this.GetConfirmButtonVariant())"
                   Size="BlazorBlueprint.Components.ButtonSize.Small"
-                  Disabled="@(this.IsActionInProgress())"
+                  Disabled="@(this.IsActionInProgress() || this.ConfirmDisabled)"
                   Loading="@(this.IsActionInProgress())"
                   LoadingText="@(this.ConfirmText)"
                   aria-busy="@(this.IsActionInProgress() ? "true" : "false")"

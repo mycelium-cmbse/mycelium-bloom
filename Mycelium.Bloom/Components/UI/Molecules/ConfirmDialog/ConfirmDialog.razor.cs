@@ -88,6 +88,19 @@ namespace Mycelium.Bloom.Components.UI.Molecules.ConfirmDialog
         public bool CloseOnConfirm { get; set; } = true;
 
         /// <summary>
+        /// Gets or sets a value indicating whether the confirmation button is disabled, such as while a typed confirmation
+        /// does not match.
+        /// </summary>
+        [Parameter]
+        public bool ConfirmDisabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets the content shown under the indicator, such as what the action removes or a typed confirmation.
+        /// </summary>
+        [Parameter]
+        public RenderFragment ChildContent { get; set; }
+
+        /// <summary>
         /// Gets or sets the callback invoked when the action is confirmed.
         /// </summary>
         [Parameter]

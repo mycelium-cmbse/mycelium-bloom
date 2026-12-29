@@ -10,9 +10,9 @@
 namespace Mycelium.Bloom.Components.UI.Organisms.DetailsPanel
 {
     using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
 
     using Mycelium.Bloom.Components.UI.Common;
+    using Mycelium.Bloom.Components.UI.Molecules.Clipboard;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
 
     using SysML2.NET.Core.POCO.Root.Elements;
@@ -53,9 +53,8 @@ namespace Mycelium.Bloom.Components.UI.Organisms.DetailsPanel
         /// <summary>Suppresses completion updates after disposal.</summary>
         private bool isDisposed;
 
-        /// <summary>Gets or sets the browser clipboard interop boundary.</summary>
-        [Inject]
-        private IJSRuntime JsRuntime { get; set; }
+        /// <summary>The shared clipboard boundary rendered by this panel.</summary>
+        private Clipboard clipboard;
 
         /// <summary>The leading mode, keyed independently of the panel lifetime.</summary>
         private bool? leadingBack;
@@ -88,20 +87,8 @@ namespace Mycelium.Bloom.Components.UI.Organisms.DetailsPanel
 
             this.isCopying = true;
             this.copyStatus = null;
-            string status;
-            try
-            {
-                await this.JsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", uri);
-                status = "Link copied";
-            }
-            catch (Exception exception) when (exception is JSException or InvalidOperationException)
-            {
-                status = "Unable to copy link";
-            }
-            finally
-            {
-                this.isCopying = false;
-            }
+            var status = await this.clipboard.CopyAsync(uri) ? "Link copied" : "Unable to copy link";
+            this.isCopying = false;
 
             if (!this.isDisposed && this.ViewModel.Presentation?.Element.ElementId == element.ElementId)
             {

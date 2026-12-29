@@ -29,11 +29,6 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
     public sealed class PlaceholderOrganizationMemberService : IOrganizationMemberService
     {
         /// <summary>
-        /// The error returned for an identifier that no mocked organization has.
-        /// </summary>
-        private static readonly Error OrganizationNotFound = Error.NotFound(ErrorCodes.NotFound, "The organization does not exist.");
-
-        /// <summary>
         /// Provides the role that the placeholder gives to the current account.
         /// </summary>
         private readonly IOptions<OrganizationOptions> options;
@@ -69,12 +64,14 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var organization = this.mockedDataService.Organizations.Values.FirstOrDefault(candidate => candidate.Id == organizationId);
+            var found = this.mockedDataService.FindOrganization(organizationId);
 
-            if (organization == null)
+            if (found.IsError)
             {
-                return OrganizationNotFound;
+                return found.Errors;
             }
+
+            var organization = found.Value;
 
             var members = organization.InvolvedUser.Select(membership => membership.User).OfType<User>();
             var canSeeCollaborators = this.options.Value.PlaceholderRole == OrganizationMembershipRole.Administrator;

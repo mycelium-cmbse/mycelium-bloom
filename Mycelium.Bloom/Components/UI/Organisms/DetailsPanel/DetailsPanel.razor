@@ -48,6 +48,7 @@
             </BbButton>
         }
         <span class="sr-only" role="status" aria-live="polite">@this.copyStatus</span>
+        <Clipboard @ref="this.clipboard" />
     </header>
     @if (this.ViewModel.Presentation is null)
     {

@@ -1,0 +1,51 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="FormDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits FormDialogComponentBase
+
+<BbDialog Open="@(this.ViewModel.IsOpen)" OpenChanged="this.HandleOpenChangedAsync">
+    <BbDialogContent Class="@(this.BuildRootCssClass("mb-form-dialog"))"
+                     ShowClose="@(this.ViewModel.CanClose)"
+                     CloseOnEscape="@(this.ViewModel.CanClose)"
+                     CloseOnOverlayClick="@(this.ViewModel.CanClose)"
+                     @attributes="this.AdditionalAttributes">
+        <BbDialogHeader>
+            <BbDialogTitle>@(this.Title)</BbDialogTitle>
+            @if (this.Description is not null)
+            {
+                <BbDialogDescription>@(this.Description)</BbDialogDescription>
+            }
+        </BbDialogHeader>
+
+        <div class="mb-form-dialog__fields">
+            @(this.ChildContent)
+
+            @if (this.ViewModel.DialogError is { } dialogError)
+            {
+                <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                    <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+                </BbAlert>
+            }
+        </div>
+
+        <BbDialogFooter>
+            <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                      Disabled="@(!this.ViewModel.CanClose)"
+                      OnClick="this.HandleCancelClickedAsync">
+                Cancel
+            </BbButton>
+            <BbButton Variant="@(this.SubmitVariant)"
+                      Loading="@(this.ViewModel.IsBusy)"
+                      Disabled="@(!this.ViewModel.CanSubmit)"
+                      OnClick="this.SubmitAsync">
+                @(this.SubmitText)
+            </BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>

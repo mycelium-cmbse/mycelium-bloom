@@ -34,6 +34,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
     [TestFixture, FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
     public sealed class DetailsPanelTestFixture : BunitContext
     {
+        private const string ClipboardModule = "./Components/UI/Molecules/Clipboard/Clipboard.razor.js";
+
         private static readonly string[] ExpectedTabTitles = ["Properties", "Relations", "Comments", "Attachments"];
 
         private readonly Mock<IDetailsPanelViewModel> viewModel = new();
@@ -297,15 +299,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
             var urls = new Mock<IWorkspaceUrlContextService>();
             const string link = "http://localhost/workspace/modeling?selectedElement=A";
             urls.Setup(context => context.GetElementUri(element)).Returns(link);
-            var invocation = this.JSInterop.SetupVoid("navigator.clipboard.writeText", link);
-            if (success)
-            {
-                invocation.SetVoidResult();
-            }
-            else
-            {
-                invocation.SetException(new Microsoft.JSInterop.JSException("Clipboard denied or unavailable"));
-            }
+            this.JSInterop.SetupModule(ClipboardModule).Setup<bool>("copyText", link).SetResult(success);
             var component = this.Render<Panel>(parameters => parameters.AddCascadingValue(urls.Object).Add(panel => panel.CloseRequested, () => { }));
             await component.Find("button[aria-label='Copy link to element']").ClickAsync();
             Assert.That(component.Find("header [role='status']").TextContent, Is.EqualTo(success ? "Link copied" : "Unable to copy link"));
@@ -329,20 +323,13 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
             var urls = new Mock<IWorkspaceUrlContextService>();
             const string link = "http://localhost/workspace/modeling?selectedElement=A";
             urls.Setup(context => context.GetElementUri(element)).Returns(link);
-            var invocation = this.JSInterop.SetupVoid("navigator.clipboard.writeText", link);
+            var invocation = this.JSInterop.SetupModule(ClipboardModule).Setup<bool>("copyText", link);
             var component = this.Render<Panel>(parameters => parameters.AddCascadingValue(urls.Object));
             var click = component.Find("button[aria-label='Copy link to element']").ClickAsync();
             await component.WaitForAssertionAsync(() => Assert.That(component.Find(".mb-properties-copy").HasAttribute("disabled"), Is.True));
             await this.DisposeComponentsAsync();
             var presentationReads = this.viewModel.Invocations.Count(invocation => invocation.Method.Name == "get_Presentation");
-            if (success)
-            {
-                invocation.SetVoidResult();
-            }
-            else
-            {
-                invocation.SetException(new Microsoft.JSInterop.JSException("Clipboard rejected"));
-            }
+            invocation.SetResult(success);
             await click;
             this.viewModel.VerifyGet(vm => vm.Presentation, Times.Exactly(presentationReads));
             this.viewModel.Verify(vm => vm.Dispose(), Times.Once);
@@ -356,12 +343,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
             var urls = new Mock<IWorkspaceUrlContextService>();
             const string link = "http://localhost/workspace/modeling?selectedElement=A";
             urls.Setup(context => context.GetElementUri(element)).Returns(link);
-            var invocation = this.JSInterop.SetupVoid("navigator.clipboard.writeText", link);
+            var invocation = this.JSInterop.SetupModule(ClipboardModule).Setup<bool>("copyText", link);
             var component = this.Render<Panel>(parameters => parameters.AddCascadingValue(urls.Object));
             var click = component.Find("button[aria-label='Copy link to element']").ClickAsync();
             await component.WaitForAssertionAsync(() => Assert.That(component.Find(".mb-properties-copy").HasAttribute("disabled"), Is.True));
             await component.InvokeAsync(() => this.SetPresentation(new Namespace { ElementId = "B" }));
-            invocation.SetException(new Microsoft.JSInterop.JSException("Clipboard rejected"));
+            invocation.SetResult(false);
             await click;
             Assert.That(component.Find("header [role='status']").TextContent, Is.Empty);
         }

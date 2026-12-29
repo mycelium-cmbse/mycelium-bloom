@@ -1,0 +1,33 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ConfirmFormDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits FormDialogComponentBase
+
+<ConfirmDialog IsOpen="@(this.ViewModel.IsOpen)"
+               IsOpenChanged="this.HandleOpenChangedAsync"
+               FocusReturnTarget="@(this.FocusReturnTarget)"
+               Title="@(this.Title)"
+               Description="@(this.Description)"
+               ConfirmText="@(this.ConfirmText)"
+               Variant="@(this.Variant)"
+               IsConfirming="@(this.ViewModel.IsBusy)"
+               ConfirmDisabled="@(!this.ViewModel.CanSubmit)"
+               CloseOnConfirm="false"
+               Confirmed="this.SubmitAsync"
+               Class="@(this.Class)"
+               AdditionalAttributes="this.AdditionalAttributes">
+    @(this.ChildContent)
+
+    @if (this.ViewModel.DialogError is { } dialogError)
+    {
+        <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+            <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+        </BbAlert>
+    }
+</ConfirmDialog>

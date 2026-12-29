@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.Core.MockedData
 {
+    using ErrorOr;
+
     using Mycelium.SDK.POCO;
 
     using Organization = Mycelium.SDK.POCO.Organization;
@@ -41,5 +43,12 @@ namespace Mycelium.Bloom.Core.MockedData
         /// Gets every mocked project, across all organizations.
         /// </summary>
         IReadOnlyList<FunctionalProject> Projects { get; }
+
+        /// <summary>
+        /// Finds a mocked organization by identifier, so every placeholder service shares one lookup and one not found error.
+        /// </summary>
+        /// <param name="organizationId">The identifier of the organization.</param>
+        /// <returns>The organization, or a not found error when no mocked organization has this identifier.</returns>
+        ErrorOr<Organization> FindOrganization(Guid organizationId);
     }
 }

@@ -75,7 +75,8 @@ A timeout, host, delay, size or secret comes from `IConfiguration`: an options c
 
 - Inherit `DisposableViewModel` when the ViewModel owns subscriptions or commands; add each to `this.Disposables` and declare no `Dispose()` of your own. Every `Subscribe` and every `ReactiveCommand` is disposed.
 - State is a reactive property: `set => this.RaiseAndSetIfChanged(ref field, value);`, with no extra guard and no extra `RaisePropertyChanged`. Use `ObservableAsPropertyHelper` (`ToProperty`) only for a value derived from another observable; never a private `Subject<T>` to feed it.
-- Expose a read-write reactive property, not `SelectX` / `SetX` / `ToggleX` / `ClearX` methods. ViewModel interfaces extend `IReactiveObject`.
+- Expose a read-write reactive property, not `SelectX` / `SetX` / `ToggleX` / `ClearX` methods.
+- A ViewModel interface declares the ViewModel's contract: its state, commands and `CanX` flags. It does not extend `IReactiveObject`, whose `RaisePropertyChanging` / `RaisePropertyChanged` belong to the implementation. It extends `INotifyPropertyChanged` when a component binds it through the reactive base, and `IDisposable` when its owner disposes it.
 - Actions are `ReactiveCommand`s. Loading is `IsBusy`, fed by `Command.IsExecuting`; never a hand-set `IsLoading` pair. Every command subscribes `ThrownExceptions` and leaves a coherent state.
 - **An enable rule is a `CanX` property fed by `Command.CanExecute`**, never restated in markup.
 - React with `WhenAnyValue(...)`; subscribe directly and call a synchronous method directly (`.Skip(1).Subscribe(_ => this.Errors = [])`), no thread hop for a source that does not exist.
