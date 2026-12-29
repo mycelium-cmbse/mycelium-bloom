@@ -147,6 +147,7 @@ namespace Mycelium.Bloom.Tests.Core.Session
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
             var services = new ServiceCollection();
             services.AddApplicationServices();
+            services.AddScoped(_ => TransactionSession.ReadyWorkspace());
             services.AddScoped(_ => commits.Object);
             services.AddScoped(_ => session.Object);
             using var provider = services.BuildServiceProvider(validateScopes: true);

@@ -16,9 +16,10 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
     using Moq;
 
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.Tests.Common;
+    using Mycelium.SDK.REST;
 
     using SysML2.NET.Dal;
-    using SysML2.NET.Core.POCO.Root.Namespaces;
 
     using DtoNamespace = SysML2.NET.Core.DTO.Root.Namespaces.Namespace;
 
@@ -42,11 +43,10 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
                 new DtoNamespace { Id = rootId, ElementId = "root", DeclaredName = "Root" },
                 new DtoNamespace { Id = childId, ElementId = "part/alpha value", DeclaredName = "Child" }
             ]);
-            var root = (Namespace)assembler.Cache[rootId].Value;
             var child = assembler.Cache[childId].Value;
-            var modelLoader = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            modelLoader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
-            var resolver = new ElementIdResolver(modelLoader.Object, assembler);
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            TransactionSession.ConfigureModel(session, assembler);
+            var resolver = new ElementIdResolver(session.Object, TransactionSession.ReadyWorkspace());
 
             var resolved = await resolver.ResolveAsync("part/alpha value", CancellationToken.None);
             var wrongCase = await resolver.ResolveAsync("PART/ALPHA VALUE", CancellationToken.None);
@@ -57,7 +57,7 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
                 Assert.That(resolved, Is.SameAs(child));
                 Assert.That(wrongCase, Is.Null);
                 Assert.That(unknown, Is.Null);
-                modelLoader.Verify(service => service.LoadQuantitiesModel(), Times.Exactly(3));
+                Assert.That(session.Invocations, Has.Count.EqualTo(3));
             }
         }
 
@@ -81,10 +81,9 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
                 },
                 new DtoNamespace { Id = uniqueId, ElementId = "unique", DeclaredName = "Unique" }
             ]);
-            var root = (Namespace)assembler.Cache[rootId].Value;
-            var modelLoader = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            modelLoader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
-            var resolver = new ElementIdResolver(modelLoader.Object, assembler);
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            TransactionSession.ConfigureModel(session, assembler);
+            var resolver = new ElementIdResolver(session.Object, TransactionSession.ReadyWorkspace());
 
             var duplicate = await resolver.ResolveAsync("duplicate", CancellationToken.None);
             var repeatedDuplicate = await resolver.ResolveAsync("duplicate", CancellationToken.None);
@@ -104,13 +103,15 @@ namespace Mycelium.Bloom.Tests.Core.ModelLoading
         [Test]
         public async Task VerifyResolveAsyncIgnoresEmptyRuntimeInput()
         {
-            var modelLoader = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            var resolver = new ElementIdResolver(modelLoader.Object, new Assembler());
+            var assembler = new Assembler();
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            TransactionSession.ConfigureModel(session, assembler);
+            var resolver = new ElementIdResolver(session.Object, TransactionSession.ReadyWorkspace());
 
             var resolved = await resolver.ResolveAsync(" ", CancellationToken.None);
 
             Assert.That(resolved, Is.Null);
-            modelLoader.Verify(service => service.LoadQuantitiesModel(), Times.Never);
+            session.VerifyNoOtherCalls();
         }
     }
 }

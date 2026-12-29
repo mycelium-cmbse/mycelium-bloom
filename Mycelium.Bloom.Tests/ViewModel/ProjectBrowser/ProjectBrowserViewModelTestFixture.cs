@@ -28,6 +28,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using ReactiveUI;
 
@@ -56,21 +57,20 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             [string.Empty, "Model load failed"];
 
         [Test]
-        public void VerifyConstructorThrowsExceptionWhenModelLoaderServiceIsNull()
+        public void VerifyConstructorThrowsWhenWorkspaceIsNull()
         {
             Assert.That(
                 () =>
                 {
                     using var viewModel = new ProjectBrowserViewModel(null, new ContextAwareService());
                 },
-                Throws.TypeOf<ArgumentNullException>()
-                    .With.Property("ParamName").EqualTo("modelLoaderService"));
+                Throws.TypeOf<ArgumentNullException>());
         }
 
         [Test]
         public void VerifyConstructorThrowsExceptionWhenSelectionServiceIsNull()
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
 
             Assert.That(
                 () =>
@@ -121,14 +121,14 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(viewModel.IsLoaded, Is.True);
                 Assert.That(viewModel.IsLoading, Is.False);
                 Assert.That(viewModel.ErrorMessage, Is.Empty);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
         [Test]
         public void VerifyConstructorDefersModelLoading()
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
 
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
 
@@ -139,7 +139,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(viewModel.IsLoaded, Is.False);
                 Assert.That(viewModel.IsLoading, Is.False);
                 Assert.That(viewModel.ErrorMessage, Is.Empty);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Never);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Never);
             }
         }
 
@@ -164,7 +164,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(viewModel.IsLoaded, Is.True);
                 Assert.That(viewModel.IsLoading, Is.False);
                 Assert.That(viewModel.ErrorMessage, Is.Empty);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
@@ -205,16 +205,16 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(secondViewModel.SelectedNode, Is.SameAs(secondRootNode));
                 Assert.That(firstViewModel.SelectedNode.SourceElement, Is.SameAs(secondViewModel.SelectedNode.SourceElement));
                 Assert.That(selectionService.SelectedElement, Is.Null);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Exactly(2));
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Exactly(2));
             }
         }
 
         [Test]
         public async Task VerifyInitializeAsyncCapturesModelLoadingErrors()
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Throws(new InvalidOperationException("Model load failed"));
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
             var observedErrors = new List<string>();
@@ -239,30 +239,30 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(viewModel.ErrorMessage, Is.EqualTo("Model load failed"));
                 Assert.That(observedErrors, Is.EqualTo(ExpectedInitializationErrorMessages));
                 Assert.That(observedLoadingStates, Is.EqualTo(ExpectedInitializationLoadingStates));
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
         [Test]
-        public async Task VerifyInitializeAsyncHandlesMissingRootModel()
+        public async Task VerifyUnaddressedWorkspaceShowsNoElements()
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
-                .Returns((INamespace)null);
+                .SetupGet(x => x.ModelRoots)
+                .Returns(() => null);
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
 
             var initialized = await viewModel.InitializeAsync(CancellationToken.None);
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(initialized, Is.False);
+                Assert.That(initialized, Is.True);
                 Assert.That(viewModel.RootNodes, Is.Empty);
                 Assert.That(viewModel.SelectedNode, Is.Null);
-                Assert.That(viewModel.IsLoaded, Is.False);
+                Assert.That(viewModel.IsLoaded, Is.True);
                 Assert.That(viewModel.IsLoading, Is.False);
-                Assert.That(viewModel.ErrorMessage, Is.EqualTo("The Quantities model is unavailable."));
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                Assert.That(viewModel.ErrorMessage, Is.Empty);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
@@ -281,7 +281,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(secondResult, Is.False);
                 Assert.That(viewModel.IsLoaded, Is.True);
                 Assert.That(viewModel.IsLoading, Is.False);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
@@ -290,9 +290,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         {
             using var loadStarted = new ManualResetEventSlim();
             using var releaseLoad = new ManualResetEventSlim();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -302,7 +302,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                         throw new TimeoutException("The test did not release model loading.");
                     }
 
-                    return CreateMinimalModel();
+                    return [CreateMinimalModel()];
                 });
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
 
@@ -321,7 +321,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             }
 
             Assert.That(await firstInitialization, Is.True);
-            modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+            modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
         }
 
         [Test]
@@ -859,9 +859,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         [Test]
         public async Task VerifyInitializationErrorRetainsActiveEmptyFilterPresentation()
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Throws(new InvalidOperationException("Model load failed"));
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService())
             {
@@ -1071,7 +1071,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         [Test]
         public void VerifyFilterMethodsDoNotMutateOrPublishAfterDisposal()
         {
-            var viewModel = new ProjectBrowserViewModel(new Mock<IModelLoaderService>().Object, new ContextAwareService());
+            var viewModel = new ProjectBrowserViewModel(new Mock<IWorkspaceProjectViewModel>().Object, new ContextAwareService());
             var propertyNotifications = new List<string>();
             PropertyChangedEventHandler propertyHandler = (_, args) => propertyNotifications.Add(args.PropertyName);
             viewModel.PropertyChanged += propertyHandler;
@@ -1100,7 +1100,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         [Test]
         public void VerifyNodeMethodsRejectNullNodes()
         {
-            using var viewModel = new ProjectBrowserViewModel(new Mock<IModelLoaderService>().Object, new ContextAwareService());
+            using var viewModel = new ProjectBrowserViewModel(new Mock<IWorkspaceProjectViewModel>().Object, new ContextAwareService());
 
             using (Assert.EnterMultipleScope())
             {
@@ -1274,9 +1274,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             using var loadStarted = new ManualResetEventSlim();
             using var releaseLoad = new ManualResetEventSlim();
             var model = CreateSelectionModel();
-            var backgroundModelLoaderService = new Mock<IModelLoaderService>();
+            var backgroundModelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             backgroundModelLoaderService
-                .Setup(service => service.LoadQuantitiesModel())
+                .SetupGet(service => service.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -1286,7 +1286,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                         throw new TimeoutException("The test did not release background model loading.");
                     }
 
-                    return model;
+                    return [model];
                 });
             var selectionService = new ContextAwareService();
             using var foregroundViewModel = new ProjectBrowserViewModel(CreateModelLoader(model).Object, selectionService);
@@ -1410,9 +1410,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         {
             using var loadStarted = new ManualResetEventSlim();
             using var releaseLoad = new ManualResetEventSlim();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -1422,7 +1422,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                         throw new TimeoutException("The test did not release model loading.");
                     }
 
-                    return CreateMinimalModel();
+                    return [CreateMinimalModel()];
                 });
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
             var observedLoadingStates = new List<bool>();
@@ -1468,9 +1468,9 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             using var releaseLoad = new ManualResetEventSlim();
             using var loadFinished = new ManualResetEventSlim();
             using var cancellation = new CancellationTokenSource();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -1482,7 +1482,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
 
                     loadFinished.Set();
 
-                    return CreateMinimalModel();
+                    return [CreateMinimalModel()];
                 });
             var selectionService = new ContextAwareService();
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, selectionService);
@@ -1507,15 +1507,78 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyReplacingTheModelDuringTraversalDiscardsTheRetiredTree(bool traversalFails)
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var resume = new ManualResetEventSlim();
+            var root = new Mock<INamespace>();
+            root.SetupGet(element => element.ElementId).Returns("shared");
+            root.SetupGet(element => element.ownedElement).Returns(() =>
+            {
+                entered.TrySetResult();
+                if (!resume.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    throw new TimeoutException();
+                }
+
+                try
+                {
+                    return traversalFails ? throw new InvalidOperationException("Retired traversal") : [];
+                }
+                finally
+                {
+                    finished.TrySetResult();
+                }
+            });
+            var workspace = CreateModelLoader(root.Object);
+            using var selection = new ContextAwareService();
+            using var browser = new ProjectBrowserViewModel(workspace.Object, selection);
+            var building = browser.InitializeAsync(CancellationToken.None);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            var replacement = new Namespace { ElementId = "shared", DeclaredName = "Replacement" };
+            workspace.SetupGet(model => model.ModelRoots).Returns(() => null);
+            workspace.Setup(model => model.Close())
+                .Raises(model => model.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IWorkspaceProjectViewModel.ModelRoots)));
+            workspace.Object.Close();
+            var published = await building.WaitAsync(TimeSpan.FromSeconds(10));
+            resume.Set();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(published, Is.False);
+                Assert.That(browser.IsLoaded, Is.False);
+                Assert.That(browser.RootNodes, Is.Empty);
+                Assert.That(browser.SelectedNode, Is.Null);
+                Assert.That(browser.ErrorMessage, Is.Empty);
+                Assert.That(selection.SelectedElement, Is.Null);
+            }
+
+            workspace.SetupGet(model => model.ModelRoots).Returns([replacement]);
+            var initialized = await browser.InitializeAsync(CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(initialized, Is.True);
+                Assert.That(browser.RootNodes, Has.Count.EqualTo(1));
+            }
+
+            Assert.That(browser.RootNodes[0].SourceElement, Is.SameAs(replacement));
+        }
+
         [Test]
         public async Task VerifyDisposeCancelsInFlightInitializationAndQuarantinesResult()
         {
             using var loadStarted = new ManualResetEventSlim();
             using var releaseLoad = new ManualResetEventSlim();
             using var loadFinished = new ManualResetEventSlim();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -1527,7 +1590,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
 
                     loadFinished.Set();
 
-                    return CreateMinimalModel();
+                    return [CreateMinimalModel()];
                 });
             var selectionService = new ContextAwareService();
             var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, selectionService);
@@ -1558,7 +1621,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
                 Assert.That(viewModel.IsLoaded, Is.False);
                 Assert.That(viewModel.IsLoading, Is.True);
                 Assert.That(viewModel.ErrorMessage, Is.Empty);
-                modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
             }
         }
 
@@ -1789,12 +1852,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             }
         }
 
-        private static Mock<IModelLoaderService> CreateModelLoader(INamespace model)
+        private static Mock<IWorkspaceProjectViewModel> CreateModelLoader(INamespace model)
         {
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
-                .Returns(model);
+                .SetupGet(x => x.ModelRoots)
+                .Returns([model]);
 
             return modelLoaderService;
         }

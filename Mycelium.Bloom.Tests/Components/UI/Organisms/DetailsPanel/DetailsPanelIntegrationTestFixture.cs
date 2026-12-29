@@ -21,11 +21,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
     using Moq;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Kernel.Expressions;
     using SysML2.NET.Core.POCO.Root.Namespaces;
@@ -58,8 +58,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.DetailsPanel
             var root = LoadQuantities();
             var dimensions = Descendants(root).Single(element => element.name == "dimensions");
             var target = Descendants(dimensions).OfType<IFeatureReferenceExpression>().First(expression => expression.referent?.name == "mRef").referent;
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([root]);
             using var first = new ProjectBrowserViewModel(loader.Object, this.selection);
             using var second = new ProjectBrowserViewModel(loader.Object, this.selection);
             using (Assert.EnterMultipleScope())

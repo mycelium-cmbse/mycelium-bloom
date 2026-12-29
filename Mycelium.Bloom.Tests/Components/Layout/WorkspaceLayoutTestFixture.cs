@@ -77,7 +77,7 @@ namespace Mycelium.Bloom.Tests.Components.Layout
             this.elementIdResolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
             this.Services.AddSingleton(this.elementIdResolver.Object);
             this.Services.AddScoped<Func<IWorkspaceUrlContextService>>(serviceProvider =>
-                () => new WorkspaceUrlContextService(
+                () => new WorkspaceUrlContextService(this.Services.GetRequiredService<IWorkspaceProjectViewModel>(),
                     serviceProvider.GetRequiredService<NavigationManager>(),
                     this.elementIdResolver.Object,
                     this.context,

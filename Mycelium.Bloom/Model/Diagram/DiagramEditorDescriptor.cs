@@ -18,11 +18,11 @@ namespace Mycelium.Bloom.Model.Diagram
     /// <param name="ActionId">The add-tab action identity.</param>
     /// <param name="Title">The editor title and action label.</param>
     /// <param name="ViewTypeKey">The durable editor-kind identity.</param>
-    /// <param name="CreateViewModel">Creates tab-owned state over an optional canonical root.</param>
+    /// <param name="CreateViewModel">Creates tab-owned state over the canonical workspace roots.</param>
     /// <param name="ComponentType">The Razor component accepting the diagram ViewModel.</param>
     /// <param name="Symbol">The existing editor-tab symbol.</param>
     public sealed record DiagramEditorDescriptor(string ActionId, string Title, string ViewTypeKey,
-        Func<IElement, IDiagramViewModel> CreateViewModel, Type ComponentType, SymbolIconName Symbol = SymbolIconName.Document)
+        Func<IReadOnlyList<IElement>, IDiagramViewModel> CreateViewModel, Type ComponentType, SymbolIconName Symbol = SymbolIconName.Document)
     {
         /// <summary>Gets whether the descriptor is limited to development and explicit test composition.</summary>
         public bool IsDevelopmentOnly { get; init; }

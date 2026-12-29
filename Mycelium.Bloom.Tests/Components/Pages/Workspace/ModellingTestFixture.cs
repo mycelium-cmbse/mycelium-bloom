@@ -84,8 +84,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             viewModel.SetupGet(value => value.CanMoveNodes).Returns(false);
             viewModel.SetupGet(value => value.Tools).Returns(Mock.Of<IDiagramToolState>(state => state.Toolbox == ImmutableArray<DiagramToolPlacement>.Empty));
             viewModel.Setup(value => value.Dispose());
-            var factory = new Mock<Func<SysML2Element, IDiagramViewModel>>(MockBehavior.Strict);
-            factory.Setup(create => create(It.IsAny<SysML2Element>())).Returns(viewModel.Object);
+            var factory = new Mock<Func<IReadOnlyList<SysML2Element>, IDiagramViewModel>>(MockBehavior.Strict);
+            factory.Setup(create => create(It.IsAny<IReadOnlyList<SysML2Element>>())).Returns(viewModel.Object);
             this.Services.AddSingleton(new DiagramEditorDescriptor("open-registered", "Registered diagram", "registered-diagram", factory.Object,
                 typeof(Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas)));
             var composition = this.RegisterWorkspaceServices(3);
@@ -105,7 +105,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 Assert.That(component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel, Is.SameAs(viewModel.Object));
             }
 
-            factory.Verify(create => create(It.IsAny<SysML2Element>()), Times.Once);
+            factory.Verify(create => create(It.IsAny<IReadOnlyList<SysML2Element>>()), Times.Once);
             await component.Find($"[data-testid='editor-workspace-tab-close'][data-tab-id='{tab.Id}']").ClickAsync();
             viewModel.Verify(value => value.Dispose(), Times.Once);
         }
@@ -206,19 +206,13 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         [Test]
         public async Task VerifyInitialGeneralViewUsesLoadedCanonicalRootWithoutChangingSelectionOrFocus()
         {
-            var composition = this.RegisterWorkspaceServices(3, modelLoaded: false);
+            var composition = this.RegisterWorkspaceServices(3);
             using var navigation = composition.Navigation;
             using var component = this.Render<Modelling>();
             var thirdPanel = composition.Editor.Groups[2];
             var focused = composition.Editor.FocusedGroup;
             var inspected = new Namespace { DeclaredName = "Unrelated selection" };
             composition.Context.SelectedElement = inspected;
-            Assert.That(thirdPanel.ActiveTab.Title, Is.EqualTo("Panel 3"));
-
-            var browser = composition.ProjectBrowsers[0];
-            browser.SetupGet(value => value.IsLoaded).Returns(true);
-            await Task.Run(() => browser.Raise(value => value.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IProjectBrowserViewModel.IsLoaded))));
-
             await component.WaitForAssertionAsync(() =>
             {
                 var canvas = component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>();
@@ -272,7 +266,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             SysML2Element root = null;
             var projection = new DiagramProjection([], []);
             var projector = new Mock<IGeneralViewProjector>(MockBehavior.Strict);
-            projector.Setup(service => service.CreateOverviewForRoot(It.Is<SysML2Element>(element => ReferenceEquals(element, root)))).Returns(projection);
+            projector.Setup(service => service.CreateOverviewForRoots(It.Is<IReadOnlyList<SysML2Element>>(elements => elements.Count == 1 && ReferenceEquals(elements[0], root)))).Returns(projection);
             var diagram = new Mock<IDiagramViewModel>(MockBehavior.Strict);
             diagram.SetupGet(viewModel => viewModel.Projection).Returns(projection);
             diagram.SetupGet(viewModel => viewModel.CanAddElements).Returns(false);
@@ -300,7 +294,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 Assert.That(component.FindComponent<Mycelium.Bloom.Components.UI.Organisms.Diagram.DiagramCanvas>().Instance.ViewModel, Is.SameAs(diagram.Object));
                 Assert.That(composition.Context.SelectedElement, Is.SameAs(selected));
             }
-            projector.Verify(service => service.CreateOverviewForRoot(root), Times.Once);
+            projector.Verify(service => service.CreateOverviewForRoots(It.Is<IReadOnlyList<SysML2Element>>(elements => elements.Count == 1 && ReferenceEquals(elements[0], root))), Times.Once);
             factory.Verify(create => create(It.IsAny<DiagramProjection>()), Times.Once);
             var tab = group.ActiveTab;
             await component.Find($"[data-testid='editor-workspace-tab-close'][data-tab-id='{tab.Id}']").ClickAsync();
@@ -621,9 +615,9 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             model.SetupGet(x => x.DeclaredName).Returns("Root");
             model.SetupGet(x => x.ownedElement).Returns([]);
             model.SetupGet(x => x.OwnedRelationship).Returns([]);
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     allLoadsStarted.Signal();
@@ -633,7 +627,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                         throw new TimeoutException("The test did not release model loading.");
                     }
 
-                    return model.Object;
+                    return [model.Object];
                 });
             var projectBrowserViewModels = new List<ProjectBrowserViewModel>();
             var composition = this.RegisterWorkspaceServices(
@@ -715,8 +709,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 Assert.That(projectBrowserViewModels.All(viewModel => viewModel.ErrorMessage.Length == 0), Is.True);
                 Assert.That(projectBrowserViewModels.Select(viewModel => viewModel.RootNodes[0]).Distinct().ToArray(),
                     Has.Length.EqualTo(projectBrowserCount));
-                modelLoaderService.Verify(
-                    loader => loader.LoadQuantitiesModel(),
+                modelLoaderService.VerifyGet(
+                    loader => loader.ModelRoots,
                     Times.Exactly(projectBrowserCount));
             }
         }
@@ -1097,7 +1091,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
         public async Task VerifyClosingInitializingProjectBrowserDoesNotAffectAnotherInstance()
         {
             using var filterPresentationOwner = new ProjectBrowserViewModel(
-                new Mock<IModelLoaderService>(MockBehavior.Strict).Object,
+                new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object,
                 new ContextAwareService());
             var inactiveFilterPresentation = filterPresentationOwner.FilterPresentation;
             var initialization = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1694,8 +1688,8 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
             var browsers = new List<ProjectBrowserViewModel>();
             var composition = this.RegisterWorkspaceServices(3, context =>
             {
-                var loader = new Mock<IModelLoaderService>();
-                loader.Setup(service => service.LoadQuantitiesModel()).Returns(model);
+                var loader = new Mock<IWorkspaceProjectViewModel>();
+                loader.SetupGet(service => service.ModelRoots).Returns([model]);
                 var browser = new ProjectBrowserViewModel(loader.Object, context);
                 browsers.Add(browser);
                 return browser;
@@ -1766,8 +1760,13 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                 new NavigationRailItemProvider());
             var projectBrowserViewModels = new List<Mock<IProjectBrowserViewModel>>();
             var projectBrowserNodes = new List<ProjectBrowserNodeViewModel>();
+            var workspace = new Mock<IWorkspaceProjectViewModel>();
+            workspace.SetupGet(model => model.Open).Returns(ReactiveCommand.Create<WorkspaceProjectAddress, RxVoid>(_ => RxVoid.Default));
+            var firstRoot = ProjectBrowserNodeTestFactory.CreateNamespaceNode("project-root-1", "Project root 1");
+            workspace.SetupGet(model => model.ModelRoots).Returns(modelLoaded ? [firstRoot.SourceElement] : null);
+            this.Services.AddSingleton(workspace.Object);
             using var filterPresentationOwner = new ProjectBrowserViewModel(
-                new Mock<IModelLoaderService>(MockBehavior.Strict).Object,
+                new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object,
                 context);
             var inactiveFilterPresentation = filterPresentationOwner.FilterPresentation;
 
@@ -1780,7 +1779,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                     }
 
                     var instanceNumber = projectBrowserViewModels.Count + 1;
-                    var projectBrowserNode = ProjectBrowserNodeTestFactory.CreateNamespaceNode(
+                    var projectBrowserNode = instanceNumber == 1 ? firstRoot : ProjectBrowserNodeTestFactory.CreateNamespaceNode(
                         $"project-root-{instanceNumber}",
                         $"Project root {instanceNumber}");
                     var mutableRootNodes = new ObservableCollection<ProjectBrowserNodeViewModel>
@@ -1843,7 +1842,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Workspace
                             : null));
             this.Services.AddSingleton(elementIdResolver.Object);
             this.Services.AddScoped<Func<IWorkspaceUrlContextService>>(serviceProvider =>
-                () => new WorkspaceUrlContextService(
+                () => new WorkspaceUrlContextService(this.Services.GetRequiredService<IWorkspaceProjectViewModel>(),
                     serviceProvider.GetRequiredService<NavigationManager>(),
                     elementIdResolver.Object,
                     context,

@@ -73,7 +73,7 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         string ErrorMessage { get; }
 
         /// <summary>
-        /// Initializes the project browser tree from the Quantities SysML model.
+        /// Initializes the project browser tree from the current workspace model.
         /// </summary>
         /// <param name="cancellationToken">Cancels initialization.</param>
         /// <returns><see langword="true" /> when a new tree is loaded; otherwise, <see langword="false" />.</returns>

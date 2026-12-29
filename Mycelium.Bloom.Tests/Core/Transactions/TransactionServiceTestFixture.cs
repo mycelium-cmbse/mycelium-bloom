@@ -88,7 +88,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         {
             var session = new Mock<ISessionService>(MockBehavior.Strict);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            var service = new TransactionService(session.Object, commits.Object);
+            var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             await service.DisposeAsync();
 
             using (Assert.EnterMultipleScope())
@@ -105,7 +105,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
             var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             var events = new List<(string Event, bool Busy)>();
             Task<ErrorOr<Commit>> queued = null;
             service.PropertyChanging += (_, args) =>
@@ -153,7 +153,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var inline = false;
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit", CancellationToken.None))
                 .Callback(() => inline = submitting.Value).ReturnsAsync(new Commit());
-            await using var service = new TransactionService(session.Object, commits.Object);
+            await using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             submitting.Value = true;
             var submission = service.SubmitAsync(changes, "Edit");
@@ -185,7 +185,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit model", CancellationToken.None))
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             var busy = new List<bool>();
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(busy.Add);
 
@@ -212,7 +212,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         {
             var session = TransactionSession.Create(() => null);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             var result = await service.SubmitAsync(new ChangeSet(), "Edit");
 
@@ -238,7 +238,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit", CancellationToken.None))
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             var pending = service.SubmitAsync(changes, "Edit");
             await started.Task.WaitAsync(Deadline);
@@ -275,7 +275,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var changes = new ChangeSet();
             Exception failure = cancelled ? new OperationCanceledException() : new InvalidOperationException();
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Edit", CancellationToken.None)).Throws(failure);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             Assert.That(async () => await service.SubmitAsync(changes, "Edit"), Throws.TypeOf(failure.GetType()));
             Assert.That(service.IsCommitting, Is.False);
@@ -302,7 +302,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                 secondStarted.SetResult();
                 return secondCompletion.Task;
             });
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             var first = service.SubmitAsync(firstChanges, "First");
             await started.Task.WaitAsync(Deadline);
@@ -337,7 +337,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var current = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
             var session = TransactionSession.Create(() => current);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Where(busy => busy)
                 .Subscribe(_ => current = (current.ProjectId, Guid.NewGuid()));
 
@@ -365,7 +365,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None))
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             var first = service.SubmitAsync(changes, "First");
             await started.Task.WaitAsync(Deadline);
@@ -390,8 +390,9 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
         {
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(() => new TransactionService(null, Mock.Of<ICommitService>()), Throws.ArgumentNullException);
-                Assert.That(() => new TransactionService(Mock.Of<ISessionService>(), null), Throws.ArgumentNullException);
+                Assert.That(() => new TransactionService(Mock.Of<ISessionService>(), Mock.Of<ICommitService>(), null), Throws.ArgumentNullException);
+                Assert.That(() => new TransactionService(null, Mock.Of<ICommitService>(), TransactionSession.ReadyWorkspace()), Throws.ArgumentNullException);
+                Assert.That(() => new TransactionService(Mock.Of<ISessionService>(), null, TransactionSession.ReadyWorkspace()), Throws.ArgumentNullException);
             }
         }
 
@@ -406,7 +407,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None))
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
-            var service = new TransactionService(session.Object, commits.Object);
+            var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             var notifications = new List<bool>();
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(notifications.Add);
             Task<ErrorOr<Commit>> first;
@@ -450,7 +451,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var target = (ProjectId: Guid.NewGuid(), BranchId: Guid.NewGuid());
             var session = TransactionSession.Create(() => target);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Where(busy => busy).Subscribe(_ => service.Dispose());
 
             using (Assert.EnterMultipleScope())
@@ -477,7 +478,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                     started.TrySetResult();
                     return description == "First" ? firstCompletion.Task : Task.FromResult<ErrorOr<Commit>>(new Commit());
                 });
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             var busy = new List<bool>();
             using var subscription = service.WhenAnyValue(x => x.IsCommitting).Subscribe(busy.Add);
 
@@ -516,7 +517,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var expected = new Commit { Id = Guid.NewGuid() };
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None)).Throws(failure);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "Second", CancellationToken.None)).ReturnsAsync(expected);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
 
             await Assert.ThatAsync(async () => await service.SubmitAsync(changes, "First"), Throws.TypeOf(failure.GetType()));
             var result = await service.SubmitAsync(changes, "Second");
@@ -541,7 +542,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             commits.Setup(x => x.CommitAsync(target.ProjectId, target.BranchId, changes, "First", CancellationToken.None))
                 .Callback(() => started.TrySetResult()).Returns(completion.Task);
-            using var service = new TransactionService(session.Object, commits.Object);
+            using var service = new TransactionService(session.Object, commits.Object, TransactionSession.ReadyWorkspace());
             var first = service.SubmitAsync(changes, "First");
             await started.Task.WaitAsync(Deadline);
             var queued = service.SubmitAsync(new ChangeSet(), "Queued");
@@ -797,7 +798,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                 });
             var native = new Session(this.scope.ServiceProvider.GetRequiredService<IHttpClientFactory>(), new DeSerializer(), serializer.Object, new Assembler());
             await using var sdk = new SessionService(native, Mock.Of<Microsoft.Extensions.Logging.ILogger<SessionService>>());
-            await using var service = new TransactionService(sdk, new CommitService(sdk));
+            await using var service = new TransactionService(sdk, new CommitService(sdk), TransactionSession.ReadyWorkspace());
             var opened = await sdk.OpenAsync(Server).WaitAsync(Deadline);
             Assert.That(opened.IsError, Is.False);
             var loaded = await sdk.ExecuteAsync((context, token) => context.LoadBranchHead(this.project, this.branch, token)).WaitAsync(Deadline);
@@ -849,7 +850,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
                 this.sdkSession.Close();
                 return sdk.CommitAsync(this.project, this.branch, this.httpChanges, "Closing");
             });
-            await using var service = new TransactionService(this.sdkSession, commits.Object);
+            await using var service = new TransactionService(this.sdkSession, commits.Object, TransactionSession.ReadyWorkspace());
             var result = await service.SubmitAsync(this.httpChanges, "Closing").WaitAsync(Deadline);
 
             using (Assert.EnterMultipleScope())
@@ -1047,7 +1048,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             await this.OpenSessionAsync();
             await this.LoadAsync(this.branch);
             var commits = new Mock<ICommitService>(MockBehavior.Strict);
-            await using var service = new TransactionService(this.sdkSession, commits.Object);
+            await using var service = new TransactionService(this.sdkSession, commits.Object, TransactionSession.ReadyWorkspace());
             var failure = new ObjectDisposedException("Transport");
             commits.Setup(x => x.CommitAsync(this.project, this.branch, this.httpChanges, "Admitted", CancellationToken.None))
                 .Returns(() =>
@@ -1112,7 +1113,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             session.Setup(x => x.MutateAsync(It.IsAny<Func<ISessionContext, CancellationToken, Task<ErrorOr<Commit>>>>(), CancellationToken.None))
                 .Returns((Func<ISessionContext, CancellationToken, Task<ErrorOr<Commit>>> operation, CancellationToken token) =>
                     observe(this.sdkSession.MutateAsync(operation, token), token));
-            return new TransactionService(session.Object, this.scope.ServiceProvider.GetRequiredService<ICommitService>());
+            return new TransactionService(session.Object, this.scope.ServiceProvider.GetRequiredService<ICommitService>(), TransactionSession.ReadyWorkspace());
         }
 
         private async Task OpenSessionAsync()
@@ -1126,7 +1127,7 @@ namespace Mycelium.Bloom.Tests.Core.Transactions
             this.posts = 0;
             this.response = new(TaskCreationOptions.RunContinuationsAsynchronously);
             this.posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            this.provider = TransactionSession.CreateProvider(this.RespondAsync);
+            this.provider = TransactionSession.CreateProvider(this.RespondAsync, TransactionSession.ReadyWorkspace());
             this.scope = this.provider.CreateAsyncScope();
             this.sdkSession = this.scope.ServiceProvider.GetRequiredService<ISessionService>();
             this.transactions = this.scope.ServiceProvider.GetRequiredService<ITransactionService>();

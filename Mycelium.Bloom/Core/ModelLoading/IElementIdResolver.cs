@@ -22,6 +22,7 @@ namespace Mycelium.Bloom.Core.ModelLoading
         /// <param name="elementId">The stable SysML element identifier.</param>
         /// <param name="cancellationToken">Cancels waiting for model resolution.</param>
         /// <returns>The canonical element, or <see langword="null" /> when the identifier is unresolved.</returns>
+        /// <exception cref="OperationCanceledException">The caller cancelled the lookup.</exception>
         ValueTask<IElement> ResolveAsync(string elementId, CancellationToken cancellationToken);
     }
 }

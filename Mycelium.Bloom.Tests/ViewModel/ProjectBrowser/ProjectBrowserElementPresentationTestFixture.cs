@@ -17,10 +17,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
     using Moq;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Kernel.Associations;
     using SysML2.NET.Core.POCO.Kernel.Expressions;
@@ -91,8 +91,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         {
             var nested = CreateElement<Namespace>("nested", null);
             var root = CreateElement<Namespace>("root", null, nested);
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([root]);
             var selection = new ContextAwareService();
             using var browser = new ProjectBrowserViewModel(loader.Object, selection);
             using var details = new DetailsPanelViewModel(selection);
@@ -144,8 +144,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
         public async Task VerifyNamedRootPreservesSdkName()
         {
             var root = new Namespace { ElementId = "named-root", DeclaredName = "Model Context" };
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([root]);
             using var browser = new ProjectBrowserViewModel(loader.Object, new ContextAwareService());
 
             Assert.That(await browser.InitializeAsync(CancellationToken.None), Is.True);
@@ -172,8 +172,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             root.SetupGet(element => element.shortName).Returns((string)null);
             root.SetupGet(element => element.qualifiedName).Returns((string)null);
             root.SetupGet(element => element.ownedElement).Returns([]);
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root.Object);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([root.Object]);
             using var browser = new ProjectBrowserViewModel(loader.Object, new ContextAwareService());
 
             Assert.That(await browser.InitializeAsync(CancellationToken.None), Is.True);

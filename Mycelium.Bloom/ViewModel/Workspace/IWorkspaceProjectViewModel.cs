@@ -16,6 +16,10 @@ namespace Mycelium.Bloom.ViewModel.Workspace
     using ReactiveUI;
     using ReactiveUI.Primitives;
 
+    using SysML2.NET.Core.POCO.Root.Elements;
+
+    using SySML2.NET.REST;
+
     using Organization = Mycelium.SDK.POCO.Organization;
     using Project = SysML2.NET.PSM.DTO.Project;
 
@@ -33,6 +37,14 @@ namespace Mycelium.Bloom.ViewModel.Workspace
         /// Gets the opened project, or <see langword="null" /> before it is read or after the workspace is left.
         /// </summary>
         Project Project { get; }
+
+        /// <summary>Gets the canonical roots, empty for an empty branch or null while no model is available.</summary>
+        IReadOnlyList<IElement> ModelRoots { get; }
+
+        /// <summary>Checks that the session still targets the successfully opened workspace.</summary>
+        /// <param name="context">The session context of the operation.</param>
+        /// <returns>Whether the connection and active branch match the published project.</returns>
+        bool IsCurrent(ISessionContext context);
 
         /// <summary>
         /// Gets the organization the project was opened from, or <see langword="null" /> when it was opened from the Home page or

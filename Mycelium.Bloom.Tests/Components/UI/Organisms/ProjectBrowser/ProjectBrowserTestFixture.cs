@@ -31,10 +31,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
     using Moq;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Root.Namespaces;
     using SysML2.NET.Core.POCO.Systems.Parts;
@@ -303,8 +303,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
             var secondDefinition = ProjectBrowserNodeTestFactory.CreateElement<PartDefinition>("second-definition", "Second definition");
             var relationship = ProjectBrowserNodeTestFactory.CreateElement<Membership>("membership", "Membership");
             var root = ProjectBrowserNodeTestFactory.CreateElement<Namespace>("root", "Root", firstDefinition, secondDefinition, relationship);
-            var modelLoader = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            modelLoader.Setup(loader => loader.LoadQuantitiesModel()).Returns(root);
+            var modelLoader = new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict);
+            modelLoader.SetupGet(loader => loader.ModelRoots).Returns([root]);
             using var viewModel = new ProjectBrowserViewModel(modelLoader.Object, new ContextAwareService());
             Assert.That(await viewModel.InitializeAsync(CancellationToken.None), Is.True);
             this.RegisterViewModel(viewModel);
@@ -917,7 +917,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
         [Test]
         public async Task VerifyClearFilterInvokesViewModelOwnerOperation()
         {
-            using var presentationOwner = new ProjectBrowserViewModel(new Mock<IModelLoaderService>(MockBehavior.Strict).Object, new ContextAwareService());
+            using var presentationOwner = new ProjectBrowserViewModel(new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object, new ContextAwareService());
             presentationOwner.FilterText = "missing";
             var mutableRoots = new ObservableCollection<ProjectBrowserNodeViewModel>
             {
@@ -1193,7 +1193,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
             emptyComponent.Dispose();
 
-            using var presentationOwner = new ProjectBrowserViewModel(new Mock<IModelLoaderService>(MockBehavior.Strict).Object, new ContextAwareService());
+            using var presentationOwner = new ProjectBrowserViewModel(new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object, new ContextAwareService());
             presentationOwner.FilterText = "missing";
             var filteredRoots = new ObservableCollection<ProjectBrowserNodeViewModel>
             {
@@ -1739,9 +1739,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
             model.SetupGet(x => x.ElementId).Returns("root");
             model.SetupGet(x => x.DeclaredName).Returns("Root");
             model.SetupGet(x => x.ownedElement).Returns([]);
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             modelLoaderService
-                .Setup(x => x.LoadQuantitiesModel())
+                .SetupGet(x => x.ModelRoots)
                 .Returns(() =>
                 {
                     loadStarted.Set();
@@ -1751,7 +1751,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
                         throw new TimeoutException("The test did not release model loading.");
                     }
 
-                    return model.Object;
+                    return [model.Object];
                 });
 
             using var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
@@ -1799,7 +1799,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
                     Assert.That(viewModel.IsLoaded, Is.True);
                     Assert.That(viewModel.IsLoading, Is.False);
                     Assert.That(viewModel.ErrorMessage, Is.Empty);
-                    modelLoaderService.Verify(x => x.LoadQuantitiesModel(), Times.Once);
+                    modelLoaderService.VerifyGet(x => x.ModelRoots, Times.Once);
                 }
             }
         }
@@ -2089,7 +2089,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
 
         private static ProjectBrowserFilterPresentation CreateInactiveFilterPresentation()
         {
-            using var viewModel = new ProjectBrowserViewModel(new Mock<IModelLoaderService>(MockBehavior.Strict).Object, new ContextAwareService());
+            using var viewModel = new ProjectBrowserViewModel(new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object, new ContextAwareService());
 
             return viewModel.FilterPresentation;
         }
@@ -2103,8 +2103,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
             BrowserAcceptanceModelTestFactory.Own<OwningMembership>(model, b);
             BrowserAcceptanceModelTestFactory.Own<OwningMembership>(model, d);
             var context = new ContextAwareService();
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(model);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([model]);
             using var browser = new ProjectBrowserViewModel(loader.Object, context);
             await browser.InitializeAsync(CancellationToken.None);
             browser.SelectNode(browser.RootNodes[0]);

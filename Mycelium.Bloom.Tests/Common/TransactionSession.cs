@@ -24,7 +24,11 @@ namespace Mycelium.Bloom.Tests.Common
     using Moq.Protected;
 
     using Mycelium.Bloom.Extensions;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.SDK.REST;
+
+    using SysML2.NET.Core.POCO.Root.Elements;
+    using SysML2.NET.Dal;
 
     using SySML2.NET.REST;
 
@@ -32,7 +36,34 @@ namespace Mycelium.Bloom.Tests.Common
 
     internal static class TransactionSession
     {
-        public static ServiceProvider CreateProvider(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync)
+        public static IWorkspaceProjectViewModel ReadyWorkspace()
+        {
+            var workspace = new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict);
+            workspace.Setup(model => model.IsCurrent(It.IsAny<ISessionContext>())).Returns(true);
+            workspace.SetupGet(model => model.ModelRoots).Returns([]);
+            return workspace.Object;
+        }
+
+        public static Mock<ISessionContext> ConfigureModel(Mock<ISessionService> session, IAssembler assembler)
+        {
+            var context = new Mock<ISessionContext>(MockBehavior.Strict);
+            context.SetupGet(value => value.Client).Returns(Mock.Of<IPsmApiClient>());
+            context.SetupGet(value => value.Assembler).Returns(assembler);
+            context.Setup(value => value.LoadBranchHead(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Callback((Guid project, Guid branch, CancellationToken _) => context.SetupGet(value => value.CurrentBranch).Returns((project, branch)))
+                .Returns(Task.CompletedTask);
+            session.Setup(value => value.ExecuteAsync(It.IsAny<Func<ISessionContext, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Func<ISessionContext, CancellationToken, Task> operation, CancellationToken token) =>
+                {
+                    await operation(context.Object, token);
+                    return Result.Success;
+                });
+            session.Setup(value => value.MutateAsync(It.IsAny<Func<ISessionContext, CancellationToken, Task<ErrorOr<IElement[]>>>>(), It.IsAny<CancellationToken>()))
+                .Returns((Func<ISessionContext, CancellationToken, Task<ErrorOr<IElement[]>>> operation, CancellationToken token) => operation(context.Object, token));
+            return context;
+        }
+
+        public static ServiceProvider CreateProvider(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync, IWorkspaceProjectViewModel workspace = null)
         {
             var handler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
             handler.Protected().Setup("Dispose", ItExpr.IsAny<bool>());
@@ -41,6 +72,12 @@ namespace Mycelium.Bloom.Tests.Common
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["ServerConnection:RequestTimeout"] = "00:00:30" }).Build();
             var services = new ServiceCollection();
             services.AddSessionServices(configuration);
+            services.AddOrganizationServices(configuration);
+            if (workspace is not null)
+            {
+                services.AddScoped(_ => workspace);
+            }
+
             services.AddHttpClient(nameof(Session)).ConfigurePrimaryHttpMessageHandler(() => handler.Object);
             services.AddApplicationServices();
             return services.BuildServiceProvider(validateScopes: true);

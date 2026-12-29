@@ -9,38 +9,31 @@
 
 namespace Mycelium.Bloom.Core.ModelLoading
 {
-    using SysML2.NET.Dal;
+    using Mycelium.Bloom.ViewModel.Workspace;
+    using Mycelium.SDK.REST;
+
     using SysML2.NET.Core.POCO.Root.Elements;
+    using SysML2.NET.Dal;
 
     /// <summary>
     /// Resolves stable element identifiers against the canonical SDK assembler cache.
     /// </summary>
     public sealed class ElementIdResolver : IElementIdResolver
     {
-        /// <summary>
-        /// The SDK assembler that owns canonical model identity.
-        /// </summary>
-        private readonly IAssembler assembler;
+        /// <summary>The session owning canonical model identity.</summary>
+        private readonly ISessionService session;
 
-        /// <summary>
-        /// The model loader that owns the cached model root.
-        /// </summary>
-        private readonly IModelLoaderService modelLoaderService;
+        /// <summary>The workspace that published the model.</summary>
+        private readonly IWorkspaceProjectViewModel workspace;
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ElementIdResolver" /> class.
-        /// </summary>
-        /// <param name="modelLoaderService">The service that ensures the model session has been loaded.</param>
-        /// <param name="assembler">The SDK assembler that owns the canonical model cache.</param>
-        public ElementIdResolver(
-            IModelLoaderService modelLoaderService,
-            IAssembler assembler)
+        /// <summary>Creates a resolver limited to the currently published server model.</summary>
+        /// <param name="session">The circuit session.</param>
+        /// <param name="workspace">The current workspace.</param>
+        /// <exception cref="ArgumentNullException">A dependency is null.</exception>
+        public ElementIdResolver(ISessionService session, IWorkspaceProjectViewModel workspace)
         {
-            ArgumentNullException.ThrowIfNull(modelLoaderService);
-            ArgumentNullException.ThrowIfNull(assembler);
-
-            this.modelLoaderService = modelLoaderService;
-            this.assembler = assembler;
+            this.session = session ?? throw new ArgumentNullException(nameof(session));
+            this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         }
 
         /// <summary>
@@ -49,40 +42,53 @@ namespace Mycelium.Bloom.Core.ModelLoading
         /// <param name="elementId">The stable SysML element identifier.</param>
         /// <param name="cancellationToken">Cancels model-cache inspection.</param>
         /// <returns>The unique canonical element, or <see langword="null" /> when the identifier is absent or ambiguous.</returns>
-        public ValueTask<IElement> ResolveAsync(
-            string elementId,
-            CancellationToken cancellationToken)
+        /// <exception cref="OperationCanceledException">The caller cancelled the lookup.</exception>
+        public async ValueTask<IElement> ResolveAsync(string elementId, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrWhiteSpace(elementId))
+            if (string.IsNullOrWhiteSpace(elementId) || this.workspace.ModelRoots is not { } roots)
             {
-                return ValueTask.FromResult<IElement>(null);
+                return null;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            this.modelLoaderService.LoadQuantitiesModel();
-
-            IElement resolvedElement = null;
-
-            foreach (var candidate in this.assembler.Cache.Values.Select(cachedElement =>
-                     {
-                         cancellationToken.ThrowIfCancellationRequested();
-                         return cachedElement.Value;
-                     }))
+            IElement match = null;
+            var result = await this.session.ExecuteAsync((context, token) =>
             {
-                if (!string.Equals(candidate.ElementId, elementId, StringComparison.Ordinal))
+                match = this.workspace.IsCurrent(context) ? FindUnique(context.Assembler, elementId, token) : null;
+                return Task.CompletedTask;
+            }, cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return !result.IsError && ReferenceEquals(roots, this.workspace.ModelRoots) ? match : null;
+        }
+
+        /// <summary>Finds the only canonical object with the supplied semantic identifier.</summary>
+        /// <param name="assembler">The session assembler.</param>
+        /// <param name="elementId">The exact semantic identifier.</param>
+        /// <param name="token">Cancels traversal of the cache.</param>
+        /// <returns>The unique match, or null when absent or ambiguous.</returns>
+        /// <exception cref="OperationCanceledException">The lookup was cancelled.</exception>
+        private static IElement FindUnique(IAssembler assembler, string elementId, CancellationToken token)
+        {
+            IElement match = null;
+            foreach (var element in assembler.Cache.Values.Select(entry => entry.Value))
+            {
+                token.ThrowIfCancellationRequested();
+
+                if (!string.Equals(element.ElementId, elementId, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                if (resolvedElement is not null)
+                if (match is not null)
                 {
-                    return ValueTask.FromResult<IElement>(null);
+                    return null;
                 }
 
-                resolvedElement = candidate;
+                match = element;
             }
 
-            return ValueTask.FromResult(resolvedElement);
+            return match;
         }
     }
 }
