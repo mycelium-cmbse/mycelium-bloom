@@ -21,6 +21,7 @@ namespace Mycelium.Bloom.Core.Context
     using Mycelium.Bloom.Core.Selection;
     using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using ReactiveUI;
 
@@ -100,14 +101,16 @@ namespace Mycelium.Bloom.Core.Context
         /// <summary>
         /// Initializes a new instance of the <see cref="WorkspaceUrlContextService" /> class.
         /// </summary>
+        /// <param name="workspace">The model opening matched to each URL.</param>
         /// <param name="navigationManager">Blazor's authoritative navigation service.</param>
         /// <param name="elementIdResolver">The model-level stable identifier resolver.</param>
         /// <param name="elementSelectionService">The shared selected-element authority.</param>
         /// <param name="logger">Reports model-resolution failures.</param>
         /// <param name="jsRuntime">Supports native traversal of reference history entries.</param>
-        public WorkspaceUrlContextService(NavigationManager navigationManager, IElementIdResolver elementIdResolver,
+        public WorkspaceUrlContextService(IWorkspaceProjectViewModel workspace, NavigationManager navigationManager, IElementIdResolver elementIdResolver,
             IElementSelectionService elementSelectionService, ILogger<WorkspaceUrlContextService> logger, IJSRuntime jsRuntime = null)
         {
+            ArgumentNullException.ThrowIfNull(workspace);
             ArgumentNullException.ThrowIfNull(navigationManager);
             ArgumentNullException.ThrowIfNull(elementIdResolver);
             ArgumentNullException.ThrowIfNull(elementSelectionService);
@@ -136,8 +139,10 @@ namespace Mycelium.Bloom.Core.Context
                     RouteChanged = !string.Equals(previous.AbsolutePath, current.AbsolutePath, StringComparison.OrdinalIgnoreCase)
                 })
                 .Select(transition => this.ParseLocation(transition) with { EntryState = transition.EntryState })
-                .Select(parsedLocation => Observable.FromAsync(cancellationToken =>
-                    this.ResolveTrailRestorationAsync(parsedLocation, cancellationToken)))
+                .CombineLatest(workspace.WhenAnyValue(model => model.ModelRoots), (location, _) =>
+                    IsReady(location.Location, workspace)
+                        ? Observable.FromAsync(token => this.ResolveTrailRestorationAsync(location, token))
+                        : Observable.Return(new WorkspaceUrlContextRestoration(null, null, false)))
                 .Switch()
                 .Replay(1);
 
@@ -149,6 +154,7 @@ namespace Mycelium.Bloom.Core.Context
                 .DistinctUntilChanged(StringComparer.Ordinal)
                 .Skip(1)
                 .SkipUntil(restorations.Take(1))
+                .Where(_ => IsReady(this.navigationManager.Uri, workspace))
                 .Where(elementId => !string.Equals(elementId,
                     QueryHelpers.ParseQuery(this.navigationManager.ToAbsoluteUri(this.navigationManager.Uri).Query)
                         .TryGetValue(SelectedElementParameterName, out var selected) ? selected.FirstOrDefault() : null,
@@ -165,6 +171,18 @@ namespace Mycelium.Bloom.Core.Context
             this.NavigationRequests = canonicalNavigationRequests
                 .Merge(selectionNavigationRequests);
             this.restorationConnection = restorations.Connect();
+        }
+
+        /// <summary>Prevents an outgoing selection or an incomplete load from rewriting a new project link.</summary>
+        /// <param name="location">The absolute workspace URI.</param>
+        /// <param name="workspace">The workspace owning the current project.</param>
+        /// <returns>Whether this location can resolve selection against the published model.</returns>
+        private static bool IsReady(string location, IWorkspaceProjectViewModel workspace)
+        {
+            var query = QueryHelpers.ParseQuery(new Uri(location).Query);
+            return query.TryGetValue(WorkspaceRoutes.ProjectParameter, out var project)
+                ? Guid.TryParse(project.FirstOrDefault(), out var id) && workspace.Project?.Id == id && workspace.ModelRoots is not null
+                : workspace.Project is null;
         }
 
         /// <summary>Creates one-use history state for the exact pending selection navigation request.</summary>
@@ -682,8 +700,6 @@ namespace Mycelium.Bloom.Core.Context
                 return new WorkspaceUrlContextRestoration(null, emptyCanonicalUri, false);
             }
 
-            // A self-generated URL round trip must retain the selected canonical object.
-            // In-memory view models are not necessarily part of the default model's assembler cache.
             var current = this.elementSelectionService.SelectedElement;
             if (isSelectionRoundTrip && !parsedLocation.ShouldFocusSelectedElement && current is not null
                 && string.Equals(GetStableElementId(current), parsedLocation.ElementId, StringComparison.Ordinal))

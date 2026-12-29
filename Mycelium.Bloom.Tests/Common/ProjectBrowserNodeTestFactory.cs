@@ -18,8 +18,8 @@ namespace Mycelium.Bloom.Tests.Common
     using Moq;
 
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Root.Elements;
     using SysML2.NET.Core.POCO.Root.Namespaces;
@@ -105,8 +105,8 @@ namespace Mycelium.Bloom.Tests.Common
             var matchingBranch = CreateElement<Namespace>("branch", "Branch", matchingElement);
             var sibling = CreateElement<Namespace>("sibling", "Sibling");
             var root = CreateElement<Namespace>("root", "Root", matchingBranch, sibling);
-            var modelLoaderService = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            modelLoaderService.Setup(x => x.LoadQuantitiesModel()).Returns(root);
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict);
+            modelLoaderService.SetupGet(x => x.ModelRoots).Returns([root]);
             var viewModel = new ProjectBrowserViewModel(modelLoaderService.Object, new ContextAwareService());
 
             await viewModel.InitializeAsync(CancellationToken.None);

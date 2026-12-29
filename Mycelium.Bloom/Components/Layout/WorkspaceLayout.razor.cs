@@ -27,6 +27,8 @@ namespace Mycelium.Bloom.Components.Layout
 
     using ReactiveUI;
 
+    using SysML2.NET.Core.POCO.Root.Elements;
+
     /// <summary>
     /// Composes the shared application frame for routed engineering-workspace pages.
     /// </summary>
@@ -280,9 +282,10 @@ namespace Mycelium.Bloom.Components.Layout
                 this.UrlContextService.Restorations
                     .Select(restoration =>
                     {
+                        var roots = this.ProjectViewModel.ModelRoots;
                         var sourceUri = this.NavigationManager.Uri;
                         var sourceEntryState = this.NavigationManager.HistoryEntryState;
-                        return Observable.FromAsync(cancellationToken => this.ApplyRestorationAsync(restoration, sourceUri, sourceEntryState, cancellationToken));
+                        return Observable.FromAsync(cancellationToken => this.ApplyRestorationAsync(restoration, sourceUri, sourceEntryState, roots, cancellationToken));
                     })
                     .Concat()
                     .Subscribe(
@@ -295,9 +298,10 @@ namespace Mycelium.Bloom.Components.Layout
                 this.UrlContextService.NavigationRequests
                     .Select(uri =>
                     {
+                        var roots = this.ProjectViewModel.ModelRoots;
                         var sourceUri = this.NavigationManager.Uri;
                         var sourceEntryState = this.NavigationManager.HistoryEntryState;
-                        return Observable.FromAsync(cancellationToken => this.ApplyNavigationRequestAsync(uri, sourceUri, sourceEntryState, cancellationToken));
+                        return Observable.FromAsync(cancellationToken => this.ApplyNavigationRequestAsync(uri, sourceUri, sourceEntryState, roots, cancellationToken));
                     })
                     .Concat()
                     .Subscribe(
@@ -339,13 +343,16 @@ namespace Mycelium.Bloom.Components.Layout
         /// <param name="restoration">The resolved URL context.</param>
         /// <param name="sourceUri">The location that produced this restoration.</param>
         /// <param name="sourceEntryState">The originating browser history entry metadata.</param>
+        /// <param name="roots">The model publication that originated this request.</param>
         /// <param name="cancellationToken">Cancels work after subscription disposal.</param>
         /// <returns>A task representing renderer dispatch.</returns>
-        private Task ApplyRestorationAsync(WorkspaceUrlContextRestoration restoration, string sourceUri, string sourceEntryState, CancellationToken cancellationToken)
+        private Task ApplyRestorationAsync(WorkspaceUrlContextRestoration restoration, string sourceUri, string sourceEntryState,
+            IReadOnlyList<IElement> roots, CancellationToken cancellationToken)
         {
             return this.InvokeAsync(() =>
             {
                 if (!this.isDisposed && !cancellationToken.IsCancellationRequested
+                    && ReferenceEquals(roots, this.ProjectViewModel.ModelRoots)
                     && sourceUri == this.NavigationManager.Uri && sourceEntryState == this.NavigationManager.HistoryEntryState)
                 {
                     this.ElementSelectionService.SelectedElement = restoration.SelectedElement;
@@ -360,14 +367,17 @@ namespace Mycelium.Bloom.Components.Layout
         /// <param name="uri">The absolute replacement URI.</param>
         /// <param name="sourceUri">The location that produced this replacement request.</param>
         /// <param name="sourceEntryState">The originating browser history entry metadata.</param>
+        /// <param name="roots">The model publication that originated this request.</param>
         /// <param name="cancellationToken">Cancels work after subscription disposal.</param>
         /// <returns>A task representing renderer dispatch.</returns>
-        private Task ApplyNavigationRequestAsync(string uri, string sourceUri, string sourceEntryState, CancellationToken cancellationToken)
+        private Task ApplyNavigationRequestAsync(string uri, string sourceUri, string sourceEntryState,
+            IReadOnlyList<IElement> roots, CancellationToken cancellationToken)
         {
             return this.InvokeAsync(() =>
             {
                 if (!this.isDisposed
                     && !cancellationToken.IsCancellationRequested
+                    && ReferenceEquals(roots, this.ProjectViewModel.ModelRoots)
                     && sourceUri == this.NavigationManager.Uri && sourceEntryState == this.NavigationManager.HistoryEntryState
                     && !string.Equals(uri, this.NavigationManager.Uri, StringComparison.Ordinal))
                 {

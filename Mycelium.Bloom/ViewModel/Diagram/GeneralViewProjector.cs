@@ -39,22 +39,30 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         /// <returns>The bounded read-only slice; unavailable roots yield an empty view.</returns>
         public virtual DiagramProjection CreateForRoot(IElement root)
         {
-            var owned = root is null ? Enumerable.Empty<IElement>() : OwnedElements([root]);
+            return this.CreateForRoots(root is null ? [] : [root]);
+        }
+
+        /// <summary>Projects the ownership forest without a synthetic semantic parent.</summary>
+        /// <param name="roots">The canonical workspace roots.</param>
+        /// <returns>The bounded diagram projection.</returns>
+        private DiagramProjection CreateForRoots(IReadOnlyList<IElement> roots)
+        {
+            var owned = OwnedElements(roots);
             var elements = owned.SelectMany(element => element.OwnedRelationship.OfType<IMembership>()
                 .Select(member => member.MemberElement).Where(member => member is not null).Prepend(element));
 
-            return this.CreateCore(elements, null, false, root);
+            return this.CreateCore(elements, null, false, roots.Count == 1 ? roots[0] : null);
         }
 
         /// <summary>Creates a compact loaded-model overview, prioritizing the root, packages and definitions.</summary>
-        /// <param name="root">The canonical loaded-model root, or null.</param>
+        /// <param name="roots">The canonical workspace roots.</param>
         /// <returns>A bounded initial overview containing only relationships between its represented occurrences.</returns>
-        public virtual DiagramProjection CreateOverviewForRoot(IElement root)
+        public virtual DiagramProjection CreateOverviewForRoots(IReadOnlyList<IElement> roots)
         {
-            var full = this.CreateForRoot(root);
+            var full = this.CreateForRoots(roots);
             var nodes = full.Nodes.OrderByDescending(node => node switch
                 {
-                    _ when ReferenceEquals(node.Occurrence.Element, root) => 2,
+                    _ when roots.Contains(node.Occurrence.Element, ReferenceEqualityComparer.Instance) => 2,
                     DiagramPackagePresentation or DiagramShellPresentation { Kind: DiagramNodeKind.Definition } => 1,
                     _ => 0
                 })
@@ -66,9 +74,9 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         }
 
         /// <summary>Creates the expanded model preview with a balanced grid and wider relationship gutters.</summary>
-        /// <param name="root">The canonical loaded-model root, or null.</param>
+        /// <param name="roots">The canonical workspace roots.</param>
         /// <returns>The full bounded projection with initial presentation positions suited to exploration.</returns>
-        public virtual DiagramProjection CreateFullForRoot(IElement root) => this.ArrangeInitial(this.CreateForRoot(root), new DiagramPoint(440, 320));
+        public virtual DiagramProjection CreateFullForRoots(IReadOnlyList<IElement> roots) => this.ArrangeInitial(this.CreateForRoots(roots), new DiagramPoint(440, 320));
 
         /// <summary>Balances only initial positions; retained tab geometry and relationship identities remain untouched.</summary>
         /// <param name="projection">The newly created projection.</param>

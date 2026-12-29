@@ -14,6 +14,7 @@ namespace Mycelium.Bloom.Core.Transactions
 
     using ErrorOr;
 
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.SDK.REST;
 
     using ReactiveUI;
@@ -27,6 +28,9 @@ namespace Mycelium.Bloom.Core.Transactions
     {
         /// <summary>The circuit session that owns the connection and loaded branch.</summary>
         private readonly ISessionService session;
+
+        /// <summary>The opening that must still authorize the SDK target at admission.</summary>
+        private readonly IWorkspaceProjectViewModel workspace;
 
         /// <summary>The SDK owner of commit construction and submission.</summary>
         private readonly ICommitService commits;
@@ -62,12 +66,14 @@ namespace Mycelium.Bloom.Core.Transactions
 
         /// <summary>Creates a circuit-scoped submission boundary using existing context and SDK services.</summary>
         /// <param name="session">The same SDK session used for branch loading and commit submission.</param>
+        /// <param name="workspace">The workspace borrowing the loaded model.</param>
         /// <param name="commits">The SDK commit service.</param>
         /// <exception cref="ArgumentNullException">A required dependency is null.</exception>
-        public TransactionService(ISessionService session, ICommitService commits)
+        public TransactionService(ISessionService session, ICommitService commits, IWorkspaceProjectViewModel workspace)
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.commits = commits ?? throw new ArgumentNullException(nameof(commits));
+            this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
             this.processing = this.ProcessQueueAsync();
         }
 
@@ -87,7 +93,7 @@ namespace Mycelium.Bloom.Core.Transactions
             var admission = await this.session.ExecuteAsync((context, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                if (context.CurrentBranch is { } branch && context.Client is { } client)
+                if (context.CurrentBranch is { } branch && context.Client is { } client && this.workspace.IsCurrent(context))
                 {
                     submission = new Submission(client, branch, changes, description);
                 }
@@ -211,7 +217,7 @@ namespace Mycelium.Bloom.Core.Transactions
                     return default;
                 }
 
-                if (!sameTarget)
+                if (!sameTarget || !this.workspace.IsCurrent(context))
                 {
                     return Error.Conflict(ErrorCodes.Conflict, "The workspace changed before the model edits could be submitted.");
                 }

@@ -21,8 +21,8 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
     using DynamicData.Binding;
 
     using Mycelium.Bloom.Components.Common;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Core.Selection;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using ReactiveUI;
 
@@ -47,9 +47,9 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
                 static presentation => presentation.IsActive.GetHashCode());
 
         /// <summary>
-        /// The model loader service used to retrieve SysML models.
+        /// The workspace providing canonical model roots.
         /// </summary>
-        private readonly IModelLoaderService modelLoaderService;
+        private readonly IWorkspaceProjectViewModel workspace;
 
         /// <summary>
         /// The shared element selection service.
@@ -155,14 +155,14 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         /// <summary>
         /// Initializes a new instance of the <see cref="ProjectBrowserViewModel" /> class.
         /// </summary>
-        /// <param name="modelLoaderService">The model loader service used to retrieve SysML models.</param>
+        /// <param name="workspace">The workspace providing canonical model roots.</param>
         /// <param name="elementSelectionService">The shared element selection service.</param>
-        public ProjectBrowserViewModel(IModelLoaderService modelLoaderService, IElementSelectionService elementSelectionService)
+        public ProjectBrowserViewModel(IWorkspaceProjectViewModel workspace, IElementSelectionService elementSelectionService)
         {
-            ArgumentNullException.ThrowIfNull(modelLoaderService);
+            ArgumentNullException.ThrowIfNull(workspace);
             ArgumentNullException.ThrowIfNull(elementSelectionService);
 
-            this.modelLoaderService = modelLoaderService;
+            this.workspace = workspace;
             this.elementSelectionService = elementSelectionService;
 
             this.subscriptions.Add(System.ObservableExtensions.Subscribe(
@@ -269,7 +269,7 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         }
 
         /// <summary>
-        /// Initializes the project browser from the Quantities model.
+        /// Initializes the project browser from the current workspace model.
         /// </summary>
         /// <param name="cancellationToken">Cancels initialization.</param>
         /// <returns><see langword="true" /> when a new tree is loaded; otherwise, <see langword="false" />.</returns>
@@ -285,30 +285,18 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
 
             using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.lifetimeCancellation.Token);
             var initializationToken = linkedCancellation.Token;
+            using var retirement = this.workspace.WhenPropertyChanged(model => model.ModelRoots, notifyOnInitialValue: false)
+                .Take(1)
+                .Subscribe(_ => linkedCancellation.Cancel());
             this.StartLoading();
 
             try
             {
-                var model = await Task.Run(this.modelLoaderService.LoadQuantitiesModel, CancellationToken.None)
+                var types = new HashSet<Type>();
+                var nodes = await Task.Run(() => this.BuildRoots(types, initializationToken), initializationToken)
                     .WaitAsync(initializationToken);
 
-                initializationToken.ThrowIfCancellationRequested();
-
-                if (model is null)
-                {
-                    this.HandleInitializationError("The Quantities model is unavailable.");
-
-                    return false;
-                }
-
-                var stagedNodeIds = new HashSet<string>(StringComparer.Ordinal);
-                var stagedAvailableElementTypes = new HashSet<Type>();
-                var builder = new StagedTreeBuilder(stagedNodeIds, stagedAvailableElementTypes, initializationToken);
-                var rootNode = builder.BuildNode(model, "root", isModelRoot: true);
-
-                initializationToken.ThrowIfCancellationRequested();
-
-                return this.TryPublishTree(rootNode, stagedAvailableElementTypes, initializationToken);
+                return this.TryPublishTree(nodes, types, initializationToken);
             }
             catch (Exception) when (initializationToken.IsCancellationRequested || this.IsDisposed)
             {
@@ -328,6 +316,25 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
                 {
                     this.StopLoading();
                 }
+            }
+        }
+
+        /// <summary>Stages independent browser nodes over the workspace's canonical roots.</summary>
+        /// <param name="types">The types encountered in this tree.</param>
+        /// <param name="token">Cancels traversal of a retired browser.</param>
+        /// <returns>The staged root nodes.</returns>
+        /// <exception cref="OperationCanceledException">The caller cancels or the browser or its model is retired during traversal.</exception>
+        private ProjectBrowserNodeViewModel[] BuildRoots(HashSet<Type> types, CancellationToken token)
+        {
+            try
+            {
+                var roots = this.workspace.ModelRoots ?? [];
+                var builder = new StagedTreeBuilder(new HashSet<string>(StringComparer.Ordinal), types, token);
+                return roots.Select((root, index) => builder.BuildNode(root, index == 0 ? "root" : $"root-{index}", isModelRoot: true)).ToArray();
+            }
+            catch (Exception exception) when (token.IsCancellationRequested && exception is not OperationCanceledException)
+            {
+                throw new OperationCanceledException("The browser model was retired during traversal.", exception, token);
             }
         }
 
@@ -520,19 +527,23 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
         /// <summary>
         /// Publishes a fully staged tree and its available filter types.
         /// </summary>
-        /// <param name="rootNode">The staged root node.</param>
+        /// <param name="roots">The staged root nodes.</param>
         /// <param name="stagedElementTypes">The staged distinct navigable types.</param>
         /// <param name="cancellationToken">Cancels publication before staged state is exposed.</param>
         /// <returns><see langword="true" /> when the staged tree was published; otherwise, <see langword="false" />.</returns>
-        private bool TryPublishTree(ProjectBrowserNodeViewModel rootNode, IReadOnlyCollection<Type> stagedElementTypes, CancellationToken cancellationToken)
+        private bool TryPublishTree(ProjectBrowserNodeViewModel[] roots, IReadOnlyCollection<Type> stagedElementTypes, CancellationToken cancellationToken)
         {
             if (this.IsDisposed || cancellationToken.IsCancellationRequested)
             {
                 return false;
             }
 
-            this.SelectedNode = rootNode;
-            rootNode.IsExpanded = rootNode.HasChildren;
+            this.SelectedNode = roots.FirstOrDefault();
+
+            foreach (var root in roots)
+            {
+                root.IsExpanded = root.HasChildren;
+            }
 
             this.availableElementTypeSource.Edit(types =>
             {
@@ -543,7 +554,7 @@ namespace Mycelium.Bloom.ViewModel.ProjectBrowser
             this.rootNodeSource.Edit(nodes =>
             {
                 nodes.Clear();
-                nodes.Add(rootNode);
+                nodes.AddRange(roots);
             });
 
             this.SetLoaded();

@@ -307,8 +307,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
             }
 
-            using var state = general.CreateViewModel(root);
-            using var full = registry.FindAction("open-general-full").CreateViewModel(root);
+            using var state = general.CreateViewModel([root]);
+            using var full = registry.FindAction("open-general-full").CreateViewModel([root]);
 
             using (Assert.EnterMultipleScope())
             {

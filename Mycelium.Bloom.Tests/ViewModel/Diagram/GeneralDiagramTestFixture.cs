@@ -21,13 +21,13 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
 
     using Mycelium.Bloom.Components.UI.Organisms.Diagram;
     using Mycelium.Bloom.Core.Context;
-    using Mycelium.Bloom.Core.ModelLoading;
     using Mycelium.Bloom.Model.Diagram;
     using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.Diagram;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Core.Classifiers;
     using SysML2.NET.Core.POCO.Core.Features;
@@ -336,8 +336,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
             var relationships = root.OwnedRelationship.ToArray();
             var projector = DiagramTestFactory.CreateProjector();
 
-            var overview = projector.CreateOverviewForRoot(root);
-            var full = projector.CreateFullForRoot(root);
+            var overview = projector.CreateOverviewForRoots([root]);
+            var full = projector.CreateFullForRoots([root]);
             var occurrences = overview.Nodes.Select(node => node.Occurrence.Id).ToHashSet();
 
             using (Assert.EnterMultipleScope())
@@ -365,7 +365,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
                 BrowserAcceptanceModelTestFactory.Own<OwningMembership>(root, usage);
             }
 
-            var projection = DiagramTestFactory.CreateProjector().CreateFullForRoot(root);
+            var projection = DiagramTestFactory.CreateProjector().CreateFullForRoots([root]);
             var width = projection.Nodes.Max(node => node.Occurrence.X + node.Occurrence.Width) - projection.Nodes.Min(node => node.Occurrence.X);
             var height = projection.Nodes.Max(node => node.Occurrence.Y + node.Occurrence.Height) - projection.Nodes.Min(node => node.Occurrence.Y);
 
@@ -384,8 +384,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         public void VerifyOverviewAndFullPreviewHandleUnavailableModel()
         {
             var projector = DiagramTestFactory.CreateProjector();
-            var overview = projector.CreateOverviewForRoot(null);
-            var full = projector.CreateFullForRoot(null);
+            var overview = projector.CreateOverviewForRoots([]);
+            var full = projector.CreateFullForRoots([]);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(overview.Nodes, Is.Empty);
@@ -1050,8 +1050,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Diagram
         {
             var projection = GeneralViewExample.Create(DiagramTestFactory.CreateProjector());
             var root = (INamespace)projection.Nodes.OfType<DiagramPackagePresentation>().Single().Occurrence.Element;
-            var loader = new Mock<IModelLoaderService>(MockBehavior.Strict);
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var loader = new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict);
+            loader.SetupGet(service => service.ModelRoots).Returns([root]);
             using var selection = new ContextAwareService();
             using var browser = new ProjectBrowserViewModel(loader.Object, selection);
             var initialized = await browser.InitializeAsync(CancellationToken.None);

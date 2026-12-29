@@ -24,6 +24,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Core.Features;
     using SysML2.NET.Core.POCO.Kernel.Expressions;
@@ -78,8 +79,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             var loader = new ModelLoaderService(environment.Object, new DeSerializer(NullLoggerFactory.Instance),
                 new Assembler(NullLoggerFactory.Instance), NullLogger<ModelLoaderService>.Instance);
             var root = loader.LoadQuantitiesModel();
-            var modelLoader = new Mock<IModelLoaderService>();
-            modelLoader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var modelLoader = new Mock<IWorkspaceProjectViewModel>();
+            modelLoader.SetupGet(service => service.ModelRoots).Returns([root]);
             using var browser = new ProjectBrowserViewModel(modelLoader.Object, new ContextAwareService());
             Assert.That(await browser.InitializeAsync(CancellationToken.None), Is.True);
 
@@ -161,8 +162,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.ProjectBrowser
             var chain = CreateElement<FeatureChainExpression>("chain", "Named expression", input);
             var attribute = CreateElement<AttributeUsage>("attribute", "dimensions", chain);
             var root = CreateElement<Namespace>("root", "Model", attribute);
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(root);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([root]);
             var selection = new ContextAwareService();
             using var first = new ProjectBrowserViewModel(loader.Object, selection);
             using var second = new ProjectBrowserViewModel(loader.Object, selection);

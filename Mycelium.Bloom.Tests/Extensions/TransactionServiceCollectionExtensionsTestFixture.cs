@@ -34,6 +34,7 @@ namespace Mycelium.Bloom.Tests.Extensions
         {
             var services = new ServiceCollection();
             services.AddSessionServices(new ConfigurationBuilder().Build());
+            services.AddOrganizationServices(new ConfigurationBuilder().Build());
             services.AddApplicationServices();
             using var provider = services.BuildServiceProvider(validateScopes: true);
             using var first = provider.CreateScope();
@@ -65,6 +66,7 @@ namespace Mycelium.Bloom.Tests.Extensions
         {
             var services = new ServiceCollection();
             services.AddSessionServices(new ConfigurationBuilder().Build());
+            services.AddOrganizationServices(new ConfigurationBuilder().Build());
             services.AddApplicationServices();
             services.RemoveAll<ISessionService>();
             using var provider = services.BuildServiceProvider();

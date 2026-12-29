@@ -22,14 +22,14 @@ namespace Mycelium.Bloom.ViewModel.Diagram
         DiagramProjection CreateForRoot(IElement root);
 
         /// <summary>Creates a compact initial overview of the loaded model, prioritizing packages and definitions.</summary>
-        /// <param name="root">The loaded canonical model root, or null.</param>
+        /// <param name="roots">The canonical workspace roots.</param>
         /// <returns>The simplified canonical projection with its initial balanced layout.</returns>
-        DiagramProjection CreateOverviewForRoot(IElement root);
+        DiagramProjection CreateOverviewForRoots(IReadOnlyList<IElement> roots);
 
         /// <summary>Creates the bounded expanded model preview with wider initial spacing.</summary>
-        /// <param name="root">The loaded canonical model root, or null.</param>
+        /// <param name="roots">The canonical workspace roots.</param>
         /// <returns>The expanded canonical projection with its initial balanced layout.</returns>
-        DiagramProjection CreateFullForRoot(IElement root);
+        DiagramProjection CreateFullForRoots(IReadOnlyList<IElement> roots);
 
         /// <summary>Projects an explicit bounded canonical slice.</summary>
         /// <param name="elements">The canonical elements requested by the caller.</param>

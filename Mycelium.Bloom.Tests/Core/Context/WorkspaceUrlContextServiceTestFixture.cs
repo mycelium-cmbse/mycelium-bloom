@@ -30,6 +30,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
 
     using Mycelium.Bloom.Core.Context;
     using Mycelium.Bloom.Core.ModelLoading;
+    using Mycelium.Bloom.ViewModel.Workspace;
 
     using SysML2.NET.Core.POCO.Root.Elements;
     using SysML2.NET.Core.POCO.Root.Namespaces;
@@ -73,7 +74,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             resolver.Setup(value => value.ResolveAsync(first.ElementId, It.IsAny<CancellationToken>())).ReturnsAsync(loadedFirst);
             resolver.Setup(value => value.ResolveAsync(second.ElementId, It.IsAny<CancellationToken>())).ReturnsAsync(loadedSecond);
             var selection = new ContextAwareService();
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             using var restorations = service.Restorations.Subscribe(restoration => selection.SelectedElement = restoration.SelectedElement);
             var requests = new List<(string Uri, string State)>();
             using var subscription = service.NavigationRequests.Subscribe(uri =>
@@ -133,7 +134,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
             resolver.Setup(value => value.ResolveAsync("overlap", It.IsAny<CancellationToken>())).ReturnsAsync(loaded);
             resolver.Setup(value => value.ResolveAsync("reference", It.IsAny<CancellationToken>())).ReturnsAsync(reference);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             using var restorations = service.Restorations.Subscribe(restoration =>
             {
                 selection.SelectedElement = restoration.SelectedElement;
@@ -175,7 +176,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolved = new Namespace { ElementId = "overlap" };
             var selection = new ContextAwareService();
             var resolver = CreateResolver("overlap", resolved);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             string queuedUri = null;
             using var requests = service.NavigationRequests.Subscribe(uri => queuedUri = uri);
             selection.SelectedElement = selected;
@@ -194,7 +195,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolved = new Namespace { ElementId = "overlap" };
             var selection = new ContextAwareService();
             var resolver = CreateResolver("overlap", resolved);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             string queuedUri = null;
             using var requests = service.NavigationRequests.Subscribe(uri => queuedUri = uri);
             selection.SelectedElement = selected;
@@ -215,7 +216,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var loaded = new Namespace { ElementId = "overlap" };
             var selection = new ContextAwareService();
             var resolver = CreateResolver("overlap", loaded);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             string requestedUri = null;
             using var requests = service.NavigationRequests.Subscribe(uri => requestedUri = uri);
             selection.SelectedElement = selected;
@@ -247,7 +248,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                     started.SetResult(token);
                     return new ValueTask<IElement>(completion.Task);
                 });
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, new ContextAwareService(), NullLogger<WorkspaceUrlContextService>.Instance);
+            var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, new ContextAwareService(), NullLogger<WorkspaceUrlContextService>.Instance);
             var published = new List<IElement>();
             using var subscription = service.Restorations.Select(value => value.SelectedElement).Subscribe(published.Add);
             navigation.NavigateTo("/workspace/modeling?selectedElement=pending");
@@ -269,7 +270,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             navigation.NavigateTo("/workspace/modeling");
             var selection = new ContextAwareService();
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             var selected = new Namespace { ElementId = "session-example" };
             string requestedUri = null;
             using var requests = service.NavigationRequests.Subscribe(uri => requestedUri = uri);
@@ -294,7 +295,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolved = new Namespace { ElementId = "overlap" };
             var selection = new ContextAwareService();
             var resolver = CreateResolver("overlap", resolved);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, selection, NullLogger<WorkspaceUrlContextService>.Instance);
             using var requests = service.NavigationRequests.Subscribe(_ => { });
             selection.SelectedElement = selected;
             navigation.NavigateTo("/workspace/modeling?mode=external&selectedElement=overlap");
@@ -314,7 +315,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo(
                 "/workspace/modeling?mode=review&selectedElement=part%2Falpha%20value#target");
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 new ContextAwareService(),
@@ -351,7 +352,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                 .Returns(() => ValueTask.FromResult<IElement>(null));
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo(route);
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 new ContextAwareService(),
@@ -381,7 +382,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo(
                 "/workspace/dashboard?selectedElement=shared&other=one&selectedElement=shared#target");
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 new ContextAwareService(),
@@ -427,7 +428,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                     }));
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/?other=one#target");
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 context,
@@ -477,7 +478,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolver = CreateResolver("shared", element);
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/dashboard?selectedElement=shared");
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 context,
@@ -515,7 +516,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                 .Setup(candidate => candidate.ResolveAsync("second", It.IsAny<CancellationToken>()))
                 .Returns(() => ValueTask.FromResult<IElement>(second));
             var navigation = this.Services.GetRequiredService<NavigationManager>();
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 new ContextAwareService(),
@@ -555,7 +556,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                     string.Equals(elementId, "first", StringComparison.Ordinal) ? first : second));
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/modeling?selectedElement=first");
-            using var service = new WorkspaceUrlContextService(
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(),
                 navigation,
                 resolver.Object,
                 new ContextAwareService(),
@@ -584,7 +585,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
         {
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, new ContextAwareService(), new FakeLogger<WorkspaceUrlContextService>());
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, new ContextAwareService(), new FakeLogger<WorkspaceUrlContextService>());
             const string dashboard = "workspace/dashboard";
 
             using (Assert.EnterMultipleScope())
@@ -614,7 +615,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/modeling?unrelated=discard#old");
             var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, new FakeLogger<WorkspaceUrlContextService>());
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, new FakeLogger<WorkspaceUrlContextService>());
 
             using (Assert.EnterMultipleScope())
             {
@@ -679,7 +680,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo("/workspace/modeling?selectedElement=A");
             var context = new ContextAwareService { SelectedElement = selected };
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context,
+            var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context,
                 NullLogger<WorkspaceUrlContextService>.Instance);
             var inspections = new List<IElement>();
             using var subscription = service.Restorations.Subscribe(restoration => inspections.Add(restoration.InspectedElement));
@@ -720,13 +721,15 @@ namespace Mycelium.Bloom.Tests.Core.Context
             const string address = "project=c6c37643-e6fc-4ed1-82fb-31ab57715af3&organization=orbital&selectedElement=A&mode=review#target";
             navigation.NavigateTo($"/workspace/modeling?{address}");
             var context = new ContextAwareService { SelectedElement = a };
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(a);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([a]);
             using var browser = new Mycelium.Bloom.ViewModel.ProjectBrowser.ProjectBrowserViewModel(loader.Object, context) { IsInspectionActive = true };
             await browser.InitializeAsync(CancellationToken.None);
             browser.SelectNode(browser.RootNodes[0]);
             var js = new InspectionHistoryJsRuntime(() => navigation.Move(-1));
             var dependencies = new ServiceCollection();
+            loader.SetupGet(service => service.Project).Returns(new SysML2.NET.PSM.DTO.Project { Id = Guid.Parse("c6c37643-e6fc-4ed1-82fb-31ab57715af3") });
+            dependencies.AddSingleton(loader.Object);
             dependencies.AddSingleton<IJSRuntime>(js);
             using var provider = dependencies.BuildServiceProvider();
             // Match the production factory, including resolution of the optional JS runtime.
@@ -785,7 +788,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&inspectedElement=B#target");
             var context = new ContextAwareService();
             var js = new InspectionHistoryJsRuntime(() => navigation.Move(-1));
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context,
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context,
                 NullLogger<WorkspaceUrlContextService>.Instance, js);
             using var restoration = service.Restorations.Subscribe(value =>
             {
@@ -815,7 +818,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             navigation.NavigateTo("/workspace/modeling?selectedElement=A");
             var context = new ContextAwareService { SelectedElement = a };
             var js = new InspectionHistoryJsRuntime(() => { });
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context,
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context,
                 NullLogger<WorkspaceUrlContextService>.Instance, js);
             using var restoration = service.Restorations.Subscribe(value => context.InspectedElement = value.InspectedElement);
             service.Inspect(b);
@@ -839,7 +842,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&mode=review#target");
             var context = new ContextAwareService { SelectedElement = elements["A"] };
             var js = new InspectionHistoryJsRuntime(() => navigation.Move(-1));
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance, js);
+            var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance, js);
             Mycelium.Bloom.Model.WorkspaceUrlContextRestoration snapshot = null;
             using var subscription = service.Restorations.Subscribe(value =>
             {
@@ -909,7 +912,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = new InspectionHistoryNavigationManager();
             navigation.NavigateTo("/workspace/modeling?selectedElement=0");
             var context = new ContextAwareService { SelectedElement = elements["0"] };
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance,
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance,
                 new InspectionHistoryJsRuntime(() => navigation.Move(-1)));
             Mycelium.Bloom.Model.WorkspaceUrlContextRestoration snapshot = null;
             using var subscription = service.Restorations.Subscribe(value =>
@@ -956,7 +959,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = new InspectionHistoryNavigationManager();
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&inspectedElement=D");
             var context = new ContextAwareService();
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
             Mycelium.Bloom.Model.WorkspaceUrlContextRestoration snapshot = null;
             using var subscription = service.Restorations.Subscribe(value => snapshot = value);
             var uri = navigation.Uri;
@@ -996,7 +999,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             {
                 HistoryEntryState = "private inspection trail metadata"
             });
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
             var original = navigation.Uri;
             var selectedLink = service.GetElementUri(new Namespace { ElementId = a.ElementId });
             var inspectedLink = service.GetElementUri(b);
@@ -1011,7 +1014,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
                 Assert.That(service.GetElementUri(new Namespace { ElementId = "" }), Is.Null);
             }
             navigation.NavigateTo(inspectedLink);
-            using var reopened = new WorkspaceUrlContextService(navigation, resolver.Object, new ContextAwareService(), NullLogger<WorkspaceUrlContextService>.Instance);
+            using var reopened = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, new ContextAwareService(), NullLogger<WorkspaceUrlContextService>.Instance);
             var restoration = await reopened.Restorations.FirstAsync().ToTask();
             using (Assert.EnterMultipleScope())
             {
@@ -1033,7 +1036,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = new InspectionHistoryNavigationManager();
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&mode=review#target");
             var context = new ContextAwareService { SelectedElement = a };
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
             var pendingReplacements = new List<string>();
             using var requests = service.NavigationRequests.Subscribe(pendingReplacements.Add);
 
@@ -1064,7 +1067,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = new InspectionHistoryNavigationManager();
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&selectedElement=A&inspectedElement=B");
             var context = new ContextAwareService { SelectedElement = elements["A"], InspectedElement = elements["B"] };
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
 
             service.Inspect(elements["C"]);
             navigation.Move(-1);
@@ -1084,8 +1087,8 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var a = new Namespace { ElementId = "A", DeclaredName = "Alpha" };
             Mycelium.Bloom.Tests.Common.BrowserAcceptanceModelTestFactory.Own<OwningMembership>(a, b);
             var context = new ContextAwareService { SelectedElement = a, InspectedElement = b };
-            var loader = new Mock<IModelLoaderService>();
-            loader.Setup(service => service.LoadQuantitiesModel()).Returns(a);
+            var loader = new Mock<IWorkspaceProjectViewModel>();
+            loader.SetupGet(service => service.ModelRoots).Returns([a]);
             using var browser = new Mycelium.Bloom.ViewModel.ProjectBrowser.ProjectBrowserViewModel(loader.Object, context) { IsInspectionActive = true };
             await browser.InitializeAsync(CancellationToken.None);
             var navigation = new InspectionHistoryNavigationManager();
@@ -1093,7 +1096,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var resolver = new Mock<IElementIdResolver>();
             resolver.Setup(candidate => candidate.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Returns((string id, CancellationToken _) => ValueTask.FromResult<IElement>(id == "A" ? a : b));
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
             var entries = navigation.EntryCount;
 
             browser.SelectNode(browser.RootNodes[0]);
@@ -1122,7 +1125,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var context = new ContextAwareService { SelectedElement = a };
             var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var js = new InspectionHistoryJsRuntime(() => { }) { PendingBack = pending.Task };
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance, js);
+            var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance, js);
             using var restoration = service.Restorations.Subscribe(value => context.InspectedElement = value.InspectedElement);
             service.Inspect(b);
             var uri = navigation.Uri;
@@ -1154,7 +1157,7 @@ namespace Mycelium.Bloom.Tests.Core.Context
             var navigation = new InspectionHistoryNavigationManager();
             navigation.NavigateTo("/workspace/modeling?selectedElement=A&inspectedElement=B", new NavigationOptions { HistoryEntryState = entryState });
             var context = new ContextAwareService();
-            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
+            using var service = new WorkspaceUrlContextService(Mock.Of<IWorkspaceProjectViewModel>(), navigation, resolver.Object, context, NullLogger<WorkspaceUrlContextService>.Instance);
             using var restoration = service.Restorations.Subscribe(value =>
             {
                 context.SelectedElement = value.SelectedElement;

@@ -55,6 +55,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
 
     using SysML2.NET.Core.POCO.Root.Elements;
     using SysML2.NET.Core.POCO.Root.Namespaces;
+    using SysML2.NET.Dal;
 
     using AppHeaderComponent = Mycelium.Bloom.Components.UI.Organisms.AppHeader.AppHeader;
     using DetailsPanelComponent = Mycelium.Bloom.Components.UI.Organisms.DetailsPanel.DetailsPanel;
@@ -96,7 +97,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
             this.elementIdResolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
             var editorOptions = Options.Create(new WorkspaceEditorOptions { MaximumGroupCount = 3 });
             using var filterPresentationOwner = new ProjectBrowserViewModel(
-                new Mock<IModelLoaderService>(MockBehavior.Strict).Object,
+                new Mock<IWorkspaceProjectViewModel>(MockBehavior.Strict).Object,
                 this.context);
             this.inactiveFilterPresentation = filterPresentationOwner.FilterPresentation;
 
@@ -107,7 +108,7 @@ namespace Mycelium.Bloom.Tests.Components.Routing
                 () => ActivatorUtilities.CreateInstance<DetailsPanelViewModel>(provider));
             this.Services.AddSingleton(this.elementIdResolver.Object);
             this.Services.AddScoped<Func<IWorkspaceUrlContextService>>(serviceProvider =>
-                () => new WorkspaceUrlContextService(
+                () => new WorkspaceUrlContextService(this.Services.GetRequiredService<IWorkspaceProjectViewModel>(),
                     serviceProvider.GetRequiredService<NavigationManager>(),
                     this.elementIdResolver.Object,
                     this.context,
@@ -212,14 +213,15 @@ namespace Mycelium.Bloom.Tests.Components.Routing
         {
             const string project = "c6c37643-e6fc-4ed1-82fb-31ab57715af3";
             var query = organization is null ? $"project={project}" : $"project={project}&organization={organization}";
-            var opened = new Project { Id = Guid.Parse(project), Name = "Orbital Explorer" };
+            var opened = new Project { DefaultBranch = Guid.Parse("73c4faaf-3bfc-407d-b503-cb8eb2a6482e"), Id = Guid.Parse(project), Name = "Orbital Explorer" };
             var session = new Mock<ISessionService>(MockBehavior.Strict);
+            TransactionSession.ConfigureModel(session, new Assembler());
             session.SetupGet(service => service.ServerAddress).Returns(new Uri("https://fabric.example.org"));
             session.Setup(service => service.GetProjectAsync(opened.Id, It.IsAny<CancellationToken>())).ReturnsAsync(opened);
             var organizations = new Mock<IOrganizationContextService>(MockBehavior.Strict);
             organizations.Setup(service => service.GetOrganizationContextAsync("orbital-systems", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new OrganizationContext(null, new Organization { Name = "Orbital Systems" }, null));
-            using var model = new WorkspaceProjectViewModel(session.Object, organizations.Object, new FakeLogger<WorkspaceProjectViewModel>());
+            using var model = new WorkspaceProjectViewModel(session.Object, organizations.Object, this.context, new FakeLogger<WorkspaceProjectViewModel>());
             this.Services.AddSingleton<IWorkspaceProjectViewModel>(model);
             var navigation = this.Services.GetRequiredService<NavigationManager>();
             navigation.NavigateTo($"workspace/{start}?{query}");
@@ -264,6 +266,120 @@ namespace Mycelium.Bloom.Tests.Components.Routing
 
             await this.DisposeComponentsAsync();
             Assert.That(model.Project, Is.Null);
+        }
+
+        [TestCase("project={0}&project={0}", true)]
+        [TestCase("project={0}&project={1}", true)]
+        [TestCase("PrOjEcT={0}&PROJECT={1}", true)]
+        [TestCase("project=invalid&project={0}", false)]
+        public async Task VerifyRestorationUsesTheProjectBoundByTheLayout(string query, bool opens)
+        {
+            var project = new Project
+            {
+                Id = Guid.Parse("c6c37643-e6fc-4ed1-82fb-31ab57715af3"),
+                DefaultBranch = Guid.Parse("73c4faaf-3bfc-407d-b503-cb8eb2a6482e")
+            };
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            TransactionSession.ConfigureModel(session, new Assembler());
+            session.SetupGet(service => service.ServerAddress).Returns(new Uri("https://fabric.example.org"));
+            session.Setup(service => service.GetProjectAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+            using var workspace = new WorkspaceProjectViewModel(session.Object, new Mock<IOrganizationContextService>(MockBehavior.Strict).Object,
+                this.context, new FakeLogger<WorkspaceProjectViewModel>());
+            this.Services.AddSingleton<IWorkspaceProjectViewModel>(workspace);
+            var selected = new Namespace { ElementId = "selected" };
+            var inspected = new Namespace { ElementId = "reference" };
+            this.elementIdResolver.Setup(value => value.ResolveAsync("selected", It.IsAny<CancellationToken>())).ReturnsAsync(selected);
+            this.elementIdResolver.Setup(value => value.ResolveAsync("reference", It.IsAny<CancellationToken>())).ReturnsAsync(inspected);
+            var parameters = string.Format(System.Globalization.CultureInfo.InvariantCulture, query, project.Id, "19f63746-c8dd-4846-94fa-3f8596761e20");
+            var target = $"workspace/modeling?{parameters}&selectedElement=selected&inspectedElement=reference";
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo(target);
+
+            using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
+
+            if (!opens)
+            {
+                await routes.WaitForAssertionAsync(() => Assert.That(routes.FindComponents<NotFound>(), Has.Count.EqualTo(1)));
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(this.context.SelectedElement, Is.Null);
+                    Assert.That(this.context.InspectedElement, Is.Null);
+                    session.Verify(service => service.GetProjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+                    this.elementIdResolver.VerifyNoOtherCalls();
+                }
+
+                return;
+            }
+
+            await routes.WaitForAssertionAsync(() => Assert.That(workspace.Project, Is.SameAs(project)));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.context.SelectedElement, Is.SameAs(selected));
+                Assert.That(this.context.InspectedElement, Is.SameAs(inspected));
+                Assert.That(navigation.Uri, Does.EndWith(target));
+                session.Verify(service => service.GetProjectAsync(project.Id, It.IsAny<CancellationToken>()), Times.Once);
+            }
+        }
+
+        [Test]
+        public async Task VerifyDirectLinkWaitsForItsOwnModelAndRetiresThePreviousEditors()
+        {
+            var branch = Guid.Parse("73c4faaf-3bfc-407d-b503-cb8eb2a6482e");
+            var first = new Project { Id = Guid.Parse("c6c37643-e6fc-4ed1-82fb-31ab57715af3"), DefaultBranch = branch };
+            var next = new Project { Id = Guid.Parse("19f63746-c8dd-4846-94fa-3f8596761e20"), DefaultBranch = branch };
+            var session = new Mock<ISessionService>(MockBehavior.Strict);
+            var connection = TransactionSession.ConfigureModel(session, new Assembler());
+            session.SetupGet(service => service.ServerAddress).Returns(new Uri("https://fabric.example.org"));
+            session.Setup(service => service.GetProjectAsync(first.Id, It.IsAny<CancellationToken>())).ReturnsAsync(first);
+            session.Setup(service => service.GetProjectAsync(next.Id, It.IsAny<CancellationToken>())).ReturnsAsync(next);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            connection.Setup(value => value.LoadBranchHead(next.Id, branch, It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    entered.SetResult();
+                    await release.Task;
+                    connection.SetupGet(value => value.CurrentBranch).Returns((next.Id, branch));
+                });
+            using var workspace = new WorkspaceProjectViewModel(session.Object, new Mock<IOrganizationContextService>(MockBehavior.Strict).Object, this.context, new FakeLogger<WorkspaceProjectViewModel>());
+            this.Services.AddSingleton<IWorkspaceProjectViewModel>(workspace);
+            var previous = new Namespace { ElementId = "shared" };
+            var selected = new Namespace { ElementId = "shared" };
+            var inspected = new Namespace { ElementId = "inspection" };
+            this.elementIdResolver.Setup(value => value.ResolveAsync("shared", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => workspace.Project == first ? previous : selected);
+            this.elementIdResolver.Setup(value => value.ResolveAsync("inspection", It.IsAny<CancellationToken>())).ReturnsAsync(inspected);
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            navigation.NavigateTo($"workspace/modeling?project={first.Id}&selectedElement=shared");
+            using var routes = this.Render<Mycelium.Bloom.Components.Routes>();
+            await routes.WaitForAssertionAsync(() => Assert.That(this.context.SelectedElement, Is.SameAs(previous)));
+            var firstEditor = routes.FindComponent<Modelling>().Instance;
+            var target = $"workspace/modeling?project={next.Id}&selectedElement=shared&inspectedElement=inspection";
+            await routes.InvokeAsync(() => navigation.NavigateTo(target));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(navigation.Uri, Does.EndWith(target));
+                Assert.That(this.context.SelectedElement, Is.Null);
+                Assert.That(this.context.InspectedElement, Is.Null);
+                Assert.That(routes.FindComponents<Modelling>(), Is.Empty);
+                this.elementIdResolver.Verify(value => value.ResolveAsync("shared", It.IsAny<CancellationToken>()), Times.Once);
+                this.elementIdResolver.Verify(value => value.ResolveAsync("inspection", It.IsAny<CancellationToken>()), Times.Never);
+            }
+
+            release.SetResult();
+
+            await routes.WaitForAssertionAsync(() =>
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(this.context.SelectedElement, Is.SameAs(selected));
+                    Assert.That(this.context.InspectedElement, Is.SameAs(inspected));
+                    Assert.That(routes.FindComponent<Modelling>().Instance, Is.Not.SameAs(firstEditor));
+                    Assert.That(navigation.Uri, Does.EndWith(target));
+                }
+            });
         }
 
         [Test]

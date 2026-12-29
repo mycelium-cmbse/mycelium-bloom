@@ -30,7 +30,7 @@ namespace Mycelium.Bloom.Core.Transactions
         /// </remarks>
         /// <param name="changes">The SDK change set, which the caller must not mutate until completion.</param>
         /// <param name="description">The commit description supplied by the calling ViewModel.</param>
-        /// <returns>The SDK result, or an error when the workspace is missing or changes before submission.</returns>
+        /// <returns>The SDK result, or an error when the workspace is unavailable or no longer targets the submitted branch on the same connection.</returns>
         /// <exception cref="ObjectDisposedException">The circuit scope ended before submission began.</exception>
         Task<ErrorOr<Commit>> SubmitAsync(ChangeSet changes, string description);
     }

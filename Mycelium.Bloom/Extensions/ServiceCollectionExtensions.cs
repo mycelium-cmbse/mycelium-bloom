@@ -260,11 +260,11 @@ namespace Mycelium.Bloom.Extensions
                     projection => ActivatorUtilities.CreateInstance<DiagramViewModel>(serviceProvider, projection));
 
                 services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-view", "General View", "general-view",
-                    root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoot(root)), typeof(DiagramCanvas)));
+                    roots => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateOverviewForRoots(roots)), typeof(DiagramCanvas)));
                 services.AddScoped(serviceProvider => new DiagramEditorDescriptor("open-general-full", "General View full (preview)", "general-view-full",
-                    root => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
-                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoot(root)), typeof(DiagramCanvas)));
+                    roots => serviceProvider.GetRequiredService<Func<DiagramProjection, IDiagramViewModel>>()(
+                        serviceProvider.GetRequiredService<IGeneralViewProjector>().CreateFullForRoots(roots)), typeof(DiagramCanvas)));
                 services.TryAddScoped<DiagramEditorRegistry>();
 
                 return services;

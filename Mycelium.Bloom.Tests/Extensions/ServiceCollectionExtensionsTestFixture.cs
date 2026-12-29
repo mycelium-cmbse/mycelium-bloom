@@ -26,6 +26,7 @@ namespace Mycelium.Bloom.Tests.Extensions
     using Mycelium.Bloom.ViewModel.DetailsPanel;
     using Mycelium.Bloom.ViewModel.NavigationRail;
     using Mycelium.Bloom.ViewModel.ProjectBrowser;
+    using Mycelium.Bloom.ViewModel.Workspace;
     using Mycelium.Bloom.ViewModel.WorkspaceEditor;
 
     using SysML2.NET.Core.POCO.Root.Namespaces;
@@ -196,7 +197,7 @@ namespace Mycelium.Bloom.Tests.Extensions
         public void VerifyCallerOwnedFactoriesUseSharedScopedContextAliases()
         {
             var services = new ServiceCollection();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             services.AddApplicationServices();
             services.AddScoped(_ => modelLoaderService.Object);
 
@@ -232,7 +233,7 @@ namespace Mycelium.Bloom.Tests.Extensions
         public void VerifyAddApplicationServicesRegistersCallerOwnedProjectBrowserFactory()
         {
             var services = new ServiceCollection();
-            var modelLoaderService = new Mock<IModelLoaderService>();
+            var modelLoaderService = new Mock<IWorkspaceProjectViewModel>();
             var modelLoaderDisposal = modelLoaderService.As<IDisposable>();
             var selectionService = new Mock<IElementSelectionService>();
             var selectionServiceDisposal = selectionService.As<IDisposable>();
