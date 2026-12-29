@@ -79,10 +79,14 @@ export async function ensureDiagramAssets() {
 
 /**
  * Attaches native pointer capture and selective resize-arrow default filtering to one canvas.
- * @param {HTMLElement} canvas The mounted native canvas.
- * @returns {object} The browser-owned capture and listener lifetime.
+ * @param {HTMLElement|null} canvas The native canvas if it still exists.
+ * @returns {object|null} The disposable listener handle, or null if the canvas has left the document.
  */
 export function attachDiagramPointerCapture(canvas) {
+    if (!canvas?.isConnected) {
+        return null;
+    }
+
     const view = canvas.ownerDocument.defaultView;
     const listeners = new view.AbortController();
     const options = { capture: true, signal: listeners.signal };
