@@ -26,7 +26,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Testing;
     using Microsoft.JSInterop;
+    using Microsoft.JSInterop.Infrastructure;
 
     using Moq;
 
@@ -1993,21 +1996,67 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
             }
         }
 
-        [Test]
-        public async Task VerifyTreeDisposalAwaitsPendingImportWithoutRegistering()
+        [TestCase("detach")]
+        [TestCase("module")]
+        [TestCase("disconnect")]
+        [TestCase("failure")]
+        public async Task VerifyInterruptedTreeCleanupStillReleasesTheModuleOnce(string operation)
         {
             await using var context = new BunitContext();
-            context.Services.AddApplicationServices();
-            BlueprintTestSetup.Configure(context);
-            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var runtime = new Mock<IJSRuntime>();
-            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>()))
-                .Returns((string identifier, object[] arguments) => arguments[0] as string == "./Components/UI/Organisms/ProjectBrowser/ProjectBrowser.razor.js"
-                    ? new ValueTask<IJSObjectReference>(import.Task)
-                    : context.JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>(identifier, arguments));
-            context.Services.AddSingleton(runtime.Object);
+            var logger = new FakeLogger<ProjectBrowserComponent>();
             var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
-            module.Setup(reference => reference.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            var cancellation = new CancellationToken(true);
+            module.Setup(js => js.InvokeAsync<IJSVoidResult>("registerTree", It.IsAny<object[]>())).ReturnsAsync((IJSVoidResult)null);
+            module.Setup(js => js.InvokeAsync<IJSVoidResult>("disposeTree", It.IsAny<object[]>()))
+                .Returns(() => operation == "detach" ? ValueTask.FromCanceled<IJSVoidResult>(cancellation) : default);
+            Exception failure = operation == "disconnect" ? new JSDisconnectedException("Disconnected") : new JSException("Release failed");
+            module.Setup(js => js.DisposeAsync()).Returns(() => operation switch
+            {
+                "module" => ValueTask.FromCanceled(cancellation),
+                "detach" => ValueTask.CompletedTask,
+                _ => ValueTask.FromException(failure)
+            });
+
+            ConfigureTreeImport(context, Task.FromResult(module.Object));
+            context.Services.AddSingleton<ILogger<ProjectBrowserComponent>>(logger);
+            var roots = new ObservableCollection<ProjectBrowserNodeViewModel> { ProjectBrowserNodeTestFactory.CreateNamespaceNode("root", "Root") };
+            var viewModel = CreateLoadedViewModel(roots);
+            var component = context.Render<ProjectBrowserComponent>(parameters => parameters.Add(browser => browser.ViewModel, viewModel.Object));
+            await component.WaitForAssertionAsync(() => module.Verify(js => js.InvokeAsync<IJSVoidResult>("registerTree", It.IsAny<object[]>()), Times.AtLeastOnce));
+
+            await component.Instance.DisposeAsync();
+            await component.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                module.Verify(js => js.InvokeAsync<IJSVoidResult>("disposeTree", It.IsAny<object[]>()), Times.Once);
+                module.Verify(js => js.DisposeAsync(), Times.Once);
+                viewModel.Verify(owner => owner.Dispose(), Times.Never);
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(operation == "disconnect" ? LogLevel.Debug : LogLevel.Warning));
+            }
+
+            if (operation is "module" or "detach")
+            {
+                Assert.That(logger.LatestRecord.Exception, Is.InstanceOf<OperationCanceledException>());
+            }
+            else
+            {
+                Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyTreeDisposalAwaitsPendingImportWithoutRegistering(bool cancelRelease)
+        {
+            await using var context = new BunitContext();
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var runtime = ConfigureTreeImport(context, import.Task);
+            var logger = new FakeLogger<ProjectBrowserComponent>();
+            context.Services.AddSingleton<ILogger<ProjectBrowserComponent>>(logger);
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            module.Setup(reference => reference.DisposeAsync()).Returns(() => cancelRelease ? ValueTask.FromCanceled(new CancellationToken(true)) : ValueTask.CompletedTask);
             var roots = new ObservableCollection<ProjectBrowserNodeViewModel> { ProjectBrowserNodeTestFactory.CreateNamespaceNode("root", "Root") };
             var viewModel = CreateLoadedViewModel(roots);
             var component = context.Render<ProjectBrowserComponent>(parameters => parameters.Add(browser => browser.ViewModel, viewModel.Object));
@@ -2037,7 +2086,49 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectBrowser
                 module.Verify(reference => reference.DisposeAsync(), Times.Once);
                 module.VerifyNoOtherCalls();
                 viewModel.Verify(owner => owner.Dispose(), Times.Never);
+                Assert.That(logger.Collector.Count, Is.EqualTo(cancelRelease ? 1 : 0));
             }
+        }
+
+        [Test]
+        public async Task VerifyTeardownReportsCancelledTreeImport()
+        {
+            await using var context = new BunitContext();
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var runtime = ConfigureTreeImport(context, import.Task);
+            var logger = new FakeLogger<ProjectBrowserComponent>();
+            context.Services.AddSingleton<ILogger<ProjectBrowserComponent>>(logger);
+            var roots = new ObservableCollection<ProjectBrowserNodeViewModel> { ProjectBrowserNodeTestFactory.CreateNamespaceNode("root", "Root") };
+            var viewModel = CreateLoadedViewModel(roots);
+            var component = context.Render<ProjectBrowserComponent>(parameters => parameters.Add(browser => browser.ViewModel, viewModel.Object));
+            await component.WaitForAssertionAsync(() => runtime.Verify(js => js.InvokeAsync<IJSObjectReference>("import",
+                It.Is<object[]>(arguments => arguments[0] as string == "./Components/UI/Organisms/ProjectBrowser/ProjectBrowser.razor.js")), Times.Once));
+
+            var disposal = context.DisposeComponentsAsync();
+            import.SetCanceled();
+            await disposal;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+                Assert.That(logger.LatestRecord.Exception, Is.InstanceOf<OperationCanceledException>());
+                viewModel.Verify(owner => owner.Dispose(), Times.Never);
+            }
+        }
+
+        private static Mock<IJSRuntime> ConfigureTreeImport(BunitContext context, Task<IJSObjectReference> import)
+        {
+            context.Services.AddApplicationServices();
+            BlueprintTestSetup.Configure(context);
+            var runtime = new Mock<IJSRuntime>();
+            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>()))
+                .Returns((string identifier, object[] arguments) => arguments[0] as string == "./Components/UI/Organisms/ProjectBrowser/ProjectBrowser.razor.js"
+                    ? new ValueTask<IJSObjectReference>(import)
+                    : context.JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>(identifier, arguments));
+            context.Services.AddSingleton(runtime.Object);
+
+            return runtime;
         }
 
         private static Mock<IProjectBrowserViewModel> CreateLoadedViewModel(ObservableCollection<ProjectBrowserNodeViewModel> rootSource)
