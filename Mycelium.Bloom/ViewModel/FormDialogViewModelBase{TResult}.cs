@@ -163,6 +163,12 @@ namespace Mycelium.Bloom.ViewModel
         public IObservable<TResult> Results => this.results.AsObservable();
 
         /// <summary>
+        /// Gets the token that is cancelled when the dialog is disposed, which a dialog that reads data on opening links its
+        /// read to instead of owning a second cancellation.
+        /// </summary>
+        protected CancellationToken DisposalToken => this.disposal.Token;
+
+        /// <summary>
         /// Creates the submit and close commands and their flags. A derived dialog calls it last in its constructor.
         /// </summary>
         /// <param name="canSubmitRule">The rule of the dialog that tells whether its inputs can be sent.</param>
@@ -321,7 +327,7 @@ namespace Mycelium.Bloom.ViewModel
         /// <returns>A task that completes when the answer is shown.</returns>
         private async Task SendAndShowAsync(CancellationToken cancellationToken)
         {
-            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.disposal.Token);
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.DisposalToken);
             this.Errors = [];
             ErrorOr<TResult> result;
 

@@ -106,11 +106,11 @@ namespace Mycelium.Bloom.ViewModel
         }
 
         /// <summary>
-        /// Finds the row that has the key.
+        /// Finds the row that has the key, so that a derived list reads the current row without comparing keys itself.
         /// </summary>
         /// <param name="key">The key.</param>
         /// <returns>The row, or <see langword="null" /> when no row has the key.</returns>
-        private TRow FindRow(TKey key)
+        protected TRow FindRow(TKey key)
         {
             return this.Source.Items.FirstOrDefault(row => EqualityComparer<TKey>.Default.Equals(this.keySelector(row), key));
         }

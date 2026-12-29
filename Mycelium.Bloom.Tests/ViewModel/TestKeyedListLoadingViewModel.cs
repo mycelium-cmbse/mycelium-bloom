@@ -41,6 +41,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
         public void Insert(Widget widget) => this.InsertLoadedRow(widget);
 
+        public Widget Find(int id) => this.FindRow(id);
+
         public TestFormDialogViewModel Attach(Func<TestFormDialogViewModel> create) => this.AttachDialog<TestFormDialogViewModel, string>(create, name => this.Insert(new Widget(0, name)));
 
         protected override Task<ErrorOr<IReadOnlyList<Widget>>> LoadRowsAsync(CancellationToken cancellationToken)

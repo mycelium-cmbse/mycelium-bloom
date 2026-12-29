@@ -66,7 +66,12 @@ namespace Mycelium.Bloom.Tests.ViewModel
             viewModel.Remove(9);
             viewModel.Insert(new Widget(4, "created"));
 
-            Assert.That(viewModel.Rows.Select(row => row.Name), Is.EqualTo(EditedNames));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.Rows.Select(row => row.Name), Is.EqualTo(EditedNames));
+                Assert.That(viewModel.Find(3)?.Name, Is.EqualTo("renamed"));
+                Assert.That(viewModel.Find(2), Is.Null);
+            }
         }
 
         [TestCase(true)]

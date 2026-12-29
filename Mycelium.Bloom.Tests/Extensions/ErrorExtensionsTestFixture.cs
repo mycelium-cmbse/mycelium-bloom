@@ -19,14 +19,17 @@ namespace Mycelium.Bloom.Tests.Extensions
     [TestFixture]
     public sealed class ErrorExtensionsTestFixture
     {
-        [TestCase("name", "name")]
-        [TestCase(null, null)]
-        public void VerifyTheFieldIsReadFromTheMetadata(string field, string expected)
+        [Test]
+        public void VerifyField()
         {
-            var metadata = field is null ? null : new Dictionary<string, object> { [ErrorCodes.FieldKey] = field };
-            var error = Error.Validation(ErrorCodes.Validation, "Refused.", metadata);
+            var named = Error.Validation(ErrorCodes.Validation, "Refused.", new Dictionary<string, object> { [ErrorCodes.FieldKey] = "name" });
+            var unnamed = Error.Validation(ErrorCodes.Validation, "Refused.");
 
-            Assert.That(error.Field, Is.EqualTo(expected));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(named.Field, Is.EqualTo("name"));
+                Assert.That(unnamed.Field, Is.Null);
+            }
         }
     }
 }
