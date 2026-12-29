@@ -15,13 +15,16 @@ namespace Mycelium.Bloom.Tests.Extensions
     [TestFixture]
     public sealed class OrganizationMembershipRoleExtensionsTestFixture
     {
-        [TestCase(OrganizationMembershipRole.Owner, true)]
-        [TestCase(OrganizationMembershipRole.Administrator, true)]
-        [TestCase(OrganizationMembershipRole.Member, false)]
-        [TestCase((OrganizationMembershipRole)99, false)]
-        public void VerifyOnlyTheOwnerAndTheAdministratorsAdministerTheOrganization(OrganizationMembershipRole role, bool expected)
+        [Test]
+        public void VerifyIsAdministrator()
         {
-            Assert.That(role.IsAdministrator, Is.EqualTo(expected));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(OrganizationMembershipRole.Owner.IsAdministrator, Is.True);
+                Assert.That(OrganizationMembershipRole.Administrator.IsAdministrator, Is.True);
+                Assert.That(OrganizationMembershipRole.Member.IsAdministrator, Is.False);
+                Assert.That(((OrganizationMembershipRole)99).IsAdministrator, Is.False);
+            }
         }
     }
 }

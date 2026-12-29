@@ -14,11 +14,14 @@ namespace Mycelium.Bloom.Tests.Extensions
     [TestFixture]
     public sealed class Int32ExtensionsTestFixture
     {
-        [TestCase(1, "background: var(--collaborator-c01)")]
-        [TestCase(12, "background: var(--collaborator-c12)")]
-        public void VerifyGetCollaboratorBackgroundStyle(int collaboratorColor, string expectedStyle)
+        [Test]
+        public void VerifyGetCollaboratorBackgroundStyle()
         {
-            Assert.That(collaboratorColor.GetCollaboratorBackgroundStyle(), Is.EqualTo(expectedStyle));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(1.GetCollaboratorBackgroundStyle(), Is.EqualTo("background: var(--collaborator-c01)"));
+                Assert.That(12.GetCollaboratorBackgroundStyle(), Is.EqualTo("background: var(--collaborator-c12)"));
+            }
         }
     }
 }
