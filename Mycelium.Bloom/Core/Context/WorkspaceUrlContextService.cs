@@ -190,19 +190,10 @@ namespace Mycelium.Bloom.Core.Context
         /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
         public string GetDestinationUri(string canonicalHref)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(canonicalHref);
-
+            var keys = this.GetTransferableParameters(canonicalHref);
             var current = this.navigationManager.ToAbsoluteUri(this.navigationManager.Uri);
-            var destination = this.navigationManager.ToAbsoluteUri(canonicalHref);
 
-            if (!this.IsWorkspaceUri(current) || !this.IsWorkspaceUri(destination))
-            {
-                return canonicalHref;
-            }
-
-            var target = QueryHelpers.ParseQuery(destination.Query);
-
-            if (target.ContainsKey(WorkspaceRoutes.ProjectParameter))
+            if (keys.Project is null || !this.IsWorkspaceUri(current))
             {
                 return canonicalHref;
             }
@@ -214,19 +205,50 @@ namespace Mycelium.Bloom.Core.Context
             {
                 parameters[WorkspaceRoutes.ProjectParameter] = project;
 
-                if (!target.ContainsKey(WorkspaceRoutes.OrganizationParameter)
+                if (keys.Organization is not null
                     && source.GetValueOrDefault(WorkspaceRoutes.OrganizationParameter) is [var organization] && !string.IsNullOrWhiteSpace(organization))
                 {
                     parameters[WorkspaceRoutes.OrganizationParameter] = organization;
                 }
             }
 
-            if (!target.ContainsKey(SelectedElementParameterName) && GetStableElementId(this.elementSelectionService.SelectedElement) is { } elementId)
+            if (keys.Selection is not null && GetStableElementId(this.elementSelectionService.SelectedElement) is { } elementId)
             {
                 parameters[SelectedElementParameterName] = elementId;
             }
 
             return QueryHelpers.AddQueryString(canonicalHref, parameters);
+        }
+
+        /// <summary>
+        /// Identifies the workspace query keys the canonical destination can inherit at activation.
+        /// </summary>
+        /// <param name="canonicalHref">The original route without inherited context.</param>
+        /// <returns>The allowed parameter names, with null for each parameter the destination cannot inherit.</returns>
+        /// <exception cref="ArgumentNullException">The destination is <see langword="null" />.</exception>
+        /// <exception cref="ArgumentException">The destination is empty or whitespace.</exception>
+        /// <exception cref="UriFormatException">The destination cannot be resolved against the application base URI.</exception>
+        public (string Project, string Organization, string Selection) GetTransferableParameters(string canonicalHref)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(canonicalHref);
+            var destination = this.navigationManager.ToAbsoluteUri(canonicalHref);
+
+            if (!this.IsWorkspaceUri(destination))
+            {
+                return default;
+            }
+
+            var target = QueryHelpers.ParseQuery(destination.Query);
+
+            if (target.ContainsKey(WorkspaceRoutes.ProjectParameter))
+            {
+                return default;
+            }
+
+            var organization = target.ContainsKey(WorkspaceRoutes.OrganizationParameter) ? null : WorkspaceRoutes.OrganizationParameter;
+            var selection = target.ContainsKey(SelectedElementParameterName) ? null : SelectedElementParameterName;
+
+            return (WorkspaceRoutes.ProjectParameter, organization, selection);
         }
 
         /// <summary>Creates an absolute canonical link for the displayed element without inspection-history metadata.</summary>

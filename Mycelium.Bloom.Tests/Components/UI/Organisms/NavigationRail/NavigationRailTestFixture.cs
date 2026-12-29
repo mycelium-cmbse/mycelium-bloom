@@ -14,6 +14,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
     using System.Collections.ObjectModel;
     using System.IO;
     using System.Linq;
+    using System.Threading;
     using System.Threading.Tasks;
 
     using BlazorBlueprint.Components;
@@ -23,7 +24,13 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
 
     using Bunit;
 
+    using Microsoft.AspNetCore.Components.Server;
     using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Testing;
+    using Microsoft.JSInterop;
+    using Microsoft.JSInterop.Infrastructure;
 
     using Moq;
 
@@ -42,6 +49,10 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
     [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
     public sealed class NavigationRailTestFixture : BunitContext
     {
+        private const string ModulePath = "./Components/UI/Organisms/NavigationRail/NavigationRail.razor.js";
+
+        private static readonly string[] LinkOperations = ["register", "dispose"];
+
         private static readonly NavigationRailItem[] Items =
         [
             new NavigationRailItem
@@ -167,6 +178,249 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
         public Task TearDown()
         {
             return this.DisposeAsync().AsTask();
+        }
+
+        [TestCase(null)]
+        [TestCase("register")]
+        [TestCase("dispose")]
+        public async Task VerifyWorkspaceLinksFollowTheRailLifetime(string disconnectedOperation)
+        {
+            await using var context = new BunitContext();
+            BlueprintTestSetup.Configure(context);
+            var logger = RegisterLogger(context);
+            var module = context.JSInterop.SetupModule(ModulePath);
+
+            foreach (var operation in LinkOperations)
+            {
+                var handler = module.SetupVoid(operation, _ => true);
+
+                if (operation == disconnectedOperation)
+                {
+                    handler.SetException(new JSDisconnectedException("Disconnected"));
+                }
+                else
+                {
+                    handler.SetVoidResult();
+                }
+            }
+
+            using var viewModel = CreateViewModel();
+            var component = RenderWorkspaceRail(context, viewModel);
+
+            await component.InvokeAsync(() => viewModel.PresentationMode = NavigationRailPresentationMode.Expanded);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(component.FindAll("a[data-canonical-href]"), Has.Count.EqualTo(1));
+                Assert.That(component.Find("a[data-canonical-href]").GetAttribute("data-organization"), Is.Null);
+                Assert.That(module.Invocations["register"], Has.Count.EqualTo(1));
+            }
+
+            await context.DisposeComponentsAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(module.Invocations["dispose"], Has.Count.EqualTo(1));
+                Assert.That(logger.Collector.GetSnapshot().All(record => record.Level < LogLevel.Warning), Is.True);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyDisposalDuringImportNeverRegistersLinks(bool cancelled)
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            module.Setup(reference => reference.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            using var viewModel = CreateViewModel();
+            var (rail, token) = RenderPendingRail(context, viewModel, import.Task);
+
+            var disposal = rail.Instance.DisposeAsync();
+
+            if (cancelled)
+            {
+                import.SetCanceled(token);
+            }
+            else
+            {
+                import.SetResult(module.Object);
+            }
+
+            await disposal;
+            await context.DisposeComponentsAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(logger.Collector.Count, Is.Zero);
+                module.Verify(reference => reference.DisposeAsync(), cancelled ? Times.Never() : Times.Once());
+                module.VerifyNoOtherCalls();
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyDisposalDuringRegistrationReleasesListenersAndModuleOnce(bool cancelled)
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            var registration = new TaskCompletionSource<IJSVoidResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            var token = CancellationToken.None;
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("register", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
+                .Callback<string, CancellationToken, object[]>((_, cancellation, _) => token = cancellation)
+                .Returns(new ValueTask<IJSVoidResult>(registration.Task));
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>())).ReturnsAsync((IJSVoidResult)null);
+            module.Setup(reference => reference.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            using var viewModel = CreateViewModel();
+            var (rail, _) = RenderPendingRail(context, viewModel, Task.FromResult(module.Object));
+
+            var disposal = rail.Instance.DisposeAsync();
+            var waitingForRegistration = !disposal.IsCompleted;
+
+            if (cancelled)
+            {
+                registration.SetCanceled(token);
+            }
+            else
+            {
+                registration.SetResult(null);
+            }
+
+            await disposal;
+            await context.DisposeComponentsAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(token.IsCancellationRequested, Is.True);
+                Assert.That(logger.Collector.Count, Is.Zero);
+                Assert.That(waitingForRegistration, Is.True);
+                module.Verify(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>()), Times.Once);
+                module.Verify(reference => reference.DisposeAsync(), Times.Once);
+            }
+        }
+
+        [TestCase("import")]
+        [TestCase("register")]
+        public async Task VerifyLinkFailureKeepsRenderedDestinationsAndLayoutUpdates(string operation)
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            var failure = new JSException("Refresh unavailable");
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("register", It.IsAny<CancellationToken>(), It.IsAny<object[]>())).ThrowsAsync(failure);
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>())).ReturnsAsync((IJSVoidResult)null);
+            module.Setup(reference => reference.DisposeAsync()).Returns(ValueTask.CompletedTask);
+            var import = operation == "import" ? Task.FromException<IJSObjectReference>(failure) : Task.FromResult(module.Object);
+            using var viewModel = CreateViewModel();
+            var states = new List<bool>();
+            var (rail, _) = RenderPendingRail(context, viewModel, import, states);
+
+            await rail.InvokeAsync(() => viewModel.PresentationMode = NavigationRailPresentationMode.Expanded);
+            await rail.WaitForAssertionAsync(() => Assert.That(states, Is.EqualTo(ExpandedLayoutStates)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rail.Find("a[aria-label='Traceability']").GetAttribute("href"), Is.EqualTo("/traceability?project=current"));
+                Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False);
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+                Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+            }
+
+            await context.DisposeComponentsAsync();
+
+            var expected = operation == "register" ? Times.Once() : Times.Never();
+
+            using (Assert.EnterMultipleScope())
+            {
+                module.Verify(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>()), expected);
+                module.Verify(reference => reference.DisposeAsync(), expected);
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyImportTimeoutLogsTheOriginalCancellation()
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            context.Services.Configure<CircuitOptions>(options => options.JSInteropDefaultCallTimeout = TimeSpan.Zero);
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var viewModel = CreateViewModel();
+            var (rail, token) = RenderPendingRail(context, viewModel, import.Task);
+            var deadline = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var cancellation = token.Register(deadline.SetResult);
+
+            await deadline.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var failure = new OperationCanceledException(token);
+            import.SetException(failure);
+            await rail.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+                Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+                Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False);
+            }
+        }
+
+        [Test]
+        public async Task VerifyDisposalReportsUnrelatedCancellation()
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var viewModel = CreateViewModel();
+            var (rail, _) = RenderPendingRail(context, viewModel, import.Task);
+
+            var disposal = rail.Instance.DisposeAsync();
+            import.SetCanceled(new CancellationToken(true));
+            await disposal;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+                Assert.That(logger.LatestRecord.Exception, Is.TypeOf<TaskCanceledException>());
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyCleanupFailureIsReportedWithoutEscaping(bool late)
+        {
+            await using var context = new BunitContext();
+            var logger = RegisterLogger(context);
+            var failure = new JSException("Cleanup unavailable");
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("register", It.IsAny<CancellationToken>(), It.IsAny<object[]>())).ReturnsAsync((IJSVoidResult)null);
+            module.Setup(reference => reference.InvokeAsync<IJSVoidResult>("dispose", It.IsAny<object[]>())).ThrowsAsync(failure);
+            module.Setup(reference => reference.DisposeAsync()).Returns(() => late ? ValueTask.FromException(failure) : ValueTask.CompletedTask);
+            var import = new TaskCompletionSource<IJSObjectReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            if (!late)
+            {
+                import.SetResult(module.Object);
+            }
+
+            using var viewModel = CreateViewModel();
+            var (rail, _) = RenderPendingRail(context, viewModel, import.Task);
+
+            var disposal = rail.Instance.DisposeAsync();
+            import.TrySetResult(module.Object);
+            await disposal;
+            await context.DisposeComponentsAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                module.Verify(reference => reference.DisposeAsync(), Times.Once);
+                Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+                Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+            }
         }
 
         [Test]
@@ -1053,6 +1307,51 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.NavigationRail
             viewModel.Setup(x => x.Dispose());
 
             return viewModel;
+        }
+
+        private static FakeLogger<NavigationRailComponent> RegisterLogger(BunitContext context)
+        {
+            var logger = new FakeLogger<NavigationRailComponent>();
+            context.Services.AddSingleton<ILogger<NavigationRailComponent>>(logger);
+
+            return logger;
+        }
+
+        private static (IRenderedComponent<NavigationRailComponent> Rail, CancellationToken Token) RenderPendingRail(
+            BunitContext context, INavigationRailViewModel viewModel, Task<IJSObjectReference> import, List<bool> states = null)
+        {
+            BlueprintTestSetup.Configure(context);
+            var token = CancellationToken.None;
+            var runtime = new Mock<IJSRuntime>();
+            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>()))
+                .Returns((string identifier, object[] arguments) => arguments[0] as string == ModulePath
+                    ? new ValueTask<IJSObjectReference>(import)
+                    : context.JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>(identifier, arguments));
+            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<CancellationToken>(), It.Is<object[]>(args => args[0] as string == ModulePath)))
+                .Callback<string, CancellationToken, object[]>((_, cancellation, _) => token = cancellation)
+                .Returns(new ValueTask<IJSObjectReference>(import));
+            context.Services.AddSingleton(runtime.Object);
+            var component = RenderWorkspaceRail(context, viewModel, states);
+
+            return (component, token);
+        }
+
+        private static IRenderedComponent<NavigationRailComponent> RenderWorkspaceRail(BunitContext context, INavigationRailViewModel viewModel, List<bool> states = null)
+        {
+            var urls = new Mock<IWorkspaceUrlContextService>();
+            urls.Setup(service => service.GetDestinationUri(It.IsAny<string>())).Returns((string href) => href);
+            urls.Setup(service => service.GetDestinationUri("/traceability")).Returns("/traceability?project=current");
+            urls.Setup(service => service.GetTransferableParameters("/traceability")).Returns(("project", null, "selectedElement"));
+
+            return context.Render<NavigationRailComponent>(parameters =>
+            {
+                parameters.AddCascadingValue(urls.Object).Add(rail => rail.ViewModel, viewModel);
+
+                if (states is not null)
+                {
+                    parameters.Add(rail => rail.LayoutCollapsedChanged, states.Add);
+                }
+            });
         }
 
         private static NavigationRailViewModel CreateViewModel(

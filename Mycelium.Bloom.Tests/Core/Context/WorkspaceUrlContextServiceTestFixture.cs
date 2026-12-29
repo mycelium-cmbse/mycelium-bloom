@@ -580,6 +580,29 @@ namespace Mycelium.Bloom.Tests.Core.Context
         }
 
         [Test]
+        public void VerifyGetTransferableParameters()
+        {
+            var navigation = this.Services.GetRequiredService<NavigationManager>();
+            var resolver = new Mock<IElementIdResolver>(MockBehavior.Strict);
+            using var service = new WorkspaceUrlContextService(navigation, resolver.Object, new ContextAwareService(), new FakeLogger<WorkspaceUrlContextService>());
+            const string dashboard = "workspace/dashboard";
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(() => service.GetTransferableParameters(null), Throws.TypeOf<ArgumentNullException>());
+                Assert.That(() => service.GetTransferableParameters(""), Throws.TypeOf<ArgumentException>());
+                Assert.That(() => service.GetTransferableParameters(" "), Throws.TypeOf<ArgumentException>());
+                Assert.That(() => service.GetTransferableParameters("https://[invalid"), Throws.TypeOf<UriFormatException>());
+                Assert.That(service.GetTransferableParameters("account"), Is.EqualTo(default((string, string, string))));
+                Assert.That(service.GetTransferableParameters("https://example.org/workspace/dashboard"), Is.EqualTo(default((string, string, string))));
+                Assert.That(service.GetTransferableParameters($"{dashboard}?PROJECT="), Is.EqualTo(default((string, string, string))));
+                Assert.That(service.GetTransferableParameters($"{dashboard}?mode=review#top"), Is.EqualTo(("project", "organization", "selectedElement")));
+                Assert.That(service.GetTransferableParameters($"{dashboard}?Organization=other").Organization, Is.Null);
+                Assert.That(service.GetTransferableParameters($"{dashboard}?selectedElement=explicit").Selection, Is.Null);
+            }
+        }
+
+        [Test]
         public void VerifyGetDestinationUri()
         {
             const string project = "project=c6c37643-e6fc-4ed1-82fb-31ab57715af3";
