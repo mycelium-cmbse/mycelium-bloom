@@ -9,6 +9,7 @@
 
 namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
 {
+    using Microsoft.AspNetCore.Components;
     using Microsoft.JSInterop;
 
     using NativeDiagramCanvas = Blazor.Diagrams.Components.DiagramCanvas;
@@ -20,7 +21,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
     /// </remarks>
     public sealed class DiagramCanvasHost : NativeDiagramCanvas, IAsyncDisposable
     {
-        /// <summary>The library's in-flight first-render initialization.</summary>
+        /// <summary>The shared first-render task for native geometry and browser interactions.</summary>
         private Task initialization = Task.CompletedTask;
 
         /// <summary>The shared asynchronous cleanup operation.</summary>
@@ -35,9 +36,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         /// <summary>The browser listener lifetime owned by this mount.</summary>
         private IJSObjectReference interactionHandle;
 
+        /// <summary>Gets or sets the logger for interrupted canvas interactions.</summary>
+        [Inject]
+        private ILogger<DiagramCanvasHost> Logger { get; set; }
+
         /// <summary>Tracks the library's initial bounds query and observer registration.</summary>
         /// <param name="firstRender">Whether this is the initial interactive render.</param>
-        /// <returns>Completion of library canvas initialization.</returns>
+        /// <returns>Completion of native rendering and optional interaction registration.</returns>
         protected override async Task OnAfterRenderAsync(bool firstRender)
         {
             if (this.disposed)
@@ -66,7 +71,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         {
             try
             {
-                return this.interactionHandle is not null && await this.interactionHandle.InvokeAsync<bool>("hasFocus");
+                return !this.disposed && this.interactionHandle is not null && await this.interactionHandle.InvokeAsync<bool>("hasFocus");
             }
             catch (JSDisconnectedException)
             {
@@ -113,7 +118,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         {
             try
             {
-                if (this.interactionHandle is not null)
+                if (!this.disposed && this.interactionHandle is not null)
                 {
                     await this.interactionHandle.InvokeVoidAsync("release");
                 }
@@ -123,6 +128,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
                 // The disconnected browser already owns any remaining cleanup.
             }
         }
+
         /// <summary>Highlights one accepted graphical occurrence without changing its presentation or selection.</summary>
         /// <param name="occurrenceId">The accepted view-local occurrence identity.</param>
         /// <returns>Completion of the browser-owned feedback request.</returns>
@@ -149,23 +155,40 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
         {
             await base.OnAfterRenderAsync(true);
 
-            if (this.disposed)
+            if (!this.disposed)
             {
-                return;
-            }
-
-            try
-            {
-                this.interactionModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
-                this.interactionHandle = await this.interactionModule.InvokeAsync<IJSObjectReference>("attachDiagramPointerCapture", this.elementReference);
-            }
-            catch (JSDisconnectedException)
-            {
-                // Browser references are unavailable after the circuit disconnects.
+                await this.RegisterInteractionAsync();
             }
         }
 
-        /// <summary>Awaits initial registration before disposing the library reference.</summary>
+        /// <summary>Attaches optional browser interactions without interrupting native canvas rendering on failure.</summary>
+        /// <returns>Completion of the browser registration attempt.</returns>
+        private async Task RegisterInteractionAsync()
+        {
+            try
+            {
+                this.interactionModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
+
+                if (!this.disposed && this.interactionModule is not null)
+                {
+                    this.interactionHandle = await this.interactionModule.InvokeAsync<IJSObjectReference>("attachDiagramPointerCapture", this.elementReference);
+                }
+            }
+            catch (JSDisconnectedException exception)
+            {
+                this.Logger.LogDebug(exception, "The circuit disconnected during diagram interaction registration.");
+            }
+            catch (OperationCanceledException exception) when (this.disposed)
+            {
+                this.Logger.LogDebug(exception, "Diagram interaction registration was cancelled during teardown.");
+            }
+            catch (Exception exception)
+            {
+                this.Logger.LogWarning(exception, "Could not register diagram interactions. The canvas will render without pointer capture or focus tracking.");
+            }
+        }
+
+        /// <summary>Awaits pending registration before releasing browser and native resources.</summary>
         /// <returns>Completion of registration and owned library cleanup.</returns>
         private async Task DisposeCoreAsync()
         {
@@ -177,27 +200,40 @@ namespace Mycelium.Bloom.Components.UI.Organisms.Diagram
             }
             finally
             {
-                try
-                {
-                    if (this.interactionHandle is not null)
-                    {
-                        await this.interactionHandle.InvokeVoidAsync("dispose");
-                        await this.interactionHandle.DisposeAsync();
-                    }
+                await this.ReleaseInteractionAsync();
 
-                    if (this.interactionModule is not null)
-                    {
-                        await this.interactionModule.DisposeAsync();
-                    }
-                }
-                catch (JSDisconnectedException)
-                {
-                    // A disconnected circuit has already released browser listeners.
-                }
-                finally
+                try
                 {
                     await base.DisposeAsync();
                 }
+                catch (Exception exception) when (exception is JSDisconnectedException or OperationCanceledException)
+                {
+                    this.Logger.LogDebug(exception, "The browser was unavailable while removing the diagram observer.");
+                }
+            }
+        }
+
+        /// <summary>Releases both browser references even when listener removal fails.</summary>
+        /// <returns>Completion of browser cleanup.</returns>
+        private async Task ReleaseInteractionAsync()
+        {
+            try
+            {
+                await using var module = this.interactionModule;
+                await using var handle = this.interactionHandle;
+
+                if (handle is not null)
+                {
+                    await handle.InvokeVoidAsync("dispose");
+                }
+            }
+            catch (Exception exception) when (exception is JSDisconnectedException or OperationCanceledException or ObjectDisposedException)
+            {
+                this.Logger.LogDebug(exception, "The browser was unavailable during diagram interaction cleanup.");
+            }
+            catch (Exception exception)
+            {
+                this.Logger.LogWarning(exception, "Could not release diagram interaction resources.");
             }
         }
     }

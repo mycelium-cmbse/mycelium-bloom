@@ -1410,6 +1410,12 @@ test("diagram modules do not load native styles before a canvas requests them", 
     assert.equal(document.querySelectorAll("script").length, 0);
 });
 
+test("diagram capture ignores a canvas removed before interop arrives", async () => {
+    const { attachDiagramPointerCapture } = await import("../../Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
+    assert.equal(attachDiagramPointerCapture(null), null);
+    assert.equal(attachDiagramPointerCapture(document.createElement("div")), null);
+});
+
 async function createDiagramCapture(parent = document.body) {
     const { attachDiagramPointerCapture } = await import("../../Components/UI/Organisms/Diagram/DiagramCanvas.razor.js");
     const canvas = document.createElement("div");
