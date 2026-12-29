@@ -16,9 +16,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
     using Microsoft.JSInterop;
 
     using Mycelium.Bloom.Components.Common;
-    using Common;
-    using Model;
-    using ViewModel.WorkspaceEditor;
+    using Mycelium.Bloom.Components.UI.Common;
+    using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.ViewModel.WorkspaceEditor;
 
     /// <summary>
     /// Renders independently tabbed, resizable editor groups over caller-owned workspace state.
@@ -151,6 +151,10 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
         [Inject]
         private IJSRuntime JsRuntime { get; set; }
 
+        /// <summary>Gets or sets the logger for interrupted editor cleanup.</summary>
+        [Inject]
+        private ILogger<EditorWorkspace> Logger { get; set; }
+
         /// <summary>
         /// Gets or sets the template used to render the exact active tab instance in each group.
         /// </summary>
@@ -244,8 +248,8 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
 
             if (this.module is null || !this.keydownGuardRegistered)
             {
-                var initializationTask = this.InitializeJavaScriptResourcesAsync();
-                this.javaScriptInitializationTask = initializationTask;
+                this.javaScriptInitializationTask ??= this.InitializeJavaScriptResourcesAsync();
+                var initializationTask = this.javaScriptInitializationTask;
 
                 try
                 {
@@ -299,7 +303,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
             }
 
             this.isDisposed = true;
-            Dispose(true);
+            this.Dispose(true);
 
             var resizeState = this.splitterResizeState ?? this.pendingPointerReleaseState;
             this.splitterResizeState = null;
@@ -339,9 +343,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
                 {
                     // The browser resource was released while initialization was completing.
                 }
-                catch (JSException)
+                catch (Exception exception) when (exception is JSException or OperationCanceledException)
                 {
-                    // Initialization failure must not prevent already-owned resources from releasing.
+                    this.Logger.LogWarning(exception, "Editor initialization was interrupted during cleanup.");
                 }
             }
 
@@ -356,7 +360,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
 
             if (resizeState is not null)
             {
-                await TryInvokeJavaScriptCleanupAsync(
+                await this.TryInvokeJavaScriptCleanupAsync(
                     currentModule,
                     ReleasePointerFunction,
                     resizeState.SeparatorId,
@@ -365,13 +369,13 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
 
             if (this.keydownGuardRegistered)
             {
-                await TryInvokeJavaScriptCleanupAsync(
+                await this.TryInvokeJavaScriptCleanupAsync(
                     currentModule,
                     "unregisterKeydownGuards",
                     this.workspaceId);
             }
 
-            await TryDisposeJavaScriptModuleAsync(currentModule);
+            await this.TryDisposeJavaScriptModuleAsync(currentModule);
             this.keydownGuardRegistered = false;
         }
 
@@ -412,7 +416,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
                 {
                     if (guardRegistered && !this.keydownGuardRegistered)
                     {
-                        await currentModule.InvokeVoidAsync("unregisterKeydownGuards", this.workspaceId);
+                        await this.TryInvokeJavaScriptCleanupAsync(currentModule, "unregisterKeydownGuards", this.workspaceId);
                     }
 
                     return;
@@ -426,7 +430,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
             {
                 if (ownsImportedModule && !retainImportedModule)
                 {
-                    await TryDisposeJavaScriptModuleAsync(currentModule);
+                    await this.TryDisposeJavaScriptModuleAsync(currentModule);
                 }
             }
         }
@@ -438,10 +442,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
         /// <param name="identifier">The cleanup export to invoke.</param>
         /// <param name="arguments">The cleanup export arguments.</param>
         /// <returns>A task representing the cleanup request.</returns>
-        private static async ValueTask TryInvokeJavaScriptCleanupAsync(
-            IJSObjectReference currentModule,
-            string identifier,
-            params object[] arguments)
+        private async ValueTask TryInvokeJavaScriptCleanupAsync(IJSObjectReference currentModule, string identifier, params object[] arguments)
         {
             try
             {
@@ -455,9 +456,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
             {
                 // Another teardown path already released the browser resource.
             }
-            catch (JSException)
+            catch (Exception exception) when (exception is JSException or OperationCanceledException)
             {
-                // A failed browser cleanup must not prevent the remaining owned resources from releasing.
+                this.Logger.LogWarning(exception, "Could not complete editor cleanup operation {Operation}.", identifier);
             }
         }
 
@@ -466,7 +467,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
         /// </summary>
         /// <param name="currentModule">The collocated module being released.</param>
         /// <returns>A task representing module disposal.</returns>
-        private static async ValueTask TryDisposeJavaScriptModuleAsync(IJSObjectReference currentModule)
+        private async ValueTask TryDisposeJavaScriptModuleAsync(IJSObjectReference currentModule)
         {
             try
             {
@@ -480,9 +481,9 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
             {
                 // Another teardown path already released the module reference.
             }
-            catch (JSException)
+            catch (Exception exception) when (exception is JSException or OperationCanceledException)
             {
-                // Browser teardown failures cannot be recovered during component disposal.
+                this.Logger.LogWarning(exception, "Could not release the editor workspace module.");
             }
         }
 
@@ -1300,7 +1301,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
                 return;
             }
 
-            await TryInvokeJavaScriptCleanupAsync(
+            await this.TryInvokeJavaScriptCleanupAsync(
                 currentModule,
                 ReleasePointerFunction,
                 resizeState.SeparatorId,
@@ -1319,7 +1320,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
             }
 
             this.pendingPointerReleaseState = null;
-            var cleanupTask = TryInvokeJavaScriptCleanupAsync(
+            var cleanupTask = this.TryInvokeJavaScriptCleanupAsync(
                 currentModule,
                 ReleasePointerFunction,
                 resizeState.SeparatorId,
@@ -1381,7 +1382,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
                     || geometry[0] < 0d
                     || geometry[1] < 0d)
                 {
-                    await TryInvokeJavaScriptCleanupAsync(
+                    await this.TryInvokeJavaScriptCleanupAsync(
                         currentModule,
                         ReleasePointerFunction,
                         separatorId,
@@ -1395,7 +1396,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
                     || !ReferenceEquals(this.attachedViewModel, capturedViewModel)
                     || !this.AreCurrentAdjacentGroups(leftGroup.Id, rightGroup.Id))
                 {
-                    await TryInvokeJavaScriptCleanupAsync(
+                    await this.TryInvokeJavaScriptCleanupAsync(
                         currentModule,
                         ReleasePointerFunction,
                         separatorId,
@@ -1467,7 +1468,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.EditorWorkspace
 
             if (currentModule is not null)
             {
-                await TryInvokeJavaScriptCleanupAsync(
+                await this.TryInvokeJavaScriptCleanupAsync(
                     currentModule,
                     ReleasePointerFunction,
                     resizeState.SeparatorId,

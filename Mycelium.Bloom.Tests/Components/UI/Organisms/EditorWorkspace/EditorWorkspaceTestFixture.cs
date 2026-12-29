@@ -26,7 +26,12 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.EditorWorkspace
 
     using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Testing;
     using Microsoft.Extensions.Options;
+    using Microsoft.JSInterop;
+    using Microsoft.JSInterop.Infrastructure;
 
     using Moq;
 
@@ -2619,6 +2624,107 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.EditorWorkspace
                     Assert.That(releaseHandler.Invocations, Has.Count.EqualTo(1));
                 }
             });
+        }
+
+        [TestCase("detach")]
+        [TestCase("module")]
+        [TestCase("disconnect")]
+        [TestCase("failure")]
+        public async Task VerifyInterruptedEditorCleanupStillReleasesTheModuleOnce(string operation)
+        {
+            await using var context = new BunitContext();
+            BlueprintTestSetup.Configure(context);
+            var logger = new FakeLogger<EditorWorkspaceComponent>();
+            context.Services.AddSingleton<ILogger<EditorWorkspaceComponent>>(logger);
+            var runtime = new Mock<IJSRuntime>();
+            var module = new Mock<IJSObjectReference>(MockBehavior.Strict);
+            runtime.Setup(js => js.InvokeAsync<IJSObjectReference>("import", It.IsAny<object[]>()))
+                .Returns((string identifier, object[] arguments) => arguments[0] as string == JavaScriptModulePath
+                    ? ValueTask.FromResult(module.Object)
+                    : context.JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>(identifier, arguments));
+            context.Services.AddSingleton(runtime.Object);
+            var cancellation = new CancellationToken(true);
+            module.Setup(js => js.InvokeAsync<bool>("registerKeydownGuards", It.IsAny<object[]>())).ReturnsAsync(true);
+            module.Setup(js => js.InvokeAsync<IJSVoidResult>("unregisterKeydownGuards", It.IsAny<object[]>()))
+                .Returns(() => operation == "detach" ? ValueTask.FromCanceled<IJSVoidResult>(cancellation) : default);
+            Exception failure = operation == "disconnect" ? new JSDisconnectedException("Disconnected") : new JSException("Release failed");
+            module.Setup(js => js.DisposeAsync()).Returns(() => operation switch
+            {
+                "module" => ValueTask.FromCanceled(cancellation),
+                "detach" => ValueTask.CompletedTask,
+                _ => ValueTask.FromException(failure)
+            });
+
+            using var state = CreateViewModel();
+            var component = context.Render<EditorWorkspaceComponent>(parameters => parameters
+                .Add(workspace => workspace.ViewModel, state)
+                .Add(workspace => workspace.EditorContent, CreateContent()));
+
+            await component.Instance.DisposeAsync();
+            await component.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                module.Verify(js => js.InvokeAsync<IJSVoidResult>("unregisterKeydownGuards", It.IsAny<object[]>()), Times.Once);
+                module.Verify(js => js.DisposeAsync(), Times.Once);
+                Assert.That(logger.Collector.Count, Is.EqualTo(operation == "disconnect" ? 0 : 1));
+            }
+
+            if (operation == "disconnect")
+            {
+                return;
+            }
+
+            Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Warning));
+
+            if (operation is "module" or "detach")
+            {
+                Assert.That(logger.LatestRecord.Exception, Is.InstanceOf<OperationCanceledException>());
+            }
+            else
+            {
+                Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyTeardownWaitsForPendingKeyboardGuardRegistration(bool cancelled)
+        {
+            await using var context = new BunitContext();
+            BlueprintTestSetup.Configure(context);
+            var logger = new FakeLogger<EditorWorkspaceComponent>();
+            context.Services.AddSingleton<ILogger<EditorWorkspaceComponent>>(logger);
+            var module = context.JSInterop.SetupModule(JavaScriptModulePath);
+            var register = module.Setup<bool>("registerKeydownGuards", _ => true);
+            var unregister = module.SetupVoid("unregisterKeydownGuards", _ => true);
+            unregister.SetVoidResult();
+            using var state = CreateViewModel();
+            var component = context.Render<EditorWorkspaceComponent>(parameters => parameters
+                .Add(workspace => workspace.ViewModel, state)
+                .Add(workspace => workspace.EditorContent, CreateContent()));
+            Assert.That(register.Invocations, Has.Count.EqualTo(1));
+
+            var disposal = component.Instance.DisposeAsync();
+            Assert.That(disposal.IsCompleted, Is.False);
+
+            if (cancelled)
+            {
+                register.SetException(new TaskCanceledException());
+            }
+            else
+            {
+                register.SetResult(true);
+            }
+
+            await disposal;
+            await component.Instance.DisposeAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(unregister.Invocations, Has.Count.EqualTo(cancelled ? 0 : 1));
+                Assert.That(logger.Collector.Count, Is.EqualTo(cancelled ? 1 : 0));
+            }
         }
 
         [Test]
