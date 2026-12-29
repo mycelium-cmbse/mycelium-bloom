@@ -223,6 +223,38 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task VerifyAnInvitationNoLongerPendingReloadsTheList(bool resend)
+        {
+            var gone = Error.NotFound(ErrorCodes.NotFound, "Gone.");
+            this.invitationService.SetupSequence(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>([this.invitation]))
+                .ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<InvitationSummary>>(Array.Empty<InvitationSummary>()));
+            this.invitationService.Setup(service => service.ResendInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(gone);
+            this.invitationService.Setup(service => service.CancelInvitationAsync(this.invitation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(gone);
+
+            using var viewModel = this.CreateViewModel();
+
+            if (resend)
+            {
+                await viewModel.ResendCommand.Execute(viewModel.Rows[0]).ToTask();
+            }
+            else
+            {
+                await viewModel.AskCancelCommand.Execute(viewModel.Rows[0]).ToTask();
+                await viewModel.Cancel.SubmitCommand.Execute().ToTask();
+            }
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.Rows, Is.Empty);
+                Assert.That(viewModel.ResendErrors, Is.Empty);
+                Assert.That(viewModel.Cancel.IsOpen, Is.False);
+                this.invitationService.Verify(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+        }
+
         private void SetUpPending(InvitationSummary[] pending)
         {
             this.invitationService.Setup(service => service.GetPendingInvitationsAsync(this.organization.Id, It.IsAny<CancellationToken>()))

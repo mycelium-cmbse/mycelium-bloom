@@ -95,8 +95,9 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.AskCancelCommand = ReactiveCommand.CreateFromObservable<InvitationRowViewModel, RxVoid>(row => this.Cancel.OpenCommand.Execute(row), this.ResendCommand.IsExecuting.Select(resending => !resending));
             this.canAct = this.ResendCommand.CanExecute.CombineLatest(this.AskCancelCommand.CanExecute, (canResend, canCancel) => canResend && canCancel).ToProperty(this, viewModel => viewModel.CanAct, scheduler: ImmediateSequencer.Instance);
             var failures = this.ResendCommand.ThrownExceptions.Merge(this.AskCancelCommand.ThrownExceptions).Subscribe(this.LogActionFailure);
+            var cancelledGone = this.Cancel.WhenAnyValue(dialog => dialog.DialogError, dialog => dialog.IsBusy, (error, busy) => !busy && error is { Type: ErrorType.NotFound }).Where(gone => gone).Subscribe(_ => this.CloseAndReload());
 
-            this.Disposables.AddRange([this.ResendCommand, this.AskCancelCommand, this.canAct, failures, this.disposal]);
+            this.Disposables.AddRange([this.ResendCommand, this.AskCancelCommand, this.canAct, failures, cancelledGone, this.disposal]);
             this.BeginLoad();
         }
 
@@ -186,8 +187,18 @@ namespace Mycelium.Bloom.ViewModel.Organization
         }
 
         /// <summary>
-        /// Sends an invitation again: its row moves to the top with the new expiry, or keeps the reason when it failed. A resend
-        /// that the disposal stopped shows nothing.
+        /// Closes the confirmation of an invitation that is no longer pending, accepted or expired elsewhere, and loads the
+        /// list again so that its row leaves.
+        /// </summary>
+        private void CloseAndReload()
+        {
+            this.Cancel.CloseCommand.Execute().Subscribe();
+            this.BeginLoad();
+        }
+
+        /// <summary>
+        /// Sends an invitation again: its row moves to the top with the new expiry, or keeps the reason when it failed. An
+        /// invitation that is no longer pending loads the list again, and a resend that the disposal stopped shows nothing.
         /// </summary>
         /// <param name="row">The row of the invitation.</param>
         /// <param name="cancellationToken">The token that cancels the request.</param>
@@ -225,6 +236,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
             if (result.IsError)
             {
                 this.LogResendRefusal(result.FirstError.Code);
+
+                if (result.FirstError.Type == ErrorType.NotFound)
+                {
+                    this.BeginLoad();
+                    return;
+                }
+
                 this.ResendErrors = new Dictionary<Guid, Error> { [row.Id] = result.FirstError };
                 return;
             }
