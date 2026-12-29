@@ -24,6 +24,12 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
     public sealed class PlaceholderOrganizationSettingsService : IOrganizationSettingsService
     {
         /// <summary>
+        /// The time during which an invitation of a mocked organization can be accepted, which the placeholder invitations
+        /// share so that their expiry and the settings agree.
+        /// </summary>
+        public static readonly TimeSpan InvitationLifetime = TimeSpan.FromDays(7);
+
+        /// <summary>
         /// Provides the mocked organizations.
         /// </summary>
         private readonly IMockedDataService mockedDataService;
@@ -41,7 +47,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         }
 
         /// <summary>
-        /// Gets the defaults of a mocked organization: branching is on for new projects.
+        /// Gets the defaults of a mocked organization: branching is on for new projects and an invitation lasts seven days.
         /// </summary>
         /// <param name="organizationId">The identifier of the organization.</param>
         /// <param name="cancellationToken">The token that cancels the request.</param>
@@ -56,7 +62,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
                 return missing.Errors;
             }
 
-            return new OrganizationSettings(BranchingEnabled: true);
+            return new OrganizationSettings(BranchingEnabled: true, InvitationLifetime);
         }
     }
 }

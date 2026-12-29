@@ -14,6 +14,8 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
     using System.Threading;
     using System.Threading.Tasks;
 
+    using ErrorOr;
+
     using Microsoft.Extensions.Options;
     using Microsoft.Extensions.Time.Testing;
 
@@ -77,6 +79,30 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             var people = await service.GetMembersAsync(Guid.NewGuid(), CancellationToken.None);
 
             Assert.That(people.FirstError.Code, Is.EqualTo(ErrorCodes.NotFound));
+        }
+
+        [TestCase("member", null)]
+        [TestCase("collaborator", ErrorType.NotFound)]
+        [TestCase("unknown", ErrorType.NotFound)]
+        public async Task VerifyARoleChangeIsEchoedForAMembershipOnly(string kind, ErrorType? expectedType)
+        {
+            var service = this.CreateService(OrganizationMembershipRole.Administrator);
+            var people = await service.GetMembersAsync(this.orbitalSystems.Id, CancellationToken.None);
+            var memberId = kind switch
+            {
+                "member" => this.orbitalSystems.InvolvedUser.First(member => member.Role == OrganizationMembershipRole.Administrator).User.Id,
+                "collaborator" => people.Value.First(person => person.IsPartOfOrganizations.All(member => member.OwningOrganization != this.orbitalSystems)).Id,
+                _ => Guid.NewGuid()
+            };
+
+            var result = await service.ChangeRoleAsync(this.orbitalSystems.Id, memberId, OrganizationMembershipRole.Member, CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.IsError ? result.FirstError.Type : (ErrorType?)null, Is.EqualTo(expectedType));
+                Assert.That(result.IsError ? (OrganizationMembershipRole?)null : result.Value.Role, Is.EqualTo(expectedType is null ? OrganizationMembershipRole.Member : (OrganizationMembershipRole?)null));
+                Assert.That(result.IsError ? memberId : result.Value.User.Id, Is.EqualTo(memberId));
+            }
         }
 
         private PlaceholderOrganizationMemberService CreateService(OrganizationMembershipRole role)

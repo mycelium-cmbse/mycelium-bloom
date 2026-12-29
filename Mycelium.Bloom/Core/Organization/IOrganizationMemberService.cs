@@ -33,5 +33,21 @@ namespace Mycelium.Bloom.Core.Organization
         /// <param name="cancellationToken">The token that cancels the request.</param>
         /// <returns>The people, or the error that tells why they cannot be returned.</returns>
         Task<ErrorOr<IReadOnlyList<User>>> GetMembersAsync(Guid organizationId, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Gives an Organization Administrator or Organization Member role to a member of an organization, at once, with no
+        /// acceptance by the member (SSS-OA-ROLE-TBX). An Outside Collaborator holds no organization role.
+        /// </summary>
+        /// <param name="organizationId">The identifier of the organization.</param>
+        /// <param name="memberId">The identifier of the account of the member.</param>
+        /// <param name="role">The new role.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>
+        /// The membership with the new role, or an error: <see cref="ErrorCodes.Conflict" /> when the organization would be left
+        /// without an Organization Administrator, <see cref="ErrorCodes.NotFound" /> when the organization or the member does not
+        /// exist, <see cref="ErrorCodes.Forbidden" /> when the account may not change roles or the person is an Outside
+        /// Collaborator, and <see cref="ErrorCodes.Unavailable" /> when the role cannot be changed.
+        /// </returns>
+        Task<ErrorOr<OrganizationMember>> ChangeRoleAsync(Guid organizationId, Guid memberId, OrganizationMembershipRole role, CancellationToken cancellationToken);
     }
 }

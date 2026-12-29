@@ -1,0 +1,33 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ChangeMemberRoleDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IChangeMemberRoleDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="@($"Change role · {this.ViewModel.Subject?.User.UserName}")"
+            SubmitText="Save changes"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>Organization-level role in @(this.ViewModel.OrganizationName)</Description>
+    <ChildContent>
+        <RadioCardGroup TValue="OrganizationMembershipRole"
+                        Id="change-member-role"
+                        Options="RoleOptions"
+                        Value="@(this.ViewModel.Role)"
+                        ValueChanged="@(role => this.ViewModel.Role = role)"
+                        Disabled="@(this.ViewModel.IsBusy)"
+                        Stacked="true"
+                        aria-label="Organization role" />
+
+        <p class="mb-change-member-role-dialog__note">
+            <LucideIcon Name="info" Size="12" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+            An organization must keep at least one Organization Administrator.
+        </p>
+    </ChildContent>
+</FormDialog>
