@@ -105,6 +105,10 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
         [Inject]
         private IJSRuntime JsRuntime { get; set; }
 
+        /// <summary>Gets or sets the logger for interrupted tree cleanup.</summary>
+        [Inject]
+        private ILogger<ProjectBrowser> Logger { get; set; }
+
         /// <summary>
         /// Releases local DOM listeners and the module without disposing the caller's ViewModel.
         /// </summary>
@@ -124,14 +128,7 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
                 {
                     this.treeModule = null;
 
-                    try
-                    {
-                        await module.InvokeVoidAsync("disposeTree", this.treeRoot);
-                    }
-                    finally
-                    {
-                        await module.DisposeAsync();
-                    }
+                    await this.ReleaseTreeModuleAsync(module, true);
                 }
             }
             catch (JSDisconnectedException)
@@ -141,6 +138,10 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
             catch (ObjectDisposedException)
             {
                 // The browser reference was already released during initialization.
+            }
+            catch (OperationCanceledException exception)
+            {
+                this.Logger.LogWarning(exception, "Project browser initialization was cancelled during cleanup.");
             }
         }
 
@@ -274,11 +275,37 @@ namespace Mycelium.Bloom.Components.UI.Organisms.ProjectBrowser
 
             if (this.isDisposed && module != null)
             {
-                await module.DisposeAsync();
+                await this.ReleaseTreeModuleAsync(module, false);
             }
             else
             {
                 this.treeModule = module;
+            }
+        }
+
+        /// <summary>Releases the browser reference even when detaching the tree listeners fails.</summary>
+        /// <param name="module">The module owned by this tree.</param>
+        /// <param name="registered">Whether the module was available for tree registration.</param>
+        /// <returns>Completion of the browser cleanup attempt.</returns>
+        private async ValueTask ReleaseTreeModuleAsync(IJSObjectReference module, bool registered)
+        {
+            try
+            {
+                await using (module)
+                {
+                    if (registered)
+                    {
+                        await module.InvokeVoidAsync("disposeTree", this.treeRoot);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is JSDisconnectedException or ObjectDisposedException)
+            {
+                this.Logger.LogDebug(exception, "The browser was unavailable during tree cleanup.");
+            }
+            catch (Exception exception) when (exception is JSException or OperationCanceledException)
+            {
+                this.Logger.LogWarning(exception, "Could not release project browser resources.");
             }
         }
 
