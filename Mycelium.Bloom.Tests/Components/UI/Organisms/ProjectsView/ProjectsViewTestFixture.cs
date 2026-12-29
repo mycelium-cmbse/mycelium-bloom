@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
     using System;
     using System.Collections.ObjectModel;
     using System.Linq;
+    using System.Reactive.Threading.Tasks;
     using System.Threading.Tasks;
 
     using BlazorBlueprint.Components;
@@ -21,24 +22,40 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
 
     using ErrorOr;
 
+    using Microsoft.AspNetCore.Components;
+    using Microsoft.Extensions.DependencyInjection;
+
     using Moq;
 
     using Mycelium.Bloom.Components.UI.Organisms.ProjectsView;
     using Mycelium.Bloom.Core;
+    using Mycelium.Bloom.Core.Session;
     using Mycelium.Bloom.Model;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
 
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
+
     [TestFixture]
     public sealed class ProjectsViewTestFixture
     {
         private BunitContext context;
 
+        private Interaction<string, RxVoid> openWorkspace;
+
         private IRenderedComponent<BbPortalHost> portalHost;
 
         private Mock<IProjectsViewModel> viewModel;
+
+        private Mock<IArchiveProjectDialogViewModel> archiveProject;
+
+        private Mock<IDeleteProjectDialogViewModel> deleteProject;
+
+        private (string Action, ProjectRowViewModel Row) opened;
 
         private DateTimeOffset now;
 
@@ -50,6 +67,14 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
             this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
             this.viewModel = new Mock<IProjectsViewModel>();
             this.viewModel.SetupGet(model => model.Errors).Returns([]);
+            this.openWorkspace = new Interaction<string, RxVoid>();
+            this.viewModel.SetupGet(model => model.OpenWorkspace).Returns(this.openWorkspace);
+            this.archiveProject = new Mock<IArchiveProjectDialogViewModel>();
+            this.archiveProject.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create<ProjectRowViewModel>(row => this.opened = ("archive", row)));
+            this.deleteProject = new Mock<IDeleteProjectDialogViewModel>();
+            this.deleteProject.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create<ProjectRowViewModel>(row => this.opened = ("delete", row)));
+            this.viewModel.SetupGet(model => model.ArchiveProject).Returns(this.archiveProject.Object);
+            this.viewModel.SetupGet(model => model.DeleteProject).Returns(this.deleteProject.Object);
             this.SetUpRows(0);
         }
 
@@ -131,6 +156,41 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
             Assert.That(trigger, Is.EqualTo(label));
         }
 
+        [Test]
+        public async Task VerifyTheRowMenuRunsAnEntryOnItsRowAndTheViewOpensTheWorkspace()
+        {
+            this.SetUpRows(1);
+            var navigation = this.context.Services.GetRequiredService<NavigationManager>();
+
+            var cut = this.context.Render<ProjectsView>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            await cut.Find("button[aria-label='Actions for Project 0']").ClickAsync();
+            (await this.portalHost.WaitForElementsAsync("[role='menuitem']", 1))[0].Click();
+            await cut.InvokeAsync(() => this.openWorkspace.Handle("/workspace/aurora").ToTask());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.opened.Action, Is.EqualTo("archive"));
+                Assert.That(this.opened.Row?.Name, Is.EqualTo("Project 0"));
+                Assert.That(navigation.Uri, Does.EndWith("/workspace/aurora"));
+            }
+        }
+
+        [Test]
+        public async Task VerifyNewProjectOpensItsDialog()
+        {
+            var newProjectOpened = false;
+            var newProject = new Mock<INewProjectDialogViewModel>();
+            newProject.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create(() => { newProjectOpened = true; }));
+            this.viewModel.SetupGet(model => model.CanCreateProject).Returns(true);
+            this.viewModel.SetupGet(model => model.NewProject).Returns(newProject.Object);
+            this.SetUpRows(1);
+
+            var cut = this.context.Render<ProjectsView>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            await cut.Find("header button").ClickAsync();
+
+            Assert.That(newProjectOpened, Is.True);
+        }
+
         private void SetUpRows(int rowCount)
         {
             var projects = Enumerable.Range(0, rowCount).Select(index => new FunctionalProject
@@ -145,8 +205,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.ProjectsView
                 UpdatedOn = this.now.UtcDateTime
             });
 
-            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>(
-                new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, this.now, "orbital-systems")))));
+            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>(new ObservableCollection<ProjectRowViewModel>(projects.Select(project => new ProjectRowViewModel(project, new ProjectAccess(project.Id, true, true), this.now, "orbital-systems", _ => [new("Archive…", true, false, this.archiveProject.Object.OpenCommand)])))));
         }
     }
 }

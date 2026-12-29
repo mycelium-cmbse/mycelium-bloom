@@ -1,0 +1,61 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="DeleteProjectDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IDeleteProjectDialogViewModel>
+
+<ConfirmFormDialog ViewModel="this.ViewModel"
+                   Title="@($"Delete {this.ViewModel.Subject?.Name}?")"
+                   Description="This action cannot be undone."
+                   ConfirmText="Delete project"
+                   Variant="ConfirmDialogVariant.Danger"
+                   FocusReturnTarget="@(this.FocusReturnTarget)"
+                   Class="@(this.Class)"
+                   AdditionalAttributes="this.AdditionalAttributes">
+    @if (this.ViewModel.Impact is { } impact)
+    {
+        <p class="mb-delete-project-dialog__text">@(ConsequenceText(impact))</p>
+
+        @if (impact.IsUsed)
+        {
+            <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Warning">
+                <Icon>
+                    <LucideIcon Name="triangle-alert" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                </Icon>
+                <ChildContent>
+                    <BbAlertTitle>@(NoticeTitle(impact))</BbAlertTitle>
+                    <BbAlertDescription>@(NoticeText(impact))</BbAlertDescription>
+                </ChildContent>
+            </BbAlert>
+        }
+
+        @if (!impact.IsBlocked)
+        {
+            <FormTextField Label="Type the project name to confirm"
+                           Value="@(this.ViewModel.TypedName)"
+                           ValueChanged="@(value => this.ViewModel.TypedName = value)"
+                           Placeholder="@(this.ViewModel.Subject?.Name)"
+                           Disabled="@(this.ViewModel.IsBusy)" />
+        }
+    }
+    else if (this.ViewModel.IsLoadingImpact)
+    {
+        <div class="mb-delete-project-dialog__loading" role="status" aria-live="polite">
+            <BbSkeleton Width="100%" Height="100%" />
+            <span class="sr-only">Loading</span>
+        </div>
+    }
+    else if (this.ViewModel.ImpactLoadFailed)
+    {
+        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline"
+                  Disabled="@(!this.ViewModel.CanRetry)"
+                  OnClick="this.HandleRetryClickedAsync">
+            Try again
+        </BbButton>
+    }
+</ConfirmFormDialog>

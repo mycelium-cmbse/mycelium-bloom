@@ -1,0 +1,68 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="NewProjectDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<INewProjectDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="New project"
+            SubmitText="Create project"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>Create a project in @(this.ViewModel.OrganizationName). You will be its Project Administrator.</Description>
+    <ChildContent>
+        <FormTextField Label="Project name"
+                       Value="@(this.ViewModel.Name)"
+                       ValueChanged="@(value => this.ViewModel.Name = value)"
+                       Placeholder="e.g. Spacecraft Mission B"
+                       Error="@(this.ViewModel.NameError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <BbField>
+            <BbFieldLabel For="new-project-start-from">Start from</BbFieldLabel>
+            <BbSelect TValue="string"
+                      Id="new-project-start-from"
+                      Value="@("blank")"
+                      Options="StartFromOptions"
+                      Disabled="@(this.ViewModel.IsBusy)" />
+        </BbField>
+
+        <FormTextField Label="Description"
+                       Value="@(this.ViewModel.Description)"
+                       ValueChanged="@(value => this.ViewModel.Description = value)"
+                       Placeholder="What is this project about? (optional)"
+                       Rows="3"
+                       Disabled="@(this.ViewModel.IsBusy)" />
+
+        <RadioCardGroup TValue="ProjectMode"
+                        Id="new-project-mode"
+                        Label="Project mode"
+                        Options="ModeOptions"
+                        Value="@(this.ViewModel.Mode)"
+                        ValueChanged="@(mode => this.ViewModel.Mode = mode)"
+                        Disabled="@(this.ViewModel.IsBusy)"
+                        Stacked="true" />
+
+        <BbField>
+            <BbFieldLabel For="new-project-branching">Branching</BbFieldLabel>
+            <BbSelect TValue="bool"
+                      Id="new-project-branching"
+                      Value="@(this.ViewModel.IsBranchingEnabled)"
+                      ValueChanged="@(value => this.ViewModel.IsBranchingEnabled = value)"
+                      Options="@(this.BranchingOptions)"
+                      Disabled="@(this.ViewModel.IsBusy)" />
+        </BbField>
+
+        <FormTextField Label="Default branch"
+                       Value="@(this.ViewModel.DefaultBranch)"
+                       ValueChanged="@(value => this.ViewModel.DefaultBranch = value)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+    </ChildContent>
+</FormDialog>

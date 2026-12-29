@@ -10,10 +10,13 @@
 namespace Mycelium.Bloom.Tests.Components.Pages.Organization
 {
     using System;
+    using System.Collections.Generic;
     using System.Collections.ObjectModel;
     using System.Threading.Tasks;
 
     using Bunit;
+
+    using ErrorOr;
 
     using Microsoft.Extensions.DependencyInjection;
 
@@ -22,6 +25,10 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
     using Mycelium.Bloom.Components.Pages.Organization;
     using Mycelium.Bloom.Tests.Common;
     using Mycelium.Bloom.ViewModel.Organization;
+
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
 
     [TestFixture]
     public sealed class OrganizationViewModelPageBaseTestFixture
@@ -38,9 +45,12 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.context = new BunitContext();
             BlueprintTestSetup.Configure(this.context);
             this.projectsViewModel = new Mock<IProjectsViewModel>();
+            this.projectsViewModel.SetupGet(model => model.ArchiveProject).Returns(Mock.Of<IArchiveProjectDialogViewModel>());
+            this.projectsViewModel.SetupGet(model => model.DeleteProject).Returns(Mock.Of<IDeleteProjectDialogViewModel>());
             this.projectsViewModel.SetupGet(model => model.IsBusy).Returns(true);
             this.projectsViewModel.SetupGet(model => model.Errors).Returns([]);
             this.projectsViewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<ProjectRowViewModel>([]));
+            this.projectsViewModel.SetupGet(model => model.OpenWorkspace).Returns(new Interaction<string, RxVoid>());
             this.membersViewModel = new Mock<IMembersViewModel>();
             this.membersViewModel.SetupGet(model => model.IsBusy).Returns(true);
             this.membersViewModel.SetupGet(model => model.Errors).Returns([]);

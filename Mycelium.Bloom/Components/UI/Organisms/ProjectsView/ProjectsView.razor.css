@@ -26,6 +26,10 @@
     height: var(--spacing-317);
 }
 
+.mb-projects-view:focus {
+    outline: none;
+}
+
 .mb-projects-view__toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -149,4 +153,8 @@
 .mb-projects-view ::deep .mb-projects-view__updated {
     color: var(--muted-foreground);
     font-size: var(--text-12);
+}
+
+.mb-projects-view ::deep .mb-projects-view__actions {
+    text-align: end;
 }

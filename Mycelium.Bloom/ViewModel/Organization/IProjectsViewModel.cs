@@ -16,6 +16,10 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     using ErrorOr;
 
+    using ReactiveUI;
+
+    using RxVoid = ReactiveUI.Primitives.RxVoid;
+
     /// <summary>
     /// Holds the projects of the organization of the projects page, the most recently updated first, the failure to load them
     /// and whether the ViewModel is loading them. The view decides what to show from these.
@@ -46,5 +50,25 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// Gets a value indicating whether the current account may create a project.
         /// </summary>
         bool CanCreateProject { get; }
+
+        /// <summary>
+        /// Gets the dialog that creates a project, or <see langword="null" /> when the account may not create one.
+        /// </summary>
+        INewProjectDialogViewModel NewProject { get; }
+
+        /// <summary>
+        /// Gets the confirmation that archives a project.
+        /// </summary>
+        IArchiveProjectDialogViewModel ArchiveProject { get; }
+
+        /// <summary>
+        /// Gets the confirmation that deletes a project.
+        /// </summary>
+        IDeleteProjectDialogViewModel DeleteProject { get; }
+
+        /// <summary>
+        /// Gets the request to open the modelling workspace at an address, which the view answers by navigating there.
+        /// </summary>
+        Interaction<string, RxVoid> OpenWorkspace { get; }
     }
 }
