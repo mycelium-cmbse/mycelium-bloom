@@ -20,7 +20,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
 
     using Mycelium.Bloom.ViewModel;
 
-    internal sealed record Widget(int Id, string Name);
+    public sealed record Widget(int Id, string Name);
 
     internal sealed class TestKeyedListLoadingViewModel : ListLoadingViewModel<Widget, int>
     {
@@ -44,6 +44,8 @@ namespace Mycelium.Bloom.Tests.ViewModel
         public Widget Find(int id) => this.FindRow(id);
 
         public TestFormDialogViewModel Attach(Func<TestFormDialogViewModel> create) => this.AttachDialog<TestFormDialogViewModel, string>(create, name => this.Insert(new Widget(0, name)));
+
+        public IFormDialogViewModel<Widget, int> AttachRow(Func<IFormDialogViewModel<Widget, int>> create) => this.AttachRowDialog<IFormDialogViewModel<Widget, int>, int>(create, this.Remove);
 
         protected override Task<ErrorOr<IReadOnlyList<Widget>>> LoadRowsAsync(CancellationToken cancellationToken)
         {

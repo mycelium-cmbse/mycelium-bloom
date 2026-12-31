@@ -7,11 +7,12 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@inherits BloomReactiveComponentBase<INewProjectDialogViewModel>
+@inherits DialogViewBase<INewProjectDialogViewModel>
 
 <FormDialog ViewModel="this.ViewModel"
             Title="New project"
             SubmitText="Create project"
+            FocusReturnTarget="@(this.FocusReturnTarget)"
             Class="@(this.Class)"
             AdditionalAttributes="this.AdditionalAttributes">
     <Description>Create a project in @(this.ViewModel.OrganizationName). You will be its Project Administrator.</Description>

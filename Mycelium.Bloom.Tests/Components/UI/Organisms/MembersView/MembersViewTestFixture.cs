@@ -125,6 +125,26 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
             Assert.That(opened, Is.EqualTo(1));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyCreateAccountIsOfferedOnlyToAnAccountThatManagesMembersAndOpensItsDialog(bool canManage)
+        {
+            var opened = 0;
+            var createAccount = new Mock<ICreateAccountDialogViewModel>();
+            createAccount.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create(() => { opened++; }));
+            this.viewModel.SetupGet(model => model.CanManageMembers).Returns(canManage);
+            this.viewModel.SetupGet(model => model.Access).Returns(Mock.Of<IMemberAccessDialogViewModel>());
+            this.viewModel.SetupGet(model => model.Remove).Returns(Mock.Of<IRemoveMemberDialogViewModel>());
+            this.viewModel.SetupGet(model => model.DeleteAccount).Returns(Mock.Of<IDeleteAccountDialogViewModel>());
+            this.viewModel.SetupGet(model => model.EditAccount).Returns(Mock.Of<IEditAccountDialogViewModel>());
+            this.viewModel.SetupGet(model => model.CreateAccount).Returns(createAccount.Object);
+
+            var cut = this.context.Render<MembersView>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            cut.FindAll("button").SingleOrDefault(button => button.TextContent.Contains("Create account", StringComparison.Ordinal))?.Click();
+
+            Assert.That(opened, Is.EqualTo(canManage ? 1 : 0));
+        }
+
         [TestCase(true, false, false, 1)]
         [TestCase(false, false, false, 0)]
         [TestCase(true, true, false, 0)]
@@ -238,7 +258,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.MembersView
 
         private void SetUpRows(params User[] people)
         {
-            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>(new ObservableCollection<MemberRowViewModel>(people.Select(person => new MemberRowViewModel(person, this.organization.Id, this.now, true)))));
+            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<MemberRowViewModel>(new ObservableCollection<MemberRowViewModel>(people.Select(person => new MemberRowViewModel(person, this.organization.Id, this.now)))));
         }
     }
 }

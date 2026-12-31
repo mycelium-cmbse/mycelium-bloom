@@ -7,7 +7,7 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@inherits BloomReactiveComponentBase<IDeleteProjectDialogViewModel>
+@inherits DialogViewBase<IDeleteProjectDialogViewModel>
 
 <ConfirmFormDialog ViewModel="this.ViewModel"
                    Title="@($"Delete {this.ViewModel.Subject?.Name}?")"
@@ -19,7 +19,7 @@
                    AdditionalAttributes="this.AdditionalAttributes">
     @if (this.ViewModel.Impact is { } impact)
     {
-        <p class="mb-delete-project-dialog__text">@(ConsequenceText(impact))</p>
+        <p class="mb-dialog-text">@(ConsequenceText(impact))</p>
 
         @if (impact.IsUsed)
         {

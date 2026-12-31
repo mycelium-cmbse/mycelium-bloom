@@ -1,0 +1,30 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="MemberAccessDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits DialogViewBase<IMemberAccessDialogViewModel>
+
+<ConfirmFormDialog ViewModel="this.ViewModel"
+                   Title="@($"{this.Verb} {this.ViewModel.Subject?.User.UserName}?")"
+                   Description="@(this.ViewModel.Subject?.IdentityText)"
+                   ConfirmText="@(this.Verb)"
+                   Variant="@(this.ViewModel.IsReactivation ? ConfirmDialogVariant.Default : ConfirmDialogVariant.Danger)"
+                   FocusReturnTarget="@(this.FocusReturnTarget)"
+                   Class="@(this.Class)"
+                   AdditionalAttributes="this.AdditionalAttributes">
+    @if (this.ViewModel.IsReactivation)
+    {
+        <p class="mb-dialog-text">@($"{this.ViewModel.Subject?.User.UserName} regains access to {this.ViewModel.OrganizationName} with their previous role, {this.ViewModel.Subject?.Role?.Humanize()}.")</p>
+        <p class="mb-dialog-note">They also regain access to the projects they still belong to. Their commits, comments and Ownership references were kept.</p>
+    }
+    else
+    {
+        <p class="mb-dialog-text">@($"{this.ViewModel.Subject?.User.UserName} will immediately lose access to {this.ViewModel.OrganizationName} and all its projects.")</p>
+        <p class="mb-dialog-note">Their commits, comments and Ownership references are preserved. You can reactivate this member at any time from the Members list.</p>
+    }
+</ConfirmFormDialog>

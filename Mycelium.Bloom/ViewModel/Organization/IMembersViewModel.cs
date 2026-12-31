@@ -69,6 +69,41 @@ namespace Mycelium.Bloom.ViewModel.Organization
         IChangeMemberRoleDialogViewModel ChangeRole { get; }
 
         /// <summary>
+        /// Gets a value indicating whether the current account may manage the accounts and the access of the members, which gives
+        /// it the dialogs that do.
+        /// </summary>
+        bool CanManageMembers { get; }
+
+        /// <summary>
+        /// Gets the confirmation that deactivates or reactivates a member, or <see langword="null" /> when the current account may
+        /// not manage members.
+        /// </summary>
+        IMemberAccessDialogViewModel Access { get; }
+
+        /// <summary>
+        /// Gets the confirmation that removes a member from the organization, or <see langword="null" /> when the current account
+        /// may not manage members.
+        /// </summary>
+        IRemoveMemberDialogViewModel Remove { get; }
+
+        /// <summary>
+        /// Gets the confirmation that deletes the account of a member, or <see langword="null" /> when the current account may not
+        /// manage members.
+        /// </summary>
+        IDeleteAccountDialogViewModel DeleteAccount { get; }
+
+        /// <summary>
+        /// Gets the dialog that creates an account, or <see langword="null" /> when the current account may not manage members.
+        /// </summary>
+        ICreateAccountDialogViewModel CreateAccount { get; }
+
+        /// <summary>
+        /// Gets the dialog that changes the name of an account, or <see langword="null" /> when the current account may not manage
+        /// members.
+        /// </summary>
+        IEditAccountDialogViewModel EditAccount { get; }
+
+        /// <summary>
         /// Gets the request to copy an email address to the clipboard, which the view answers by copying it and telling the user
         /// whether it worked.
         /// </summary>

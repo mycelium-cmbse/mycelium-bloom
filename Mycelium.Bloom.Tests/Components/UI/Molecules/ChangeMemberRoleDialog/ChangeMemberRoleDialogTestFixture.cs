@@ -54,7 +54,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.ChangeMemberRoleDialog
             this.viewModel.SetupProperty(model => model.Role, OrganizationMembershipRole.Member);
             this.viewModel.SetupGet(model => model.OrganizationName).Returns("Orbital Systems");
             this.viewModel.SetupGet(model => model.CanSubmit).Returns(true);
-            this.viewModel.SetupGet(model => model.Subject).Returns(new MemberRowViewModel(user, organization.Id, new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero), true));
+            this.viewModel.SetupGet(model => model.Subject).Returns(new MemberRowViewModel(user, organization.Id, new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero), new MemberRights(true)));
             this.viewModel.SetupGet(model => model.SubmitCommand).Returns(ReactiveCommand.Create(() => { this.saved++; }));
         }
 

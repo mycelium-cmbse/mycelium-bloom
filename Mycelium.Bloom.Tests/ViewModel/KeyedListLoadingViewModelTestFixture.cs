@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.Tests.ViewModel
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reactive.Linq;
     using System.Reactive.Threading.Tasks;
     using System.Threading;
     using System.Threading.Tasks;
@@ -23,6 +24,9 @@ namespace Mycelium.Bloom.Tests.ViewModel
     using Moq;
 
     using Mycelium.Bloom.Core;
+    using Mycelium.Bloom.ViewModel;
+
+    using ReactiveUI;
 
     [TestFixture]
     public sealed class KeyedListLoadingViewModelTestFixture
@@ -109,6 +113,27 @@ namespace Mycelium.Bloom.Tests.ViewModel
                 Assert.That(viewModel.IsBusy, Is.False);
                 Assert.That(viewModel.Rows.Select(row => row.Name), Is.EqualTo(FreshNames));
             }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyARowDialogClosesAndReloadsOnlyWhenItsRowIsGone(bool isGone)
+        {
+            var loads = 0;
+            var closes = 0;
+            var dialog = new Mock<IFormDialogViewModel<Widget, int>>();
+            dialog.SetupGet(model => model.Results).Returns(Observable.Never<int>());
+            dialog.SetupGet(model => model.DialogError).Returns(isGone ? Error.NotFound(ErrorCodes.NotFound, "Gone.") : Error.Conflict(ErrorCodes.Conflict, "Refused."));
+            dialog.SetupGet(model => model.CloseCommand).Returns(ReactiveCommand.Create(() => { closes++; }));
+            using var viewModel = new TestKeyedListLoadingViewModel(this.logger.Object, _ =>
+            {
+                loads++;
+                return Task.FromResult(Loaded(new Widget(1, "first")));
+            });
+
+            viewModel.AttachRow(() => dialog.Object);
+
+            Assert.That((closes, loads), Is.EqualTo(isGone ? (1, 2) : (0, 1)));
         }
 
         [Test]

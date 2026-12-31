@@ -25,7 +25,7 @@
     }
     else
     {
-        <BbInputGroup>
+        <BbInputGroup Class="@(this.ReadOnly ? "mb-read-only-field" : null)">
             <BbInputGroupInput Id="@(this.FieldId)"
                                Value="@(this.Value)"
                                ValueChanged="this.ValueChanged"
@@ -34,8 +34,13 @@
                                Disabled="@(this.Disabled)"
                                Required="@(this.Required)"
                                AriaInvalid="@(this.HasError)"
-                               AriaDescribedBy="@(this.DescribedBy)" />
+                               AriaDescribedBy="@(this.DescribedBy)"
+                               readonly="@(this.ReadOnly)" />
         </BbInputGroup>
+    }
+    @if (this.HasHelpText)
+    {
+        <BbFieldDescription AdditionalAttributes="@(this.HelpTextId.AsIdAttributes())">@(this.HelpText)</BbFieldDescription>
     }
     @if (this.HasError)
     {

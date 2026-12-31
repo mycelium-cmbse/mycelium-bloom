@@ -7,11 +7,12 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@inherits BloomReactiveComponentBase<IChangeMemberRoleDialogViewModel>
+@inherits DialogViewBase<IChangeMemberRoleDialogViewModel>
 
 <FormDialog ViewModel="this.ViewModel"
             Title="@($"Change role · {this.ViewModel.Subject?.User.UserName}")"
             SubmitText="Save changes"
+            FocusReturnTarget="@(this.FocusReturnTarget)"
             Class="@(this.Class)"
             AdditionalAttributes="this.AdditionalAttributes">
     <Description>Organization-level role in @(this.ViewModel.OrganizationName)</Description>

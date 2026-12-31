@@ -1,0 +1,22 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="RemoveMemberDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits DialogViewBase<IRemoveMemberDialogViewModel>
+
+<ConfirmFormDialog ViewModel="this.ViewModel"
+                   Title="@($"Remove {this.ViewModel.Subject?.User.UserName} from {this.ViewModel.OrganizationName}?")"
+                   Description="@(this.ViewModel.Subject?.IdentityText)"
+                   ConfirmText="Remove member"
+                   Variant="ConfirmDialogVariant.Danger"
+                   FocusReturnTarget="@(this.FocusReturnTarget)"
+                   Class="@(this.Class)"
+                   AdditionalAttributes="this.AdditionalAttributes">
+    <p class="mb-dialog-text">@($"{this.ViewModel.Subject?.User.UserName} will lose access to {this.ViewModel.OrganizationName} and to the projects they reached through it.")</p>
+    <p class="mb-dialog-note">Their account keeps existing, and their commits, comments and Ownership references are preserved. You can invite them again later.</p>
+</ConfirmFormDialog>

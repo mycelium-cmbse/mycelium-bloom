@@ -7,7 +7,7 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@inherits BloomReactiveComponentBase<IArchiveProjectDialogViewModel>
+@inherits DialogViewBase<IArchiveProjectDialogViewModel>
 
 <ConfirmFormDialog ViewModel="this.ViewModel"
                    Title="@($"Archive {this.ViewModel.Subject?.Name}?")"
@@ -18,6 +18,6 @@
     <p class="mb-archive-project-dialog__note">
         Lifecycle: @(this.ViewModel.Subject?.Lifecycle.Humanize()) <span aria-hidden="true">→</span><span class="sr-only"> to </span> Archived
     </p>
-    <p class="mb-archive-project-dialog__text">The project becomes read-only for every role and leaves the active project lists.</p>
+    <p class="mb-dialog-text">The project becomes read-only for every role and leaves the active project lists.</p>
     <p class="mb-archive-project-dialog__note">Nothing is deleted. A Project Administrator can reopen it later from the project settings.</p>
 </ConfirmFormDialog>

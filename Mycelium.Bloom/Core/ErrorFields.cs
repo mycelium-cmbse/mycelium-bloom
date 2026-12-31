@@ -16,7 +16,7 @@ namespace Mycelium.Bloom.Core
     public static class ErrorFields
     {
         /// <summary>
-        /// The field that holds the name of an organization or of a project.
+        /// The field that holds the name of an organization, of a project or of a person.
         /// </summary>
         public const string Name = "name";
 
@@ -24,5 +24,10 @@ namespace Mycelium.Bloom.Core
         /// The field that holds the email address or the username of a person.
         /// </summary>
         public const string Identity = "identity";
+
+        /// <summary>
+        /// The field that holds the email address of an account.
+        /// </summary>
+        public const string Email = "email";
     }
 }

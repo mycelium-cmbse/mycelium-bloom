@@ -26,7 +26,9 @@ namespace Mycelium.Bloom.Model
     /// audit.</param>
     /// <param name="CanChangeMemberRoles">A value indicating whether the account may assign and revoke the Organization
     /// Administrator and Organization Member roles (SSS-OA-ROLE-TBX).</param>
-    public sealed record OrganizationCapabilities(bool CanEditSettings, bool CanCreateProject = false, bool CanViewMembers = false, bool CanInviteMembers = false, bool CanViewOutsideCollaborators = false, bool CanChangeMemberRoles = false)
+    /// <param name="CanManageMembers">A value indicating whether the account may create, update, deactivate and delete the
+    /// accounts of the members (SSS-OA-USR-N35) and remove a member from the organization.</param>
+    public sealed record OrganizationCapabilities(bool CanEditSettings, bool CanCreateProject = false, bool CanViewMembers = false, bool CanInviteMembers = false, bool CanViewOutsideCollaborators = false, bool CanChangeMemberRoles = false, bool CanManageMembers = false)
     {
         /// <summary>
         /// Tells whether the account may open a page of the organization. A page that the account may not open looks the

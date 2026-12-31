@@ -26,7 +26,17 @@ namespace Mycelium.Bloom.Core.Organization
         /// <returns><see langword="true" /> when the text has the form of an email address or of a username.</returns>
         public static bool IsEmailOrUsername(string text)
         {
-            return text is not null && (EmailPattern().IsMatch(text) || UsernamePattern().IsMatch(text));
+            return IsEmail(text) || (text is not null && UsernamePattern().IsMatch(text));
+        }
+
+        /// <summary>
+        /// Tells whether a text has the form of an email address: one at sign, a local part and a domain with a dot, no space.
+        /// </summary>
+        /// <param name="text">The trimmed text.</param>
+        /// <returns><see langword="true" /> when the text has the form of an email address.</returns>
+        public static bool IsEmail(string text)
+        {
+            return text is not null && EmailPattern().IsMatch(text);
         }
 
         /// <summary>

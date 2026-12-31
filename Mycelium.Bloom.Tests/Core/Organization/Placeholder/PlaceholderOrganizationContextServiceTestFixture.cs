@@ -67,6 +67,7 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
                 Assert.That(result.Value.Capabilities.CanViewMembers, Is.True);
                 Assert.That(result.Value.Capabilities.CanInviteMembers, Is.EqualTo(canEditSettings));
                 Assert.That(result.Value.Capabilities.CanViewOutsideCollaborators, Is.EqualTo(canEditSettings));
+                Assert.That(result.Value.Capabilities.CanManageMembers, Is.EqualTo(canEditSettings));
             }
         }
 

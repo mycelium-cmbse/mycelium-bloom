@@ -1,0 +1,32 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="EditAccountDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits DialogViewBase<IEditAccountDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="Edit account"
+            SubmitText="Save changes"
+            FocusReturnTarget="@(this.FocusReturnTarget)"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>Update the display name of this account.</Description>
+    <ChildContent>
+        <FormTextField Label="Full name"
+                       Value="@(this.ViewModel.Name)"
+                       ValueChanged="@(value => this.ViewModel.Name = value)"
+                       Error="@(this.ViewModel.NameError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <FormTextField Label="Email address"
+                       Value="@(this.ViewModel.Subject?.User.Email)"
+                       HelpText="The email identifies the account and cannot be changed."
+                       ReadOnly="true" />
+    </ChildContent>
+</FormDialog>

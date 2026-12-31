@@ -16,19 +16,23 @@ namespace Mycelium.Bloom.Tests.Core.Organization
     [TestFixture]
     public sealed class IdentityValidatorTestFixture
     {
-        [TestCase("new.person@example.org", true)]
-        [TestCase("l.moreau", true)]
-        [TestCase("ab", true)]
-        [TestCase("a", false)]
-        [TestCase("a@b", false)]
-        [TestCase("a@b@example.org", false)]
-        [TestCase("new person@example.org", false)]
-        [TestCase("l moreau", false)]
-        [TestCase("", false)]
-        [TestCase(null, false)]
-        public void VerifyOnlyAnEmailAddressOrAUsernameIsAccepted(string text, bool expected)
+        [TestCase("new.person@example.org", true, true)]
+        [TestCase("l.moreau", false, true)]
+        [TestCase("ab", false, true)]
+        [TestCase("a", false, false)]
+        [TestCase("a@b", false, false)]
+        [TestCase("a@b@example.org", false, false)]
+        [TestCase("new person@example.org", false, false)]
+        [TestCase("l moreau", false, false)]
+        [TestCase("", false, false)]
+        [TestCase(null, false, false)]
+        public void VerifyAnEmailAddressAndAUsernameAreToldApart(string text, bool isEmail, bool isEmailOrUsername)
         {
-            Assert.That(IdentityValidator.IsEmailOrUsername(text), Is.EqualTo(expected));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(IdentityValidator.IsEmail(text), Is.EqualTo(isEmail));
+                Assert.That(IdentityValidator.IsEmailOrUsername(text), Is.EqualTo(isEmailOrUsername));
+            }
         }
     }
 }

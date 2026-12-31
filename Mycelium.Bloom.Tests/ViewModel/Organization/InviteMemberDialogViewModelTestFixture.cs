@@ -87,6 +87,24 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         }
 
         [Test]
+        public async Task VerifyOpeningAgainShowsNoErrorOfAnIdentityLeftEmpty()
+        {
+            using var viewModel = this.CreateViewModel();
+            await viewModel.OpenCommand.Execute().ToTask();
+            viewModel.Identity = "l";
+            viewModel.Identity = string.Empty;
+            var beforeClosing = viewModel.IdentityError;
+            await viewModel.CloseCommand.Execute().ToTask();
+            await viewModel.OpenCommand.Execute().ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(beforeClosing, Is.Not.Null);
+                Assert.That(viewModel.IdentityError, Is.Null);
+            }
+        }
+
+        [Test]
         public async Task VerifySendingPublishesTheInvitationAndCloses()
         {
             var expectedRequest = new InviteMemberRequest("new.person@example.org", "Welcome");

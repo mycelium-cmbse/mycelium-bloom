@@ -55,7 +55,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.logger = new Mock<ILogger<ChangeMemberRoleDialogViewModel>>();
             this.now = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
             var user = MemberTestData.CreateMember(this.organization, "Hanna Weber", OrganizationMembershipRole.Member, ActivationStatus.Active, this.now.UtcDateTime, null);
-            this.row = new MemberRowViewModel(user, this.organization.Id, this.now, true);
+            this.row = new MemberRowViewModel(user, this.organization.Id, this.now, new MemberRights(true));
         }
 
         [Test]
@@ -90,7 +90,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             var owner = MemberTestData.CreateMember(this.organization, "Elena Rossi", OrganizationMembershipRole.Owner, ActivationStatus.Active, this.now.UtcDateTime, null);
 
             using var viewModel = this.CreateViewModel();
-            await viewModel.OpenCommand.Execute(new MemberRowViewModel(owner, this.organization.Id, this.now, true)).ToTask();
+            await viewModel.OpenCommand.Execute(new MemberRowViewModel(owner, this.organization.Id, this.now, new MemberRights(true))).ToTask();
             viewModel.Role = OrganizationMembershipRole.Member;
 
             Assert.That(viewModel.CanSubmit, Is.False);

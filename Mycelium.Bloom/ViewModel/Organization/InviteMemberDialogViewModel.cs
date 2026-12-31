@@ -61,11 +61,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private readonly ObservableAsPropertyHelper<Error?> identityError;
 
         /// <summary>
-        /// A value indicating whether the person has typed in the identity field since the dialog opened.
-        /// </summary>
-        private bool identityTouched;
-
-        /// <summary>
         /// Initializes a new instance of the <see cref="InviteMemberDialogViewModel" /> class and reads the lifetime of an
         /// invitation from the organization settings.
         /// </summary>
@@ -86,7 +81,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.logger = logger;
             this.organizationId = context.Organization.Id;
             var typed = this.WhenAnyValue(viewModel => viewModel.Identity);
-            this.identityError = this.FieldError(ErrorFields.Identity, typed).CombineLatest(typed, (refusal, identity) => refusal ?? this.CheckIdentity(identity)).ToProperty(this, viewModel => viewModel.IdentityError, scheduler: ImmediateSequencer.Instance);
+            this.identityError = this.TypedFieldError(ErrorFields.Identity, typed, CheckIdentity).ToProperty(this, viewModel => viewModel.IdentityError, scheduler: ImmediateSequencer.Instance);
             this.invitationLifetimeDays = Observable.FromAsync(this.ReadLifetimeDaysAsync).ToProperty(this, viewModel => viewModel.InvitationLifetimeDays, scheduler: ImmediateSequencer.Instance);
             this.OpenCommand = this.CreateOpenCommand();
             this.Disposables.AddRange([this.identityError, this.invitationLifetimeDays]);
@@ -138,11 +133,10 @@ namespace Mycelium.Bloom.ViewModel.Organization
         }
 
         /// <summary>
-        /// Clears the identity and the message of the previous opening, so that no check shows before the person types.
+        /// Clears the identity and the message of the previous opening.
         /// </summary>
         protected override void Reset()
         {
-            this.identityTouched = false;
             this.Identity = string.Empty;
             this.Message = string.Empty;
         }
@@ -162,21 +156,18 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private partial void LogSettingsError(string code);
 
         /// <summary>
-        /// Tells why the identity typed is not valid, once the person has started typing.
+        /// Tells why a trimmed identity is not valid.
         /// </summary>
-        /// <param name="identity">The identity typed.</param>
-        /// <returns>The error of the identity, or <see langword="null" /> while it is valid or untouched.</returns>
-        private Error? CheckIdentity(string identity)
+        /// <param name="identity">The trimmed identity.</param>
+        /// <returns>The error of the identity, or <see langword="null" /> when it is valid.</returns>
+        private static Error? CheckIdentity(string identity)
         {
-            var trimmed = identity.Trim();
-            this.identityTouched |= identity.Length > 0;
-
-            if (!this.identityTouched || IdentityValidator.IsEmailOrUsername(trimmed))
+            if (IdentityValidator.IsEmailOrUsername(identity))
             {
                 return null;
             }
 
-            return trimmed.Length == 0 ? InvitationErrors.IdentityMissing : InvitationErrors.IdentityInvalid;
+            return identity.Length == 0 ? InvitationErrors.IdentityMissing : InvitationErrors.IdentityInvalid;
         }
 
         /// <summary>
