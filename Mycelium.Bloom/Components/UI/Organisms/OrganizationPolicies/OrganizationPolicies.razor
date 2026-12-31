@@ -1,0 +1,33 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="OrganizationPolicies.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@using System.Reactive.Linq
+
+@inherits BloomReactiveComponentBase<IOrganizationPoliciesViewModel>
+
+<SettingsCard TitleId="organization-policies-title"
+              Title="Policies"
+              Errors="@(this.ViewModel.Errors)"
+              Class="@(this.Class)"
+              AdditionalAttributes="this.AdditionalAttributes">
+    <div class="mb-organization-policies__row">
+        <div class="mb-organization-policies__text">
+            <label class="mb-organization-policies__title" for="policy-members-create-projects">Members can create projects</label>
+            <p id="policy-members-create-projects-description" class="mb-organization-policies__description">
+                Allow Organization Members to create new projects in this organization.
+            </p>
+        </div>
+
+        <BbSwitch Id="policy-members-create-projects"
+                  Checked="@(this.ViewModel.MembersCanCreateProjects)"
+                  CheckedChanged="@(async (bool enabled) => await this.ViewModel.ChangeMembersCanCreateProjectsCommand.Execute(enabled))"
+                  AriaDescribedBy="policy-members-create-projects-description"
+                  aria-disabled="@(this.ViewModel.IsBusy ? "true" : null)" />
+    </div>
+</SettingsCard>

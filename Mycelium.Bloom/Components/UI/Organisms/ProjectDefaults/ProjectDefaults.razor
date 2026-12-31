@@ -1,0 +1,51 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="ProjectDefaults.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IProjectDefaultsViewModel>
+
+<SettingsCard TitleId="project-defaults-title"
+              Title="Project defaults"
+              Description="Applied to the projects created from now on. Existing projects do not change."
+              Errors="@(this.ViewModel.Errors)"
+              Class="@(this.Class)"
+              AdditionalAttributes="this.AdditionalAttributes">
+    <div class="mb-project-defaults__fields">
+        <BbField>
+            <BbFieldLabel For="project-defaults-deletion-policy">Deletion policy</BbFieldLabel>
+            <BbSelect TValue="ProjectDeletionPolicy"
+                      Id="project-defaults-deletion-policy"
+                      Value="@(this.ViewModel.DeletionPolicy)"
+                      ValueChanged="@(value => this.ViewModel.DeletionPolicy = value)"
+                      Options="DeletionPolicyOptions"
+                      Disabled="@(this.ViewModel.IsBusy)"
+                      role="group"
+                      aria-label="Deletion policy" />
+        </BbField>
+    </div>
+
+    <div class="mb-project-defaults__branching">
+        <BbSwitch Id="project-defaults-branching"
+                  Checked="@(this.ViewModel.BranchingEnabled)"
+                  CheckedChanged="@(value => this.ViewModel.BranchingEnabled = value)"
+                  Disabled="@(this.ViewModel.IsBusy)"
+                  Size="BlazorBlueprint.Components.SwitchSize.Small" />
+        <label class="mb-project-defaults__branching-label" for="project-defaults-branching">
+            Branching on by default in new projects. A project administrator can still change it.
+        </label>
+    </div>
+
+    <div @ref="this.actions" class="mb-project-defaults__actions" role="group" aria-label="Project defaults actions" tabindex="-1">
+        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" Disabled="@(!this.ViewModel.CanCancel)" OnClick="this.HandleCancelClickedAsync">
+            Cancel
+        </BbButton>
+        <BbButton Loading="@(this.ViewModel.IsBusy)" Disabled="@(!this.ViewModel.CanSave)" OnClick="this.HandleSaveClickedAsync">
+            Save changes
+        </BbButton>
+    </div>
+</SettingsCard>

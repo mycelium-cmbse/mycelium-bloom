@@ -1,0 +1,29 @@
+.mb-organization-settings-view,
+.mb-organization-settings-view__loading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-14);
+    min-width: 0;
+}
+
+.mb-organization-settings-view__loading ::deep .mb-organization-settings-view__policies-skeleton {
+    width: 100%;
+    height: calc(3 * var(--spacing-48));
+}
+
+.mb-organization-settings-view__loading ::deep .mb-organization-settings-view__defaults-skeleton {
+    width: 100%;
+    height: calc(2 * var(--spacing-80) + var(--spacing-30));
+}
+
+.mb-organization-settings-view__error {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-16);
+    color: var(--foreground);
+    font: var(--typography-typography-body-md), sans-serif;
+}
+
+.mb-organization-settings-view__error p {
+    margin: 0;
+}

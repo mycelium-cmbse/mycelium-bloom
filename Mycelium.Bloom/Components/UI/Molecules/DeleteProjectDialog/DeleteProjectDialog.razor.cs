@@ -13,6 +13,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.DeleteProjectDialog
 
     using Microsoft.AspNetCore.Components;
 
+    using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Model;
 
     /// <summary>
@@ -59,7 +60,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.DeleteProjectDialog
         {
             var rule = impact.IsBlocked ? "Remove those usages before deleting it." : "The using projects keep working without the deleted elements.";
 
-            return $"Used by {impact.UsingProjects.Humanize("and")}. Organization deletion policy: {impact.Policy.Humanize()}. {rule}";
+            return $"Used by {impact.UsingProjects.Humanize("and")}. Organization deletion policy: {impact.Policy.Label}. {rule}";
         }
 
         /// <summary>

@@ -1,0 +1,35 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="OrganizationSettingsView.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<IOrganizationSettingsViewModel>
+
+<div class="@(this.BuildRootCssClass("mb-organization-settings-view"))" @attributes="this.AdditionalAttributes">
+    <h1 class="mb-page-title">Settings</h1>
+
+    @if (this.ViewModel.Errors.Count > 0)
+    {
+        <div class="mb-organization-settings-view__error">
+            <p role="alert">@(this.ViewModel.Errors[0].Description)</p>
+            <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" OnClick="this.HandleRetryClickedAsync">Try again</BbButton>
+        </div>
+    }
+    else if (this.ViewModel.IsBusy)
+    {
+        <div class="mb-organization-settings-view__loading" role="status" aria-live="polite" aria-busy="true">
+            <BbSkeleton Class="mb-organization-settings-view__policies-skeleton" />
+            <BbSkeleton Class="mb-organization-settings-view__defaults-skeleton" />
+            <span class="sr-only">Loading</span>
+        </div>
+    }
+    else
+    {
+        <OrganizationPolicies ViewModel="this.ViewModel.Policies" />
+        <ProjectDefaults ViewModel="this.ViewModel.ProjectDefaults" />
+    }
+</div>

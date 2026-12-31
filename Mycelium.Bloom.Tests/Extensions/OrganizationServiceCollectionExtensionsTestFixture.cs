@@ -74,6 +74,11 @@ namespace Mycelium.Bloom.Tests.Extensions
             using var otherProjects = createProjects();
             using var members = projectsScope.ServiceProvider.GetRequiredService<Func<IMembersViewModel>>()();
             using var invitations = projectsScope.ServiceProvider.GetRequiredService<Func<IPendingInvitationsViewModel>>()();
+            using var settings = projectsScope.ServiceProvider.GetRequiredService<Func<IOrganizationSettingsViewModel>>()();
+            var cards = projectsScope.ServiceProvider.GetRequiredService<SettingsSectionFactories>();
+            var saved = new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, true, TimeSpan.FromDays(7));
+            using var policies = cards.Policies(saved);
+            using var projectDefaults = cards.ProjectDefaults(saved);
 
             using (Assert.EnterMultipleScope())
             {
@@ -91,6 +96,10 @@ namespace Mycelium.Bloom.Tests.Extensions
                 Assert.That(members, Is.TypeOf<MembersViewModel>());
                 Assert.That(provider.GetRequiredService<IOrganizationInvitationService>(), Is.TypeOf<PlaceholderOrganizationInvitationService>());
                 Assert.That(invitations, Is.TypeOf<PendingInvitationsViewModel>());
+                Assert.That(provider.GetRequiredService<IOrganizationSettingsService>(), Is.TypeOf<PlaceholderOrganizationSettingsService>());
+                Assert.That(settings, Is.TypeOf<OrganizationSettingsViewModel>());
+                Assert.That(policies, Is.TypeOf<OrganizationPoliciesViewModel>());
+                Assert.That(projectDefaults, Is.TypeOf<ProjectDefaultsViewModel>());
                 Assert.That(otherProjects, Is.Not.SameAs(projects));
                 Assert.That(options.PlaceholderRole, Is.EqualTo(OrganizationMembershipRole.Administrator));
             }

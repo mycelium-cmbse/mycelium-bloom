@@ -9,8 +9,8 @@
 
 @page "/organizations/{Slug}/settings"
 @layout OrganizationLayout
-@inherits OrganizationPageBase
+@inherits OrganizationViewModelPageBase<IOrganizationSettingsViewModel>
 
 <PageTitle>Settings | Mycelium Bloom</PageTitle>
 
-<h1 class="mb-page-title">Settings</h1>
+<OrganizationSettingsView ViewModel="this.ViewModel" />

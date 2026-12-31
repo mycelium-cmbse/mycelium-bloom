@@ -49,21 +49,22 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             Assert.That(result.Value, Is.EqualTo(this.mockedData.CurrentUser));
         }
 
-        [TestCase(OrganizationMembershipRole.Administrator, true)]
-        [TestCase(OrganizationMembershipRole.Member, false)]
-        public async Task VerifyOrganizationContextFollowsThePlaceholderRole(OrganizationMembershipRole role, bool canEditSettings)
+        [TestCase(OrganizationMembershipRole.Administrator, "payload-lab", true, true)]
+        [TestCase(OrganizationMembershipRole.Member, "orbital-systems", false, true)]
+        [TestCase(OrganizationMembershipRole.Member, "payload-lab", false, false)]
+        public async Task VerifyOrganizationContextFollowsThePlaceholderRole(OrganizationMembershipRole role, string slug, bool canEditSettings, bool canCreateProject)
         {
-            var expected = this.mockedData.Organizations["orbital-systems"];
+            var expected = this.mockedData.Organizations[slug];
             this.options.PlaceholderRole = role;
 
-            var result = await this.service.GetOrganizationContextAsync("orbital-systems", CancellationToken.None);
+            var result = await this.service.GetOrganizationContextAsync(slug, CancellationToken.None);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.Value.Account, Is.EqualTo(this.mockedData.CurrentUser));
                 Assert.That(result.Value.Organization, Is.EqualTo(expected));
                 Assert.That(result.Value.Capabilities.CanEditSettings, Is.EqualTo(canEditSettings));
-                Assert.That(result.Value.Capabilities.CanCreateProject, Is.EqualTo(canEditSettings));
+                Assert.That(result.Value.Capabilities.CanCreateProject, Is.EqualTo(canCreateProject));
                 Assert.That(result.Value.Capabilities.CanViewMembers, Is.True);
                 Assert.That(result.Value.Capabilities.CanInviteMembers, Is.EqualTo(canEditSettings));
                 Assert.That(result.Value.Capabilities.CanViewOutsideCollaborators, Is.EqualTo(canEditSettings));

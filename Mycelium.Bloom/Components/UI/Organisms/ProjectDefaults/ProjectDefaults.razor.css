@@ -1,0 +1,22 @@
+.mb-project-defaults__fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--spacing-16);
+}
+
+.mb-project-defaults__branching {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-12);
+}
+
+.mb-project-defaults__branching-label {
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-sm), sans-serif;
+}
+
+.mb-project-defaults__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-8);
+}
