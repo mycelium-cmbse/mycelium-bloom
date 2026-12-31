@@ -9,19 +9,31 @@
 
 @inherits BloomReactiveComponentBase<IMembersViewModel>
 
-<div class="@(this.BuildRootCssClass("mb-members-view"))" @attributes="this.AdditionalAttributes">
+<div class="@(this.BuildRootCssClass("mb-members-view"))" tabindex="-1" @ref="this.focusReturnTarget" @attributes="this.AdditionalAttributes">
     <header class="mb-members-view__header">
         <h1 class="mb-page-title">Members</h1>
 
-        @if (this.ViewModel.CanInviteMembers)
-        {
-            <BbButton Class="mb-members-view__new" OnClick="this.HandleInviteClickedAsync">
-                <Icon>
-                    <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
-                </Icon>
-                <ChildContent>Invite member</ChildContent>
-            </BbButton>
-        }
+        <div class="mb-members-view__actions">
+            @if (this.ViewModel.CanManageMembers)
+            {
+                <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" Class="mb-members-view__new" OnClick="this.HandleCreateAccountClickedAsync">
+                    <Icon>
+                        <LucideIcon Name="user-plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                    </Icon>
+                    <ChildContent>Create account</ChildContent>
+                </BbButton>
+            }
+
+            @if (this.ViewModel.CanInviteMembers)
+            {
+                <BbButton Class="mb-members-view__new" OnClick="this.HandleInviteClickedAsync">
+                    <Icon>
+                        <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                    </Icon>
+                    <ChildContent>Invite member</ChildContent>
+                </BbButton>
+            }
+        </div>
     </header>
 
     @if (this.ShowsToolbar)
@@ -156,12 +168,21 @@
 
     @if (this.ViewModel.ChangeRole is not null)
     {
-        <ChangeMemberRoleDialog ViewModel="this.ViewModel.ChangeRole" />
+        <ChangeMemberRoleDialog ViewModel="this.ViewModel.ChangeRole" FocusReturnTarget="this.focusReturnTarget" />
+    }
+
+    @if (this.ViewModel.CanManageMembers)
+    {
+        <MemberAccessDialog ViewModel="this.ViewModel.Access" FocusReturnTarget="this.focusReturnTarget" />
+        <RemoveMemberDialog ViewModel="this.ViewModel.Remove" FocusReturnTarget="this.focusReturnTarget" />
+        <DeleteAccountDialog ViewModel="this.ViewModel.DeleteAccount" FocusReturnTarget="this.focusReturnTarget" />
+        <CreateAccountDialog ViewModel="this.ViewModel.CreateAccount" FocusReturnTarget="this.focusReturnTarget" />
+        <EditAccountDialog ViewModel="this.ViewModel.EditAccount" FocusReturnTarget="this.focusReturnTarget" />
     }
 
     @if (this.ViewModel.Invitations is not null)
     {
-        <InviteMemberDialog ViewModel="this.ViewModel.Invitations.Invite" />
+        <InviteMemberDialog ViewModel="this.ViewModel.Invitations.Invite" FocusReturnTarget="this.focusReturnTarget" />
     }
 
     <Clipboard @ref="this.clipboard" />

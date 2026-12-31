@@ -14,8 +14,8 @@ namespace Mycelium.Bloom.Components.UI.Molecules.FormTextField
     using Microsoft.AspNetCore.Components;
 
     /// <summary>
-    /// Shows a labelled text input of a form dialog, on one line or on several, with the error of its field read from the
-    /// ViewModel and announced to assistive technologies.
+    /// Shows a labelled text input of a form dialog, on one line or on several, with its help text and the error of its field
+    /// read from the ViewModel, both announced to assistive technologies.
     /// </summary>
     public sealed partial class FormTextField
     {
@@ -42,6 +42,12 @@ namespace Mycelium.Bloom.Components.UI.Molecules.FormTextField
         /// </summary>
         [Parameter]
         public int Rows { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the input on one line can be read and copied but not changed.
+        /// </summary>
+        [Parameter]
+        public bool ReadOnly { get; set; }
 
         /// <summary>
         /// Gets or sets the error of the field, or <see langword="null" /> when it has none.

@@ -9,3 +9,22 @@
 .mb-page-title:focus {
     outline: none;
 }
+
+.mb-dialog-text,
+.mb-dialog-note {
+    margin: 0;
+}
+
+.mb-dialog-text {
+    color: var(--foreground);
+    font: var(--typography-typography-body-sm), sans-serif;
+}
+
+.mb-dialog-note {
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-xs), sans-serif;
+}
+
+.mb-read-only-field {
+    background: var(--muted);
+}

@@ -22,12 +22,14 @@
                Confirmed="this.SubmitAsync"
                Class="@(this.Class)"
                AdditionalAttributes="this.AdditionalAttributes">
-    @(this.ChildContent)
+    <div class="mb-confirm-form-dialog__content">
+        @(this.ChildContent)
 
-    @if (this.ViewModel.DialogError is { } dialogError)
-    {
-        <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
-            <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
-        </BbAlert>
-    }
+        @if (this.ViewModel.DialogError is { } dialogError)
+        {
+            <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+                <BbAlertDescription>@(dialogError.Description)</BbAlertDescription>
+            </BbAlert>
+        }
+    </div>
 </ConfirmDialog>

@@ -9,7 +9,13 @@
 
 namespace Mycelium.Bloom.ViewModel
 {
+    using System.Reactive.Linq;
+
     using DynamicData;
+
+    using ErrorOr;
+
+    using ReactiveUI;
 
     /// <summary>
     /// Loads a list whose rows have a key, and updates one row in place after an action: it replaces or removes a row by its
@@ -106,6 +112,26 @@ namespace Mycelium.Bloom.ViewModel
         }
 
         /// <summary>
+        /// Creates a dialog that acts on a row, as <see cref="AttachDialog{TDialog, TResult}" /> does. When the service answers
+        /// that the row no longer exists, because it changed elsewhere, the dialog closes and the list loads again so that the
+        /// row leaves.
+        /// </summary>
+        /// <typeparam name="TDialog">The type of the dialog.</typeparam>
+        /// <typeparam name="TResult">The type of what the dialog returns.</typeparam>
+        /// <param name="create">Creates the dialog.</param>
+        /// <param name="onResult">Updates the list with a result of the dialog.</param>
+        /// <returns>The dialog.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null" />.</exception>
+        protected TDialog AttachRowDialog<TDialog, TResult>(Func<TDialog> create, Action<TResult> onResult)
+            where TDialog : IFormDialogViewModel<TRow, TResult>
+        {
+            var dialog = this.AttachDialog(create, onResult);
+            IFormDialogViewModel form = dialog;
+            this.Disposables.Add(form.WhenAnyValue(model => model.DialogError, model => model.IsBusy, (error, busy) => !busy && error is { Type: ErrorType.NotFound }).Where(gone => gone).Subscribe(_ => this.CloseAndReload(form)));
+            return dialog;
+        }
+
+        /// <summary>
         /// Finds the row that has the key, so that a derived list reads the current row without comparing keys itself.
         /// </summary>
         /// <param name="key">The key.</param>
@@ -113,6 +139,16 @@ namespace Mycelium.Bloom.ViewModel
         protected TRow FindRow(TKey key)
         {
             return this.Source.Items.FirstOrDefault(row => EqualityComparer<TKey>.Default.Equals(this.keySelector(row), key));
+        }
+
+        /// <summary>
+        /// Closes the dialog of a row that no longer exists and loads the list again.
+        /// </summary>
+        /// <param name="dialog">The dialog.</param>
+        private void CloseAndReload(IFormDialogViewModel dialog)
+        {
+            dialog.CloseCommand.Execute().Subscribe();
+            this.BeginLoad();
         }
     }
 }

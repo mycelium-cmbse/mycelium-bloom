@@ -181,7 +181,7 @@
 
     @if (this.ViewModel.NewProject is not null)
     {
-        <NewProjectDialog ViewModel="this.ViewModel.NewProject" />
+        <NewProjectDialog ViewModel="this.ViewModel.NewProject" FocusReturnTarget="this.focusReturnTarget" />
     }
 
     <ArchiveProjectDialog ViewModel="this.ViewModel.ArchiveProject" FocusReturnTarget="this.focusReturnTarget" />

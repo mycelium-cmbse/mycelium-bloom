@@ -21,13 +21,19 @@ namespace Mycelium.Bloom.Extensions
         extension(ActivationStatus status)
         {
             /// <summary>
+            /// Gets a value indicating whether the account is deactivated for the users (SSS-IA-USR-B6P), which a suspended and an
+            /// archived account both are.
+            /// </summary>
+            public bool IsDeactivated => status is ActivationStatus.Suspended or ActivationStatus.Archived;
+
+            /// <summary>
             /// Gets the label of the status of an account. An account is active or deactivated for the users
             /// (SSS-IA-USR-B6P), so a suspended or an archived account reads "Deactivated".
             /// </summary>
             /// <returns>The label to show.</returns>
             public string GetLabel()
             {
-                return status is ActivationStatus.Suspended or ActivationStatus.Archived ? "Deactivated" : status.Humanize();
+                return status.IsDeactivated ? "Deactivated" : status.Humanize();
             }
         }
     }

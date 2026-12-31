@@ -1,0 +1,38 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="DeleteAccountDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits DialogViewBase<IDeleteAccountDialogViewModel>
+
+<ConfirmFormDialog ViewModel="this.ViewModel"
+                   Title="@($"Delete {this.ViewModel.Subject?.User.UserName}'s account?")"
+                   Description="@(this.ViewModel.Subject?.IdentityText)"
+                   ConfirmText="Delete account"
+                   Variant="ConfirmDialogVariant.Danger"
+                   FocusReturnTarget="@(this.FocusReturnTarget)"
+                   Class="@(this.Class)"
+                   AdditionalAttributes="this.AdditionalAttributes">
+    <BbAlert Variant="BlazorBlueprint.Components.AlertVariant.Danger">
+        <Icon>
+            <LucideIcon Name="triangle-alert" Size="16" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+        </Icon>
+        <ChildContent>
+            <BbAlertTitle>This cannot be undone</BbAlertTitle>
+            <BbAlertDescription>@($"{this.ViewModel.Subject?.User.UserName} will not be able to sign in again, and the account cannot be recovered from the Members list.")</BbAlertDescription>
+        </ChildContent>
+    </BbAlert>
+
+    <p class="mb-dialog-text">@($"{this.ViewModel.Subject?.User.UserName} will lose all access to {this.ViewModel.OrganizationName} and its projects.")</p>
+    <p class="mb-dialog-note">Their commits, comments and Ownership references are preserved. To keep the option to come back, deactivate the account instead.</p>
+
+    <FormTextField Label="Type the email address to confirm"
+                   Value="@(this.ViewModel.TypedEmail)"
+                   ValueChanged="@(value => this.ViewModel.TypedEmail = value)"
+                   Placeholder="@(this.ViewModel.Subject?.User.Email)"
+                   Disabled="@(this.ViewModel.IsBusy)" />
+</ConfirmFormDialog>

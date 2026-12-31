@@ -88,7 +88,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
             }
 
             var isAdministrator = this.options.Value.PlaceholderRole == OrganizationMembershipRole.Administrator;
-            var capabilities = new OrganizationCapabilities(isAdministrator, isAdministrator, CanViewMembers: true, CanInviteMembers: isAdministrator, CanViewOutsideCollaborators: isAdministrator, CanChangeMemberRoles: isAdministrator);
+            var capabilities = new OrganizationCapabilities(isAdministrator, isAdministrator, CanViewMembers: true, CanInviteMembers: isAdministrator, CanViewOutsideCollaborators: isAdministrator, CanChangeMemberRoles: isAdministrator, CanManageMembers: isAdministrator);
 
             return new OrganizationContext(this.mockedDataService.CurrentUser, organization, capabilities);
         }

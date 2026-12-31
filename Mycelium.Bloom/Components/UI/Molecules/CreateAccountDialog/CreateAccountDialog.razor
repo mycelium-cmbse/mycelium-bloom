@@ -1,0 +1,36 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="CreateAccountDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits DialogViewBase<ICreateAccountDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="Create account"
+            SubmitText="Create account"
+            FocusReturnTarget="@(this.FocusReturnTarget)"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>The account is created in this organization and an activation email is sent.</Description>
+    <ChildContent>
+        <FormTextField Label="Full name"
+                       Value="@(this.ViewModel.Name)"
+                       ValueChanged="@(value => this.ViewModel.Name = value)"
+                       Placeholder="Marie Laurent"
+                       Error="@(this.ViewModel.NameError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <FormTextField Label="Email address"
+                       Value="@(this.ViewModel.Email)"
+                       ValueChanged="@(value => this.ViewModel.Email = value)"
+                       Placeholder="m.laurent@example.org"
+                       Error="@(this.ViewModel.EmailError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+    </ChildContent>
+</FormDialog>

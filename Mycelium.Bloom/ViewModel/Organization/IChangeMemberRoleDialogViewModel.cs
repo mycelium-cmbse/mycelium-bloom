@@ -15,13 +15,8 @@ namespace Mycelium.Bloom.ViewModel.Organization
     /// Describes the dialog that gives an Organization Administrator or an Organization Member the other organization role
     /// (SSS-OA-ROLE-TBX). It never acts on the Owner, whose ownership moves only by a transfer.
     /// </summary>
-    public interface IChangeMemberRoleDialogViewModel : IFormDialogViewModel<MemberRowViewModel, OrganizationMember>
+    public interface IChangeMemberRoleDialogViewModel : IMemberDialogViewModel<OrganizationMember>
     {
-        /// <summary>
-        /// Gets the name of the organization, in which the role holds.
-        /// </summary>
-        string OrganizationName { get; }
-
         /// <summary>
         /// Gets or sets the role to give.
         /// </summary>

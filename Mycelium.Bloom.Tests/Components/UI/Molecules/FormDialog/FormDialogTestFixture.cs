@@ -20,7 +20,9 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.FormDialog
 
     using ErrorOr;
 
+    using Microsoft.AspNetCore.Components;
     using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.Extensions.DependencyInjection;
 
     using Moq;
 
@@ -58,6 +60,27 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.FormDialog
         public async Task TearDown()
         {
             await this.context.DisposeAsync();
+        }
+
+        [Test]
+        public void VerifyTheFocusGoesBackOnceTheDialogCloses()
+        {
+            var focusManager = new Mock<IFocusManager>();
+            BlueprintTestSetup.Configure(this.context);
+            this.context.Services.AddSingleton(focusManager.Object);
+            var target = new ElementReference("target");
+
+            var component = this.context.Render<FormDialog>(parameters => parameters
+                .Add(dialog => dialog.ViewModel, this.viewModel.Object)
+                .Add(dialog => dialog.Title, "Rename")
+                .Add(dialog => dialog.SubmitText, "Save")
+                .Add(dialog => dialog.FocusReturnTarget, target));
+            focusManager.Verify(manager => manager.RestoreFocus(It.IsAny<ElementReference?>()), Times.Never);
+            this.viewModel.SetupGet(dialog => dialog.IsOpen).Returns(false);
+            component.Render();
+            component.Render();
+
+            focusManager.Verify(manager => manager.RestoreFocus(target), Times.Once);
         }
 
         [TestCase(false, true)]

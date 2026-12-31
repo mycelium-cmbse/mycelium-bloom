@@ -46,6 +46,11 @@ namespace Mycelium.Bloom.ViewModel
         private readonly HashSet<string> fields = new(StringComparer.Ordinal);
 
         /// <summary>
+        /// The fields in which the person has typed since the dialog opened, whose text is checked.
+        /// </summary>
+        private readonly HashSet<string> touchedFields = new(StringComparer.Ordinal);
+
+        /// <summary>
         /// Receives the failures and the refusals of the request.
         /// </summary>
         private readonly ILogger logger;
@@ -241,6 +246,23 @@ namespace Mycelium.Bloom.ViewModel
         }
 
         /// <summary>
+        /// Gets the first error of a text field: the refusal of the service, or the check of the text once the person has started
+        /// typing, so that a dialog that just opened shows no error.
+        /// </summary>
+        /// <param name="field">The name of the field, as written in the error metadata.</param>
+        /// <param name="typed">The changes of the text of the field.</param>
+        /// <param name="check">Gives the error of a trimmed text, or <see langword="null" /> when it is accepted.</param>
+        /// <returns>The first error of the field, or <see langword="null" />.</returns>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="field" /> is empty or white space.</exception>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null" />.</exception>
+        protected IObservable<Error?> TypedFieldError(string field, IObservable<string> typed, Func<string, Error?> check)
+        {
+            ArgumentNullException.ThrowIfNull(check);
+
+            return this.FieldError(field, typed).CombineLatest(typed, this.WhenAnyValue(viewModel => viewModel.IsOpen), (refusal, text, _) => refusal ?? this.CheckTyped(field, text, check));
+        }
+
+        /// <summary>
         /// Clears what the previous opening left in the inputs, before the dialog opens again. Nothing by default.
         /// </summary>
         protected virtual void Reset()
@@ -260,8 +282,26 @@ namespace Mycelium.Bloom.ViewModel
         protected void Open()
         {
             this.Errors = [];
+            this.touchedFields.Clear();
             this.Reset();
             this.IsOpen = true;
+        }
+
+        /// <summary>
+        /// Checks the text of a field, once the person has typed in it.
+        /// </summary>
+        /// <param name="field">The name of the field.</param>
+        /// <param name="text">The text of the field.</param>
+        /// <param name="check">Gives the error of a trimmed text.</param>
+        /// <returns>The error of the text, or <see langword="null" /> while it is accepted or untouched.</returns>
+        private Error? CheckTyped(string field, string text, Func<string, Error?> check)
+        {
+            if (text.Length > 0)
+            {
+                this.touchedFields.Add(field);
+            }
+
+            return this.touchedFields.Contains(field) ? check(text.Trim()) : null;
         }
 
         /// <summary>

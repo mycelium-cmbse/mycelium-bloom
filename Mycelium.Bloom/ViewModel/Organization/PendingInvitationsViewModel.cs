@@ -89,15 +89,14 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.timeProvider = timeProvider;
             this.logger = logger;
             this.Invite = this.AttachDialog<IInviteMemberDialogViewModel, InvitationSummary>(createInviteDialog, this.ShowInvited);
-            this.Cancel = this.AttachDialog<ICancelInvitationDialogViewModel, Guid>(createCancelDialog, this.RemoveRow);
+            this.Cancel = this.AttachRowDialog<ICancelInvitationDialogViewModel, Guid>(createCancelDialog, this.RemoveRow);
 
             this.ResendCommand = ReactiveCommand.CreateFromTask<InvitationRowViewModel>(this.ResendAsync, this.Cancel.WhenAnyValue(dialog => dialog.IsOpen, isOpen => !isOpen));
             this.AskCancelCommand = ReactiveCommand.CreateFromObservable<InvitationRowViewModel, RxVoid>(row => this.Cancel.OpenCommand.Execute(row), this.ResendCommand.IsExecuting.Select(resending => !resending));
             this.canAct = this.ResendCommand.CanExecute.CombineLatest(this.AskCancelCommand.CanExecute, (canResend, canCancel) => canResend && canCancel).ToProperty(this, viewModel => viewModel.CanAct, scheduler: ImmediateSequencer.Instance);
             var failures = this.ResendCommand.ThrownExceptions.Merge(this.AskCancelCommand.ThrownExceptions).Subscribe(this.LogActionFailure);
-            var cancelledGone = this.Cancel.WhenAnyValue(dialog => dialog.DialogError, dialog => dialog.IsBusy, (error, busy) => !busy && error is { Type: ErrorType.NotFound }).Where(gone => gone).Subscribe(_ => this.CloseAndReload());
 
-            this.Disposables.AddRange([this.ResendCommand, this.AskCancelCommand, this.canAct, failures, cancelledGone, this.disposal]);
+            this.Disposables.AddRange([this.ResendCommand, this.AskCancelCommand, this.canAct, failures, this.disposal]);
             this.BeginLoad();
         }
 
@@ -184,16 +183,6 @@ namespace Mycelium.Bloom.ViewModel.Organization
         private void ShowInvited(InvitationSummary invitation)
         {
             this.InsertLoadedRow(new InvitationRowViewModel(invitation, this.timeProvider.GetUtcNow()));
-        }
-
-        /// <summary>
-        /// Closes the confirmation of an invitation that is no longer pending, accepted or expired elsewhere, and loads the
-        /// list again so that its row leaves.
-        /// </summary>
-        private void CloseAndReload()
-        {
-            this.Cancel.CloseCommand.Execute().Subscribe();
-            this.BeginLoad();
         }
 
         /// <summary>

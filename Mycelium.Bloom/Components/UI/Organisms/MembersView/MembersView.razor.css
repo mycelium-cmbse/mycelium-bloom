@@ -5,6 +5,15 @@
     min-width: 0;
 }
 
+.mb-members-view:focus {
+    outline: none;
+}
+
+.mb-members-view__actions {
+    display: flex;
+    gap: var(--spacing-8);
+}
+
 .mb-members-view__header {
     display: flex;
     align-items: center;

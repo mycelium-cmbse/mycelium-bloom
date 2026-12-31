@@ -41,6 +41,25 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.FormTextField
             await this.context.DisposeAsync();
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyTheHelpTextDescribesTheInputAndAReadOnlyInputCannotBeTypedIn(bool readOnly)
+        {
+            var component = this.context.Render<FormTextField>(parameters => parameters
+                .Add(field => field.Id, "email")
+                .Add(field => field.Label, "Email address")
+                .Add(field => field.HelpText, readOnly ? "It cannot be changed." : string.Empty)
+                .Add(field => field.ReadOnly, readOnly));
+            var input = component.Find("input");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(input.HasAttribute("readonly"), Is.EqualTo(readOnly));
+                Assert.That(input.GetAttribute("aria-describedby"), Is.EqualTo(readOnly ? "email-help" : null));
+                Assert.That(component.FindAll("#email-help"), Has.Count.EqualTo(readOnly ? 1 : 0));
+            }
+        }
+
         [TestCase(0, false, "input")]
         [TestCase(3, true, "textarea")]
         public async Task VerifyTheFieldReportsItsValueAndShowsTheErrorThatNamesIt(int rows, bool hasError, string element)

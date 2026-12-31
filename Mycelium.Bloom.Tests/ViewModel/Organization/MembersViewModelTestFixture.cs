@@ -24,6 +24,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
     using Moq;
 
+    using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Extensions;
     using Mycelium.Bloom.Model;
@@ -43,6 +44,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         private static readonly string[] CopiedEmails = ["Jean.Dupont@example.org"];
 
         private static readonly string[] RowEntries = ["Copy email", "Change role…, Copy email", "Change role…, Copy email", "Copy email"];
+
+        private static readonly string[] ManagedRowEntries = ["Copy email, Edit account…", "Copy email, Edit account…, Deactivate, Remove from organization…, Delete account…", "Copy email, Edit account…, Reactivate, Remove from organization…, Delete account…", "Copy email"];
+
+        private static readonly string[] CreatedThenRenamed = ["Marie Laurent", "Jean Dupont", "Hanna Schmidt"];
 
         private DateTimeOffset now;
 
@@ -65,6 +70,28 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         private Mock<IChangeMemberRoleDialogViewModel> changeRole;
 
         private Subject<OrganizationMember> changed;
+
+        private Mock<IMemberAccessDialogViewModel> access;
+
+        private Mock<IRemoveMemberDialogViewModel> remove;
+
+        private Mock<IDeleteAccountDialogViewModel> deleteAccount;
+
+        private Mock<ICreateAccountDialogViewModel> createAccount;
+
+        private Mock<IEditAccountDialogViewModel> editAccount;
+
+        private Subject<User> updated;
+
+        private Subject<User> edited;
+
+        private Subject<User> created;
+
+        private Subject<Guid> removed;
+
+        private Subject<Guid> deleted;
+
+        private ReactiveCommand<MemberRowViewModel, RxVoid> open;
 
         private FakeTimeProvider timeProvider;
 
@@ -91,6 +118,26 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.changed = new Subject<OrganizationMember>();
             this.changeRole = new Mock<IChangeMemberRoleDialogViewModel>();
             this.changeRole.SetupGet(model => model.Results).Returns(this.changed);
+            this.updated = new Subject<User>();
+            this.edited = new Subject<User>();
+            this.deleted = new Subject<Guid>();
+            this.created = new Subject<User>();
+            this.removed = new Subject<Guid>();
+            this.open = ReactiveCommand.Create<MemberRowViewModel>(_ => { });
+            this.access = new Mock<IMemberAccessDialogViewModel>();
+            this.access.SetupGet(model => model.Results).Returns(this.updated);
+            this.access.SetupGet(model => model.OpenCommand).Returns(this.open);
+            this.editAccount = new Mock<IEditAccountDialogViewModel>();
+            this.editAccount.SetupGet(model => model.Results).Returns(this.edited);
+            this.editAccount.SetupGet(model => model.OpenCommand).Returns(this.open);
+            this.remove = new Mock<IRemoveMemberDialogViewModel>();
+            this.remove.SetupGet(model => model.Results).Returns(this.removed);
+            this.remove.SetupGet(model => model.OpenCommand).Returns(this.open);
+            this.deleteAccount = new Mock<IDeleteAccountDialogViewModel>();
+            this.deleteAccount.SetupGet(model => model.Results).Returns(this.deleted);
+            this.deleteAccount.SetupGet(model => model.OpenCommand).Returns(this.open);
+            this.createAccount = new Mock<ICreateAccountDialogViewModel>();
+            this.createAccount.SetupGet(model => model.Results).Returns(this.created);
             this.timeProvider = new FakeTimeProvider(this.now);
             this.logger = new Mock<ILogger<MembersViewModel>>();
         }
@@ -99,6 +146,12 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         public void TearDown()
         {
             this.changed.Dispose();
+            this.updated.Dispose();
+            this.edited.Dispose();
+            this.deleted.Dispose();
+            this.created.Dispose();
+            this.removed.Dispose();
+            this.open.Dispose();
             SynchronizationContext.SetSynchronizationContext(this.testContext);
         }
 
@@ -199,14 +252,89 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             Assert.That(copied, Is.EqualTo(CopiedEmails));
         }
 
+        [Test]
+        public void VerifyTheRowMenuOffersTheLifecycleOfTheOtherMembers()
+        {
+            this.SetUpManager();
+            var current = this.context.Object.Account;
+            this.SetUpMembers([current, this.administrator, this.member, this.collaborator]);
+
+            using var viewModel = this.CreateViewModel();
+            var entries = viewModel.Rows.Select(row => string.Join(", ", row.Actions.Select(action => action.Label))).ToList();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.CanManageMembers, Is.True);
+                Assert.That(viewModel.ChangeRole, Is.Null);
+                Assert.That(entries, Is.EqualTo(ManagedRowEntries));
+            }
+        }
+
+        [Test]
+        public void VerifyTheListFollowsTheResultsOfItsDialogs()
+        {
+            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, CanChangeMemberRoles: true, CanManageMembers: true));
+            this.changeRole.SetupGet(model => model.OpenCommand).Returns(this.open);
+            this.SetUpMembers([this.administrator, this.member]);
+            var renamed = new User { Id = this.member.Id, UserName = "Hanna Schmidt", Email = this.member.Email, Status = ActivationStatus.Active, IsPartOfOrganizations = this.member.IsPartOfOrganizations };
+
+            using var viewModel = this.CreateViewModel();
+            this.changeRole.SetupGet(model => model.Subject).Returns(viewModel.Rows[1]);
+            this.changed.OnNext(new OrganizationMember { Id = Guid.NewGuid(), OwningOrganization = this.organization, User = this.member, Role = OrganizationMembershipRole.Administrator });
+            this.created.OnNext(MemberTestData.CreateMember(this.organization, "Marie Laurent", OrganizationMembershipRole.Member, ActivationStatus.Pending, this.now.UtcDateTime, null));
+            this.edited.OnNext(renamed);
+            this.updated.OnNext(new User { Id = this.administrator.Id, UserName = this.administrator.UserName, Email = this.administrator.Email, Status = ActivationStatus.Suspended, IsPartOfOrganizations = this.administrator.IsPartOfOrganizations });
+            var names = viewModel.Rows.Select(row => row.User.UserName).ToList();
+            var updatedRow = viewModel.Rows[2];
+            var suspendedRow = viewModel.Rows[1];
+            this.removed.OnNext(this.member.Id);
+            this.deleted.OnNext(this.administrator.Id);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(names, Is.EqualTo(CreatedThenRenamed));
+                Assert.That((updatedRow.Role, updatedRow.User.Status), Is.EqualTo((OrganizationMembershipRole.Administrator, ActivationStatus.Active)));
+                Assert.That(suspendedRow.User.Status, Is.EqualTo(ActivationStatus.Suspended));
+                Assert.That(viewModel.Rows, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task VerifyAMemberGoneElsewhereClosesTheConfirmationAndReloadsTheList()
+        {
+            this.SetUpManager();
+            this.memberService.SetupSequence(service => service.GetMembersAsync(this.organization.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<User>>([this.administrator, this.member]))
+                .ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<User>>([this.administrator]));
+            this.memberService.Setup(service => service.RemoveMemberAsync(this.organization.Id, this.member.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Error.NotFound(ErrorCodes.NotFound, "Gone."));
+            var dialog = new RemoveMemberDialogViewModel(this.context.Object, this.memberService.Object, Mock.Of<ILogger<RemoveMemberDialogViewModel>>());
+
+            using var viewModel = this.CreateViewModel(dialog);
+            await viewModel.Remove.OpenCommand.Execute(viewModel.Rows[1]).ToTask();
+            await viewModel.Remove.SubmitCommand.Execute().ToTask();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.Remove.IsOpen, Is.False);
+                Assert.That(viewModel.Rows, Has.Count.EqualTo(1));
+                this.memberService.Verify(service => service.GetMembersAsync(this.organization.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
+            }
+        }
+
+        private void SetUpManager()
+        {
+            this.context.SetupGet(model => model.Capabilities).Returns(new OrganizationCapabilities(true, CanManageMembers: true));
+            this.context.SetupGet(model => model.Account).Returns(MemberTestData.CreateMember(this.organization, "Demo Account", OrganizationMembershipRole.Administrator, ActivationStatus.Active, this.now.UtcDateTime, null));
+        }
+
         private void SetUpMembers(User[] members)
         {
             this.memberService.Setup(service => service.GetMembersAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<User>>(members));
         }
 
-        private MembersViewModel CreateViewModel()
+        private MembersViewModel CreateViewModel(IRemoveMemberDialogViewModel removeDialog = null)
         {
-            return new MembersViewModel(this.context.Object, this.memberService.Object, () => this.invitations.Object, this.timeProvider, this.logger.Object, () => this.changeRole.Object);
+            return new MembersViewModel(this.context.Object, this.memberService.Object, () => this.invitations.Object, this.timeProvider, this.logger.Object, new MemberDialogFactories(() => this.changeRole.Object, () => this.access.Object, () => removeDialog ?? this.remove.Object, () => this.deleteAccount.Object, () => this.createAccount.Object, () => this.editAccount.Object));
         }
     }
 }

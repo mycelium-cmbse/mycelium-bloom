@@ -1,0 +1,5 @@
+.mb-confirm-form-dialog__content {
+    display: grid;
+    gap: var(--spacing-16);
+    margin-top: var(--spacing-12);
+}

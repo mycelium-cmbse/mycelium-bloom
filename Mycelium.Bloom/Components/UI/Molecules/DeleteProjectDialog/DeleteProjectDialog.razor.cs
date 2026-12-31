@@ -11,8 +11,6 @@ namespace Mycelium.Bloom.Components.UI.Molecules.DeleteProjectDialog
 {
     using System.Reactive.Linq;
 
-    using Microsoft.AspNetCore.Components;
-
     using Mycelium.Bloom.Model;
 
     /// <summary>
@@ -21,12 +19,6 @@ namespace Mycelium.Bloom.Components.UI.Molecules.DeleteProjectDialog
     /// </summary>
     public sealed partial class DeleteProjectDialog
     {
-        /// <summary>
-        /// Gets or sets the element that takes the focus back when the dialog closes, since the row that opened it may be gone.
-        /// </summary>
-        [Parameter]
-        public ElementReference? FocusReturnTarget { get; set; }
-
         /// <summary>
         /// Gets the sentence that tells what the deletion removes and who loses access.
         /// </summary>

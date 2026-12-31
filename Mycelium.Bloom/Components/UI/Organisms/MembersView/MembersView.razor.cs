@@ -59,13 +59,18 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             ("Administrators", row => row.Role?.IsAdministrator is true),
             ("Members", row => row.Role == OrganizationMembershipRole.Member),
             (OutsideCollaboratorsLabel, row => row.Role is null),
-            ("Deactivated", row => row.Role is not null && row.User.Status is ActivationStatus.Suspended or ActivationStatus.Archived)
+            ("Deactivated", row => row.Role is not null && row.User.Status.IsDeactivated)
         ];
 
         /// <summary>
         /// The registration of the view as the handler of the copy requests of the page.
         /// </summary>
         private IDisposable copyEmailHandler;
+
+        /// <summary>
+        /// The root of the view, which takes the focus back when a confirmation closes, since the row that opened it may be gone.
+        /// </summary>
+        private ElementReference focusReturnTarget;
 
         /// <summary>
         /// The shared clipboard boundary rendered by this view.
@@ -206,6 +211,15 @@ namespace Mycelium.Bloom.Components.UI.Organisms.MembersView
             }
 
             interaction.SetOutput(RxVoid.Default);
+        }
+
+        /// <summary>
+        /// Opens the dialog that creates an account when Create account is clicked.
+        /// </summary>
+        /// <returns>A task that completes when the dialog is open.</returns>
+        private async Task HandleCreateAccountClickedAsync()
+        {
+            await this.ViewModel.CreateAccount.OpenCommand.Execute();
         }
 
         /// <summary>

@@ -19,7 +19,7 @@ namespace Mycelium.Bloom.Components.UI.Common
     /// Binds a dialog view to any form dialog ViewModel, so that the form dialog and the confirmation dialog share one way to
     /// forward a close request and a submit to the commands of the ViewModel, which decide whether they run.
     /// </summary>
-    public abstract class FormDialogComponentBase : BloomReactiveComponentBase<IFormDialogViewModel>
+    public abstract class FormDialogComponentBase : DialogViewBase<IFormDialogViewModel>
     {
         /// <summary>
         /// Gets or sets the title of the dialog.

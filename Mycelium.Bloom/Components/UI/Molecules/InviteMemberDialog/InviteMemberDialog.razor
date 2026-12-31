@@ -7,11 +7,12 @@
 </copyright>
 ------------------------------------------------------------------------------------------------ *@
 
-@inherits BloomReactiveComponentBase<IInviteMemberDialogViewModel>
+@inherits DialogViewBase<IInviteMemberDialogViewModel>
 
 <FormDialog ViewModel="this.ViewModel"
             Title="Invite member"
             SubmitText="Send invitation"
+            FocusReturnTarget="@(this.FocusReturnTarget)"
             Class="@(this.Class)"
             AdditionalAttributes="this.AdditionalAttributes">
     <Description>

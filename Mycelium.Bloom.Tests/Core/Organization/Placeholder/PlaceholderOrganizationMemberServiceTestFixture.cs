@@ -23,6 +23,8 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.MockedData;
     using Mycelium.Bloom.Core.Organization.Placeholder;
+    using Mycelium.Bloom.Extensions;
+    using Mycelium.Bloom.Model;
     using Mycelium.SDK;
 
     using Organization = Mycelium.SDK.POCO.Organization;
@@ -105,9 +107,61 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyTheChangesOfAMemberAreEchoedAndAnUnknownPersonIsNotFound(bool isMember)
+        {
+            var service = this.CreateService(OrganizationMembershipRole.Administrator);
+            var member = this.orbitalSystems.InvolvedUser.First(membership => membership.User.Status == ActivationStatus.Active).User;
+            var memberId = isMember ? member.Id : Guid.NewGuid();
+
+            var deactivated = await service.DeactivateMemberAsync(this.orbitalSystems.Id, memberId, CancellationToken.None);
+            var reactivated = await service.ReactivateMemberAsync(this.orbitalSystems.Id, memberId, CancellationToken.None);
+            var renamed = await service.UpdateAccountAsync(this.orbitalSystems.Id, memberId, "New Name", CancellationToken.None);
+            var removed = await service.RemoveMemberAsync(this.orbitalSystems.Id, memberId, CancellationToken.None);
+            var deleted = await service.DeleteAccountAsync(this.orbitalSystems.Id, memberId, CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                if (isMember)
+                {
+                    Assert.That((deactivated.Value.Id, deactivated.Value.Status), Is.EqualTo((memberId, ActivationStatus.Suspended)));
+                    Assert.That((reactivated.Value.Id, reactivated.Value.Status), Is.EqualTo((memberId, ActivationStatus.Active)));
+                    Assert.That((renamed.Value.UserName, renamed.Value.Email), Is.EqualTo(("New Name", member.Email)));
+                    Assert.That((removed.Value, deleted.Value), Is.EqualTo((memberId, memberId)));
+                    Assert.That(member.Status, Is.EqualTo(ActivationStatus.Active));
+                }
+                else
+                {
+                    Assert.That(new[] { deactivated.FirstError.Type, reactivated.FirstError.Type, renamed.FirstError.Type, removed.FirstError.Type, deleted.FirstError.Type }, Is.All.EqualTo(ErrorType.NotFound));
+                }
+            }
+        }
+
+        [Test]
+        public async Task VerifyAnAccountIsCreatedAsAMemberUnlessItsEmailIsTakenOrTheOrganizationIsUnknown()
+        {
+            var service = this.CreateService(OrganizationMembershipRole.Administrator);
+            var request = new CreateAccountRequest("Marie Laurent", "m.laurent@example.org");
+            var takenEmail = this.orbitalSystems.InvolvedUser.First().User.Email.ToUpperInvariant();
+
+            var created = await service.CreateAccountAsync(this.orbitalSystems.Id, request, CancellationToken.None);
+            var taken = await service.CreateAccountAsync(this.orbitalSystems.Id, request with { Email = takenEmail }, CancellationToken.None);
+            var unknown = await service.CreateAccountAsync(Guid.NewGuid(), request, CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((created.Value.UserName, created.Value.Email, created.Value.Status), Is.EqualTo(("Marie Laurent", "m.laurent@example.org", ActivationStatus.Pending)));
+                Assert.That(created.Value.CreatedOn, Is.EqualTo(new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc)));
+                Assert.That(created.Value.IsPartOfOrganizations.Single().Role, Is.EqualTo(OrganizationMembershipRole.Member));
+                Assert.That((taken.FirstError.Type, taken.FirstError.Field), Is.EqualTo((ErrorType.Conflict, ErrorFields.Email)));
+                Assert.That(unknown.FirstError.Type, Is.EqualTo(ErrorType.NotFound));
+            }
+        }
+
         private PlaceholderOrganizationMemberService CreateService(OrganizationMembershipRole role)
         {
-            return new PlaceholderOrganizationMemberService(Options.Create(new OrganizationOptions { PlaceholderRole = role }), this.mockedData);
+            return new PlaceholderOrganizationMemberService(Options.Create(new OrganizationOptions { PlaceholderRole = role }), this.mockedData, new FakeTimeProvider(new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero)));
         }
     }
 }

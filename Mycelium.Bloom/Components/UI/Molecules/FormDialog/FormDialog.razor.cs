@@ -9,6 +9,8 @@
 
 namespace Mycelium.Bloom.Components.UI.Molecules.FormDialog
 {
+    using BlazorBlueprint.Primitives.Services;
+
     using Microsoft.AspNetCore.Components;
 
     using BlueprintButtonVariant = BlazorBlueprint.Components.ButtonVariant;
@@ -19,6 +21,11 @@ namespace Mycelium.Bloom.Components.UI.Molecules.FormDialog
     /// </summary>
     public sealed partial class FormDialog
     {
+        /// <summary>
+        /// Whether the last render showed the dialog open.
+        /// </summary>
+        private bool wasOpen;
+
         /// <summary>
         /// Gets or sets the description under the title, or <see langword="null" /> for none.
         /// </summary>
@@ -37,6 +44,29 @@ namespace Mycelium.Bloom.Components.UI.Molecules.FormDialog
         /// </summary>
         [Parameter]
         public BlueprintButtonVariant SubmitVariant { get; set; } = BlueprintButtonVariant.Default;
+
+        /// <summary>
+        /// Gets or sets the service that gives the focus back.
+        /// </summary>
+        [Inject]
+        private IFocusManager FocusManager { get; set; }
+
+        /// <summary>
+        /// Gives the focus back once the closed dialog has rendered.
+        /// </summary>
+        /// <param name="firstRender">Whether this is the first render.</param>
+        /// <returns>A task that completes when the focus is given back.</returns>
+        protected override async Task OnAfterRenderAsync(bool firstRender)
+        {
+            await base.OnAfterRenderAsync(firstRender);
+            var hasClosed = this.wasOpen && !this.ViewModel.IsOpen;
+            this.wasOpen = this.ViewModel.IsOpen;
+
+            if (hasClosed && this.FocusReturnTarget is { } target)
+            {
+                await this.FocusManager.RestoreFocus(target);
+            }
+        }
 
         /// <summary>
         /// Closes the dialog when Cancel is clicked.
