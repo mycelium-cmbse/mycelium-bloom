@@ -37,6 +37,19 @@ namespace Mycelium.Bloom.Tests.Core.Organization
             Assert.That(OrganizationRoutes.Parse(path), Is.EqualTo(OrganizationLocation.ForOrganization("r&d-lab", section)));
         }
 
+        [TestCase(InstallationSection.Organizations, "installation/organizations")]
+        [TestCase(InstallationSection.Users, "installation/users")]
+        public void VerifyParseReadsBackEveryInstallationPath(InstallationSection section, string expectedPath)
+        {
+            var path = OrganizationRoutes.GetInstallationPath(section);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(path, Is.EqualTo(expectedPath));
+                Assert.That(OrganizationRoutes.Parse($"{path.ToUpperInvariant()}/?tab=all"), Is.EqualTo(OrganizationLocation.ForInstallation(section)));
+            }
+        }
+
         [Test]
         public void VerifyParseIgnoresQueryAndFragmentAndUnescapesTheSlug()
         {
@@ -52,6 +65,8 @@ namespace Mycelium.Bloom.Tests.Core.Organization
         [TestCase("/organizations/orbital-systems/billing")]
         [TestCase("/organizations/orbital-systems/members/extra")]
         [TestCase("/account/settings")]
+        [TestCase("/installation")]
+        [TestCase("/installation/audit-log")]
         [TestCase("/organizations/a%2Fb")]
         [TestCase("/organizations/a%5Cb")]
         [TestCase("/organizations/a%20b")]

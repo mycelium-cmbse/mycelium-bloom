@@ -12,37 +12,46 @@
 @inherits BloomReactiveInjectableComponentBase<IOrganizationHeaderViewModel>
 
 @{
-    RenderFragment organizationSegments =
-        @<BbBreadcrumb Class="mb-crumbs" aria-label="Organization location"><BbBreadcrumbList>
+    var isInstallation = this.ViewModel.Presentation.Kind == OrganizationLocationKind.Installation;
+    var sectionMenuLabel = isInstallation ? "Installation section" : "Organization section";
+
+    RenderFragment scopeSegments =
+        @<BbBreadcrumb Class="mb-crumbs" aria-label="@(isInstallation ? "Installation location" : "Organization location")"><BbBreadcrumbList>
             <BbBreadcrumbSeparator Class="mb-crumbs__separator">/</BbBreadcrumbSeparator>
             <BbBreadcrumbItem>
-                <BbBreadcrumbLink Href="@(this.ViewModel.Presentation.OrganizationPath)" Class="mb-crumbs__crumb">
-                    <LucideIcon Name="building-2" Size="12" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
-                    @(this.ViewModel.Presentation.OrganizationName)
+                <BbBreadcrumbLink Href="@(this.ViewModel.Presentation.ScopePath)" Class="mb-crumbs__crumb">
+                    <LucideIcon Name="@(this.ViewModel.Presentation.ScopeIcon)" Size="12" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                    @(this.ViewModel.Presentation.ScopeName)
                 </BbBreadcrumbLink>
             </BbBreadcrumbItem>
             <BbBreadcrumbSeparator Class="mb-crumbs__separator">/</BbBreadcrumbSeparator>
             <BbBreadcrumbItem>
                 <BbDropdownMenu>
                     <BbDropdownMenuTrigger AsChild="true">
-                        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Ghost" Class="mb-crumbs__crumb" aria-label="Organization section" title="Organization section">
+                        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Ghost" Class="mb-crumbs__crumb" aria-label="@(sectionMenuLabel)" title="@(sectionMenuLabel)">
                             <LucideIcon Name="@(this.ViewModel.Presentation.SectionIcon)" Size="12" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                             @(this.ViewModel.Presentation.SectionLabel)
                             <LucideIcon Name="chevron-down" Size="8" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                         </BbButton>
                     </BbDropdownMenuTrigger>
                     <BbDropdownMenuContent Class="mb-menu" Side="PopoverSide.Bottom" Align="PopoverAlign.Start" Offset="6">
-                        @foreach (var item in this.ViewModel.Presentation.SectionItems)
-                        {
-                            <BbDropdownMenuItem Href="@(item.Id)">
-                                <LucideIcon Name="@(item.Icon)" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
-                                @(item.Label)
-                                @if (item.IsSelected)
-                                {
-                                    <span class="sr-only">Current page</span>
-                                }
-                            </BbDropdownMenuItem>
-                        }
+                        <BbDropdownMenuGroup Class="mb-menu__group" aria-label="@(isInstallation ? "Administration" : "Organization")">
+                            @if (isInstallation)
+                            {
+                                <BbDropdownMenuLabel Class="mb-menu__heading">Administration</BbDropdownMenuLabel>
+                            }
+                            @foreach (var item in this.ViewModel.Presentation.SectionItems)
+                            {
+                                <BbDropdownMenuItem Href="@(item.Id)">
+                                    <LucideIcon Name="@(item.Icon)" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                                    @(item.Label)
+                                    @if (item.IsSelected)
+                                    {
+                                        <span class="sr-only">Current page</span>
+                                    }
+                                </BbDropdownMenuItem>
+                            }
+                        </BbDropdownMenuGroup>
                     </BbDropdownMenuContent>
                 </BbDropdownMenu>
             </BbBreadcrumbItem>
@@ -61,7 +70,7 @@
 
     RenderFragment navigation = this.ViewModel.Presentation.Kind switch
     {
-        OrganizationLocationKind.Organization => organizationSegments,
+        OrganizationLocationKind.Organization or OrganizationLocationKind.Installation => scopeSegments,
         OrganizationLocationKind.Account => accountSegment,
         _ => null
     };
@@ -105,6 +114,20 @@
                         <LucideIcon Name="@(item.Icon)" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
                         @(item.Label)
                     </BbDropdownMenuItem>
+                }
+                @if (this.ViewModel.Presentation.InstallationItems.Count > 0)
+                {
+                    <BbDropdownMenuSeparator Class="mb-account-menu__separator" />
+                    <BbDropdownMenuGroup Class="mb-menu__group" aria-label="Installation">
+                        <BbDropdownMenuLabel Class="mb-menu__heading">Installation</BbDropdownMenuLabel>
+                        @foreach (var item in this.ViewModel.Presentation.InstallationItems)
+                        {
+                            <BbDropdownMenuItem Href="@(item.Id)">
+                                <LucideIcon Name="@(item.Icon)" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+                                @(item.Label)
+                            </BbDropdownMenuItem>
+                        }
+                    </BbDropdownMenuGroup>
                 }
             </BbDropdownMenuContent>
         </BbDropdownMenu>

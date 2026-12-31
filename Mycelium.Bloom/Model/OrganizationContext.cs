@@ -23,7 +23,7 @@ namespace Mycelium.Bloom.Model
     /// capabilities by the organization service.
     /// </remarks>
     /// <param name="Account">The current account.</param>
-    /// <param name="Organization">The designated organization.</param>
-    /// <param name="Capabilities">What the current account may do in the organization.</param>
+    /// <param name="Organization">The designated organization, or <see langword="null" /> outside the organization pages.</param>
+    /// <param name="Capabilities">What the current account may do in the organization, or <see langword="null" /> outside the organization pages.</param>
     public sealed record OrganizationContext(User Account, Organization Organization, OrganizationCapabilities Capabilities);
 }

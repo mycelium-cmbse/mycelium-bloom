@@ -49,6 +49,17 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             Assert.That(result.Value, Is.EqualTo(this.mockedData.CurrentUser));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyInstallationRoleFollowsTheConfiguration(bool isInstallationAdministrator)
+        {
+            this.options.PlaceholderInstallationAdministrator = isInstallationAdministrator;
+
+            var result = await this.service.GetIsInstallationAdministratorAsync(CancellationToken.None);
+
+            Assert.That(result.Value, Is.EqualTo(isInstallationAdministrator));
+        }
+
         [TestCase(OrganizationMembershipRole.Administrator, true)]
         [TestCase(OrganizationMembershipRole.Member, false)]
         public async Task VerifyOrganizationContextFollowsThePlaceholderRole(OrganizationMembershipRole role, bool canEditSettings)

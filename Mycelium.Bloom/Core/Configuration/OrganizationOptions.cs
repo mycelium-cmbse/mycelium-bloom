@@ -30,6 +30,13 @@ namespace Mycelium.Bloom.Core.Configuration
         public OrganizationMembershipRole PlaceholderRole { get; set; } = OrganizationMembershipRole.Administrator;
 
         /// <summary>
+        /// Gets or sets a value indicating whether the placeholder service gives the Installation Administrator role to the
+        /// current account, so that the installation administration and its absence can both be seen. Off by default; the
+        /// development settings turn it on.
+        /// </summary>
+        public bool PlaceholderInstallationAdministrator { get; set; }
+
+        /// <summary>
         /// Gets or sets the project deletion policy that the placeholder service gives to every organization, so that the
         /// delete project dialog can be seen under each policy. A local <c>appsettings.Development.json</c> can choose
         /// another policy.

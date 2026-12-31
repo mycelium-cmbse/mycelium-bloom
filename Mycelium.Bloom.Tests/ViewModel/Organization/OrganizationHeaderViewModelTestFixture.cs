@@ -32,6 +32,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
         private static readonly string[] PageLabelsWithoutSettings = ["Overview", "Projects", "Members"];
 
+        private static readonly string[] InstallationPageLabels = ["Organizations", "Users"];
+
         private Mock<IOrganizationContextViewModel> context;
 
         private User account;
@@ -59,8 +61,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(presentation.Kind, Is.EqualTo(OrganizationLocationKind.Organization));
-                Assert.That(presentation.OrganizationName, Is.EqualTo("Orbital Systems"));
-                Assert.That(presentation.OrganizationPath, Is.EqualTo("organizations/orbital-systems"));
+                Assert.That(presentation.ScopeName, Is.EqualTo("Orbital Systems"));
+                Assert.That(presentation.ScopePath, Is.EqualTo("organizations/orbital-systems"));
                 Assert.That(presentation.SectionLabel, Is.EqualTo("Members"));
                 Assert.That(presentation.SectionIcon, Is.EqualTo("users"));
                 Assert.That(presentation.SectionItems.Select(item => item.Label), Is.EqualTo(AllPageLabels));
@@ -94,9 +96,48 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(presentation.Kind, Is.EqualTo(OrganizationLocationKind.Account));
-                Assert.That(presentation.OrganizationName, Is.Empty);
+                Assert.That(presentation.ScopeName, Is.Empty);
                 Assert.That(presentation.HasAccount, Is.True);
                 Assert.That(presentation.AccountItems, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public void VerifyInstallationPageShowsTheInstallationAndItsPages()
+        {
+            this.context.SetupGet(model => model.IsInstallationAdministrator).Returns(true);
+            this.SetContext(false, OrganizationLocation.ForInstallation(InstallationSection.Users), this.account, null, null);
+
+            using var viewModel = new OrganizationHeaderViewModel(this.context.Object);
+            var presentation = viewModel.Presentation;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(presentation.Kind, Is.EqualTo(OrganizationLocationKind.Installation));
+                Assert.That(presentation.ScopeName, Is.EqualTo("Installation"));
+                Assert.That(presentation.ScopePath, Is.EqualTo("installation/organizations"));
+                Assert.That(presentation.SectionLabel, Is.EqualTo("Users"));
+                Assert.That(presentation.SectionItems.Select(item => item.Label), Is.EqualTo(InstallationPageLabels));
+                Assert.That(presentation.SectionItems.Single(item => item.IsSelected).Id, Is.EqualTo("installation/users"));
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyInstallationAdministrationIsOfferedOnlyToAnInstallationAdministrator(bool isInstallationAdministrator)
+        {
+            this.context.SetupGet(model => model.IsInstallationAdministrator).Returns(isInstallationAdministrator);
+            this.SetContext(false, OrganizationLocation.Account, this.account, null, null);
+            using var viewModel = new OrganizationHeaderViewModel(this.context.Object);
+            var installationItems = viewModel.Presentation.InstallationItems;
+
+            this.SetContext(false, OrganizationLocation.ForInstallation(InstallationSection.Organizations), this.account, null, null);
+            this.context.Raise(model => model.PropertyChanged += null, new PropertyChangedEventArgs(nameof(IOrganizationContextViewModel.Location)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(installationItems.Any(item => item.Id == "installation/organizations"), Is.EqualTo(isInstallationAdministrator));
+                Assert.That(viewModel.Presentation.Kind, Is.EqualTo(isInstallationAdministrator ? OrganizationLocationKind.Installation : OrganizationLocationKind.None));
             }
         }
 

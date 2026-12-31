@@ -48,10 +48,11 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.OrganizationHeader
             this.organizationPresentation = new OrganizationHeaderPresentation
             {
                 Kind = OrganizationLocationKind.Organization,
-                OrganizationName = "Orbital Systems",
-                OrganizationPath = "/organizations/orbital-systems",
+                ScopeName = "Orbital Systems",
+                ScopePath = "/organizations/orbital-systems",
                 SectionLabel = "Members",
                 SectionIcon = "users",
+                ScopeIcon = "building-2",
                 SectionItems = [new ActionMenuItem { Id = "/organizations/orbital-systems/projects", Label = "Projects", IsSelected = true }],
                 Account = new User { Id = Guid.NewGuid(), UserName = "Sample Account", Email = "sample@example.org" },
                 AccountItems = [new ActionMenuItem { Id = "/account", Label = "Your profile" }]
@@ -70,6 +71,7 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.OrganizationHeader
         }
 
         [TestCase(OrganizationLocationKind.Organization, true, true, true)]
+        [TestCase(OrganizationLocationKind.Installation, true, true, true)]
         [TestCase(OrganizationLocationKind.Account, false, false, true)]
         [TestCase(OrganizationLocationKind.None, false, false, false)]
         public void VerifyPresentationSelectsTheOrganizationLinkAndTheMenus(OrganizationLocationKind kind, bool hasOrganizationLink, bool hasSectionMenu, bool hasAccountMenu)
@@ -84,17 +86,18 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.OrganizationHeader
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(component.FindAll("a[href='/organizations/orbital-systems']"), Has.Count.EqualTo(hasOrganizationLink ? 1 : 0));
-                Assert.That(component.FindAll("button[aria-label='Organization section']"), Has.Count.EqualTo(hasSectionMenu ? 1 : 0));
+                Assert.That(component.FindAll("button[aria-label$=' section']"), Has.Count.EqualTo(hasSectionMenu ? 1 : 0));
                 Assert.That(component.FindAll("button[aria-label='Account menu']"), Has.Count.EqualTo(hasAccountMenu ? 1 : 0));
                 Assert.That(component.FindAll("a[href='account']"), Has.Count.EqualTo(1));
             }
         }
 
-        [TestCase("Account menu", "/account", "sample@example.org")]
-        [TestCase("Organization section", "/organizations/orbital-systems/projects", "Current page")]
-        public async Task VerifyOpeningAMenuListsItsEntries(string trigger, string href, string text)
+        [TestCase(OrganizationLocationKind.Organization, "Account menu", "/account", "sample@example.org")]
+        [TestCase(OrganizationLocationKind.Organization, "Organization section", "/organizations/orbital-systems/projects", "Current page")]
+        [TestCase(OrganizationLocationKind.Installation, "Installation section", "/organizations/orbital-systems/projects", "Administration")]
+        public async Task VerifyOpeningAMenuListsItsEntries(OrganizationLocationKind kind, string trigger, string href, string text)
         {
-            this.viewModel.SetupGet(model => model.Presentation).Returns(this.organizationPresentation);
+            this.viewModel.SetupGet(model => model.Presentation).Returns(this.organizationPresentation with { Kind = kind });
             var component = this.context.Render<OrganizationHeader>();
 
             await component.Find($"button[aria-label='{trigger}']").ClickAsync();
@@ -105,6 +108,23 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.OrganizationHeader
                 Assert.That(entries.Single().GetAttribute("href"), Is.EqualTo(href));
                 Assert.That(this.portalHost.Markup, Does.Contain(text));
             }
+        }
+
+        [Test]
+        public async Task VerifyAccountMenuLeadsAnInstallationAdministratorToTheInstallation()
+        {
+            var installation = this.organizationPresentation with
+            {
+                Kind = OrganizationLocationKind.Installation,
+                InstallationItems = [new ActionMenuItem { Id = "/installation/organizations", Label = "Installation administration" }]
+            };
+            this.viewModel.SetupGet(model => model.Presentation).Returns(installation);
+            var component = this.context.Render<OrganizationHeader>();
+
+            await component.Find("button[aria-label='Account menu']").ClickAsync();
+            var entries = await this.portalHost.WaitForElementsAsync("[role='menuitem']", 2);
+
+            Assert.That(entries[1].GetAttribute("href"), Is.EqualTo("/installation/organizations"));
         }
     }
 }

@@ -18,8 +18,8 @@ namespace Mycelium.Bloom.Components.UI.Molecules.OrganizationContextView
     using ReactiveUI;
 
     /// <summary>
-    /// Shows the content of an account or organization page once the organization context is resolved and a loading
-    /// state before. When the resolution fails, it shows the not found page for a missing or inaccessible organization
+    /// Shows the content of an account, organization or installation page once the organization context is resolved and a
+    /// loading state before. When the resolution fails, it shows the not found page for a missing or inaccessible page
     /// and opens the error page otherwise. The content is keyed by the organization, because the router keeps the same page
     /// component when the account moves to another organization: the page is created again and does not keep the list, the
     /// counts or the filters of the previous one.
@@ -79,7 +79,7 @@ namespace Mycelium.Bloom.Components.UI.Molecules.OrganizationContextView
         }
 
         /// <summary>
-        /// Leads to the page that the first error designates: a missing or forbidden organization looks the same to the
+        /// Leads to the page that the first error designates: a missing or forbidden page looks the same to the
         /// account, so both show the not found page of the router with a not found status; any other error replaces the
         /// current page with the error page.
         /// </summary>

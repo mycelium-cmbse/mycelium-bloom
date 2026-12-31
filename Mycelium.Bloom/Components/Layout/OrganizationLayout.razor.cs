@@ -15,8 +15,8 @@ namespace Mycelium.Bloom.Components.Layout
     using Mycelium.Bloom.ViewModel.Organization;
 
     /// <summary>
-    /// Composes the shared frame of the account and organization pages: a header and a content area
-    /// that follows the state of the organization designated by the location.
+    /// Composes the shared frame of the account, organization and installation administration pages: a header and a
+    /// content area that follows the state of the organization context designated by the location.
     /// </summary>
     public sealed partial class OrganizationLayout : LayoutComponentBase, IDisposable
     {
@@ -44,8 +44,9 @@ namespace Mycelium.Bloom.Components.Layout
         }
 
         /// <summary>
-        /// Resets the organization context, which lives as long as the circuit, when the account leaves the account and
-        /// organization pages, so that coming back loads the organization again and no earlier error is reported again.
+        /// Resets the organization context, which lives as long as the circuit, when the account leaves the account,
+        /// organization and installation administration pages, so that coming back loads the organization again and no
+        /// earlier error is reported again.
         /// </summary>
         public void Dispose()
         {

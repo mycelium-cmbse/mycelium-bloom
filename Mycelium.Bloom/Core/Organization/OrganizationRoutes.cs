@@ -13,7 +13,8 @@ namespace Mycelium.Bloom.Core.Organization
     using Mycelium.Bloom.Model.Enum;
 
     /// <summary>
-    /// Describes the routes of the account and organization pages, and reads them back from a browser location.
+    /// Describes the routes of the account, organization and installation administration pages, and reads them back from a
+    /// browser location.
     /// </summary>
     public static class OrganizationRoutes
     {
@@ -26,6 +27,11 @@ namespace Mycelium.Bloom.Core.Organization
         /// The first segment of every organization route.
         /// </summary>
         private const string OrganizationsSegment = "organizations";
+
+        /// <summary>
+        /// The first segment of every installation administration route.
+        /// </summary>
+        private const string InstallationSegment = "installation";
 
         /// <summary>
         /// The longest slug that is read from a location. A longer one cannot designate an organization.
@@ -44,9 +50,28 @@ namespace Mycelium.Bloom.Core.Organization
         };
 
         /// <summary>
+        /// The segment that follows the installation segment, by page. The installation segment alone designates no page.
+        /// </summary>
+        private static readonly Dictionary<InstallationSection, string> InstallationSectionSegments = new()
+        {
+            [InstallationSection.Organizations] = OrganizationsSegment,
+            [InstallationSection.Users] = "users"
+        };
+
+        /// <summary>
         /// Gets the route of the account dashboard.
         /// </summary>
         public static string AccountPath { get; } = AccountSegment;
+
+        /// <summary>
+        /// Builds the route of a page of the installation administration.
+        /// </summary>
+        /// <param name="section">The page of the installation administration.</param>
+        /// <returns>The path of the page, relative to the base address.</returns>
+        public static string GetInstallationPath(InstallationSection section)
+        {
+            return $"{InstallationSegment}/{InstallationSectionSegments[section]}";
+        }
 
         /// <summary>
         /// Builds the route of a page of an organization.
@@ -84,11 +109,13 @@ namespace Mycelium.Bloom.Core.Organization
             return segments switch
             {
                 [var first] when IsSegment(first, AccountSegment) => OrganizationLocation.Account,
+                [var first, var page] when IsSegment(first, InstallationSegment) && TryGetSection(InstallationSectionSegments, page, out var installationSection) =>
+                    OrganizationLocation.ForInstallation(installationSection),
                 [var first, var slug] when IsSegment(first, OrganizationsSegment) && TryReadSlug(slug, out var organization) =>
                     OrganizationLocation.ForOrganization(organization, OrganizationSection.Overview),
                 [var first, var slug, var page] when IsSegment(first, OrganizationsSegment)
                                                      && TryReadSlug(slug, out var organization)
-                                                     && TryGetSection(page, out var section) =>
+                                                     && TryGetSection(SectionSegments, page, out var section) =>
                     OrganizationLocation.ForOrganization(organization, section),
                 _ => OrganizationLocation.None
             };
@@ -140,14 +167,18 @@ namespace Mycelium.Bloom.Core.Organization
         }
 
         /// <summary>
-        /// Reads the page of an organization from its route segment.
+        /// Reads a page of an organization or of the installation administration from its route segment. The overview of an
+        /// organization, which has no segment, is never read from one.
         /// </summary>
+        /// <typeparam name="TSection">The type of the pages.</typeparam>
+        /// <param name="segments">The segment of each page.</param>
         /// <param name="segment">The segment read from the location.</param>
         /// <param name="section">The page designated by the segment.</param>
         /// <returns>A value indicating whether the segment designates a page.</returns>
-        private static bool TryGetSection(string segment, out OrganizationSection section)
+        private static bool TryGetSection<TSection>(Dictionary<TSection, string> segments, string segment, out TSection section)
+            where TSection : struct, Enum
         {
-            foreach (var candidate in SectionSegments)
+            foreach (var candidate in segments)
             {
                 if (candidate.Value.Length > 0 && IsSegment(segment, candidate.Value))
                 {
@@ -157,7 +188,7 @@ namespace Mycelium.Bloom.Core.Organization
                 }
             }
 
-            section = OrganizationSection.Overview;
+            section = default;
 
             return false;
         }
