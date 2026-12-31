@@ -25,6 +25,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
@@ -61,7 +62,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.invitationService = new Mock<IOrganizationInvitationService>(MockBehavior.Strict);
             this.logger = new Mock<ILogger<InviteMemberDialogViewModel>>();
             this.settingsService = new Mock<IOrganizationSettingsService>(MockBehavior.Strict);
-            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(true, TimeSpan.FromDays(7)));
+            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, true, TimeSpan.FromDays(7)));
         }
 
         [TestCase(new string[0], false, null)]
@@ -138,7 +139,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [TestCase(true, null)]
         public void VerifyTheLifetimeComesFromTheOrganizationSettings(bool refused, int? expectedDays)
         {
-            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(refused ? (ErrorOr<OrganizationSettings>)Error.Forbidden(ErrorCodes.Forbidden, "Refused.") : new OrganizationSettings(true, TimeSpan.FromDays(7)));
+            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(refused ? (ErrorOr<OrganizationSettings>)Error.Forbidden(ErrorCodes.Forbidden, "Refused.") : new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, true, TimeSpan.FromDays(7)));
 
             using var viewModel = this.CreateViewModel();
 

@@ -1,0 +1,31 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="SettingsCard.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomComponentBase
+
+<section class="@(this.BuildRootCssClass("mb-settings-card"))" aria-labelledby="@(this.TitleId)" @attributes="this.AdditionalAttributes">
+    <BbCard Class="mb-settings-card__frame">
+        <BbCardContent Class="mb-settings-card__content">
+            <div class="mb-settings-card__heading">
+                <h2 id="@(this.TitleId)" class="mb-settings-card__title">@(this.Title)</h2>
+                @if (!string.IsNullOrEmpty(this.Description))
+                {
+                    <p class="mb-settings-card__description">@(this.Description)</p>
+                }
+            </div>
+
+            @(this.ChildContent)
+
+            @if (this.Errors.Count > 0)
+            {
+                <p class="mb-settings-card__error" role="alert">@(this.Errors[0].Description)</p>
+            }
+        </BbCardContent>
+    </BbCard>
+</section>

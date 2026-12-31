@@ -1,0 +1,29 @@
+.mb-organization-policies__row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-16);
+}
+
+.mb-organization-policies__text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    min-width: 0;
+}
+
+.mb-organization-policies__title {
+    color: var(--foreground);
+    font-size: var(--text-13);
+    font-weight: var(--font-weight-body-md-medium);
+}
+
+.mb-organization-policies__description {
+    margin: 0;
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-sm), sans-serif;
+}
+
+.mb-organization-policies__row ::deep [role="switch"][aria-disabled="true"] {
+    cursor: progress;
+}

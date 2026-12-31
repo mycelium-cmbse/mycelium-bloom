@@ -1,0 +1,38 @@
+.mb-settings-card ::deep .mb-settings-card__frame {
+    border-color: var(--border);
+}
+
+.mb-settings-card ::deep .mb-settings-card__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-16);
+    padding: var(--spacing-16) var(--spacing-24);
+}
+
+.mb-settings-card__heading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+}
+
+.mb-settings-card__title {
+    margin: 0;
+    color: var(--foreground);
+    font-size: var(--text-15);
+    font-weight: var(--font-weight-heading-md);
+    line-height: var(--spacing-18);
+}
+
+.mb-settings-card__description {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: var(--text-12);
+    font-weight: var(--font-weight-body-md);
+    line-height: var(--spacing-15);
+}
+
+.mb-settings-card__error {
+    margin: 0;
+    color: var(--destructive-strong);
+    font: var(--typography-typography-body-sm), sans-serif;
+}

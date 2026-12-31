@@ -25,6 +25,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     using Mycelium.Bloom.Core;
     using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Model;
+    using Mycelium.Bloom.Model.Enum;
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
     using Mycelium.SDK.POCO;
@@ -62,7 +63,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.context.SetupGet(model => model.Organization).Returns(this.organization);
             this.projectService = new Mock<IOrganizationProjectService>(MockBehavior.Strict);
             this.settingsService = new Mock<IOrganizationSettingsService>(MockBehavior.Strict);
-            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(true, TimeSpan.FromDays(7)));
+            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, true, TimeSpan.FromDays(7)));
             this.viewModel = new NewProjectDialogViewModel(this.context.Object, this.projectService.Object, this.settingsService.Object, NullLogger<NewProjectDialogViewModel>.Instance);
         }
 
@@ -76,7 +77,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         [TestCase(false)]
         public async Task VerifyOpeningPresetsBranchingFromTheOrganization(bool setting)
         {
-            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(setting, TimeSpan.FromDays(7)));
+            this.settingsService.Setup(service => service.GetSettingsAsync(this.organization.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, setting, TimeSpan.FromDays(7)));
             this.viewModel.Name = "Left over";
             this.viewModel.Description = "Left over";
             this.viewModel.Mode = ProjectMode.Concurrent;
@@ -188,7 +189,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 
             var opening = this.viewModel.OpenCommand.Execute().ToTask();
             this.viewModel.Dispose();
-            answer.SetResult(new OrganizationSettings(false, TimeSpan.FromDays(7)));
+            answer.SetResult(new OrganizationSettings(true, ProjectDeletionPolicy.Unrestricted, false, TimeSpan.FromDays(7)));
 
             using (Assert.EnterMultipleScope())
             {
