@@ -10,12 +10,12 @@
 namespace Mycelium.Bloom.Model.Enum
 {
     /// <summary>
-    /// Defines what a browser location designates in the account and organization area.
+    /// Defines what a browser location designates in the account, organization and installation administration area.
     /// </summary>
     public enum OrganizationLocationKind
     {
         /// <summary>
-        /// The location belongs to neither the account page nor an organization page.
+        /// The location belongs to none of the account, organization and installation administration pages.
         /// </summary>
         None,
 
@@ -27,6 +27,11 @@ namespace Mycelium.Bloom.Model.Enum
         /// <summary>
         /// The location is a page of an organization.
         /// </summary>
-        Organization
+        Organization,
+
+        /// <summary>
+        /// The location is a page of the installation administration.
+        /// </summary>
+        Installation
     }
 }

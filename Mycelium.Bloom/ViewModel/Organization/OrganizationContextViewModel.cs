@@ -25,13 +25,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
     /// <summary>
     /// Resolves the account, the organization and the capabilities designated by the location that the layout sets,
-    /// and keeps them up to date when the location changes. Moving to another page of the same organization does
-    /// not resolve it again.
+    /// and keeps them up to date when the location changes. Moving to another page of the same organization, or of the
+    /// installation administration, does not resolve it again.
     /// </summary>
     public sealed partial class OrganizationContextViewModel : DisposableViewModel, IOrganizationContextViewModel
     {
         /// <summary>
-        /// Provides the account and the organization context, in one request per context.
+        /// Provides the account, the organization context and the Installation Administrator role.
         /// </summary>
         private readonly IOrganizationContextService contextService;
 
@@ -87,7 +87,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         }
 
         /// <summary>
-        /// Gets the designated organization, <see langword="null" /> until it is resolved or on the account page.
+        /// Gets the designated organization, <see langword="null" /> until it is resolved or outside the organization pages.
         /// </summary>
         public Organization Organization
         {
@@ -97,9 +97,19 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
         /// <summary>
         /// Gets what the current account may do in the designated organization, <see langword="null" /> until it is
-        /// resolved or on the account page.
+        /// resolved or outside the organization pages.
         /// </summary>
         public OrganizationCapabilities Capabilities
+        {
+            get;
+            private set => this.RaiseAndSetIfChanged(ref field, value);
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the current account holds the Installation Administrator role, read with every location
+        /// so that the account menu offers the installation administration on every page.
+        /// </summary>
+        public bool IsInstallationAdministrator
         {
             get;
             private set => this.RaiseAndSetIfChanged(ref field, value);
@@ -129,10 +139,28 @@ namespace Mycelium.Bloom.ViewModel.Organization
                 return OrganizationContextResolution.CreateLoading(location);
             }
 
-            // A missing capability and a missing organization look the same to the account, so the page cannot be probed.
-            return loaded.Capabilities is { } capabilities && !capabilities.CanOpen(location.Section)
+            return !loaded.IsLoading && loaded.Errors.Count == 0 && !CanOpen(loaded, location)
                 ? OrganizationContextResolution.CreateNotFound(location)
                 : loaded;
+        }
+
+        /// <summary>
+        /// Tells whether the account of a ready resolution may open the page of a location: an organization page by the
+        /// capabilities of the account, an installation administration page by the Installation Administrator role. A page that the
+        /// account may not open looks the same as a missing page, so that it cannot be probed and the installation administration is
+        /// not revealed (SSS-IA-SEC-P5G).
+        /// </summary>
+        /// <param name="loaded">The ready resolution of the account or the organization.</param>
+        /// <param name="location">The latest location.</param>
+        /// <returns><see langword="true" /> when the account may open the page.</returns>
+        private static bool CanOpen(OrganizationContextResolution loaded, OrganizationLocation location)
+        {
+            return location.Kind switch
+            {
+                OrganizationLocationKind.Installation => loaded.IsInstallationAdministrator,
+                OrganizationLocationKind.Organization => loaded.Capabilities?.CanOpen(location.Section) ?? true,
+                _ => true
+            };
         }
 
         /// <summary>
@@ -141,6 +169,14 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <param name="exception">The unexpected failure.</param>
         [LoggerMessage(Level = LogLevel.Error, Message = "The organization context could not be resolved.")]
         private partial void LogResolutionFailure(Exception exception);
+
+        /// <summary>
+        /// Reports that the Installation Administrator role could not be read, because most pages stay usable without it.
+        /// </summary>
+        /// <param name="exception">The unexpected failure, or <see langword="null" /> when the service returned an error.</param>
+        /// <param name="reason">The description of the failure.</param>
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The Installation Administrator role could not be read: {Reason}")]
+        private partial void LogRoleFailure(Exception exception, string reason);
 
         /// <summary>
         /// Publishes a resolution to the properties of this ViewModel. The loading flag is published last so that the
@@ -152,6 +188,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.Account = resolution.Account;
             this.Organization = resolution.Organization;
             this.Capabilities = resolution.Capabilities;
+            this.IsInstallationAdministrator = resolution.IsInstallationAdministrator;
             this.Errors = resolution.Errors;
             this.IsLoading = resolution.IsLoading;
         }
@@ -173,7 +210,8 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
         /// <summary>
         /// Loads the account, or the account with the organization and its capabilities in one request, that a location
-        /// designates.
+        /// designates, together with the Installation Administrator role. A role that cannot be read refuses the installation
+        /// administration pages only: the other pages stay usable, without the way into the installation administration.
         /// </summary>
         /// <param name="location">The location to load.</param>
         /// <param name="cancellationToken">The token that cancels the loading when another organization is designated.</param>
@@ -187,25 +225,25 @@ namespace Mycelium.Bloom.ViewModel.Organization
 
             try
             {
-                if (location.Kind == OrganizationLocationKind.Account)
-                {
-                    var account = await this.contextService.GetAccountAsync(cancellationToken);
-
-                    return account.IsError
-                        ? OrganizationContextResolution.CreateRefused(location, account.Errors)
-                        : OrganizationContextResolution.CreateReady(location, account.Value, null, null);
-                }
-
-                var context = await this.contextService.GetOrganizationContextAsync(location.Slug, cancellationToken);
+                var contextRead = this.ReadContextAsync(location, cancellationToken);
+                var roleRead = this.ReadInstallationRoleAsync(cancellationToken);
+                await Task.WhenAll(contextRead, roleRead);
+                var context = await contextRead;
+                var role = await roleRead;
 
                 if (context.IsError)
                 {
                     return OrganizationContextResolution.CreateRefused(location, context.Errors);
                 }
 
+                if (role.IsError && location.Kind == OrganizationLocationKind.Installation)
+                {
+                    return OrganizationContextResolution.CreateRefused(location, role.Errors);
+                }
+
                 var value = context.Value;
 
-                return OrganizationContextResolution.CreateReady(location, value.Account, value.Organization, value.Capabilities);
+                return OrganizationContextResolution.CreateReady(location, value.Account, value.Organization, value.Capabilities, !role.IsError && role.Value);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
@@ -214,6 +252,51 @@ namespace Mycelium.Bloom.ViewModel.Organization
                 var error = Error.Unexpected(ErrorCodes.Unavailable, "The organization context could not be resolved.");
 
                 return OrganizationContextResolution.CreateRefused(location, [error]);
+            }
+        }
+
+        /// <summary>
+        /// Reads the account with the organization that a location designates, or the account alone when it designates none.
+        /// </summary>
+        /// <param name="location">The location to read.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>The context, without organization and capabilities outside the organization pages, or the errors of the service.</returns>
+        private async Task<ErrorOr<OrganizationContext>> ReadContextAsync(OrganizationLocation location, CancellationToken cancellationToken)
+        {
+            if (location.Kind == OrganizationLocationKind.Organization)
+            {
+                return await this.contextService.GetOrganizationContextAsync(location.Slug, cancellationToken);
+            }
+
+            var account = await this.contextService.GetAccountAsync(cancellationToken);
+
+            return account.Then(value => new OrganizationContext(value, null, null));
+        }
+
+        /// <summary>
+        /// Reads the Installation Administrator role of the current account. Every failure is logged and returned as an error, so
+        /// that it never prevents a page that does not depend on the role.
+        /// </summary>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>Whether the account is an Installation Administrator, or the errors that prevented the read.</returns>
+        private async Task<ErrorOr<bool>> ReadInstallationRoleAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                var role = await this.contextService.GetIsInstallationAdministratorAsync(cancellationToken);
+
+                if (role.IsError)
+                {
+                    this.LogRoleFailure(null, role.FirstError.Description);
+                }
+
+                return role;
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                this.LogRoleFailure(exception, exception.Message);
+
+                return Error.Unexpected(ErrorCodes.Unavailable, "The Installation Administrator role could not be read.");
             }
         }
     }

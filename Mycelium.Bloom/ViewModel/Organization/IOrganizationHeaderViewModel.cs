@@ -14,7 +14,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
     using Mycelium.Bloom.Model;
 
     /// <summary>
-    /// Defines the reactive state of the header of the account and organization pages.
+    /// Defines the reactive state of the header of the account, organization and installation administration pages.
     /// </summary>
     public interface IOrganizationHeaderViewModel : INotifyPropertyChanged
     {

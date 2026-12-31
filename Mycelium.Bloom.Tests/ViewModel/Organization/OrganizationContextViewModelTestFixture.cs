@@ -11,6 +11,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -45,7 +46,8 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         {
             this.account = new User { Id = Guid.NewGuid(), UserName = "Sample Account", Email = "sample@example.org" };
             this.capabilities = new OrganizationCapabilities(false, CanViewMembers: true);
-            this.contextService = new Mock<IOrganizationContextService>();
+            this.contextService = new Mock<IOrganizationContextService>(MockBehavior.Strict);
+            this.contextService.Setup(service => service.GetIsInstallationAdministratorAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
             this.contextService.Setup(service => service.GetAccountAsync(It.IsAny<CancellationToken>())).ReturnsAsync(this.account);
             this.viewModel = new OrganizationContextViewModel(this.contextService.Object, new Mock<ILogger<OrganizationContextViewModel>>().Object);
         }
@@ -134,6 +136,87 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.viewModel.Location = OrganizationLocation.ForOrganization("orbital-systems", section);
 
             Assert.That(this.viewModel.Errors, Has.Count.EqualTo(granted ? 0 : 1));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyInstallationPagesAreOpenOnlyToAnInstallationAdministrator(bool isInstallationAdministrator)
+        {
+            this.contextService.Setup(service => service.GetIsInstallationAdministratorAsync(It.IsAny<CancellationToken>())).ReturnsAsync(isInstallationAdministrator);
+
+            this.viewModel.Location = OrganizationLocation.ForInstallation(InstallationSection.Organizations);
+            var organizationsErrors = this.viewModel.Errors;
+            this.viewModel.Location = OrganizationLocation.ForInstallation(InstallationSection.Users);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.IsLoading, Is.False);
+                Assert.That(organizationsErrors, Has.Count.EqualTo(isInstallationAdministrator ? 0 : 1));
+                Assert.That(this.viewModel.Errors, Has.Count.EqualTo(isInstallationAdministrator ? 0 : 1));
+                Assert.That(organizationsErrors.Concat(this.viewModel.Errors).Select(error => error.Type), Has.All.EqualTo(ErrorType.NotFound));
+                Assert.That(this.viewModel.IsInstallationAdministrator, Is.EqualTo(isInstallationAdministrator));
+                this.contextService.Verify(service => service.GetAccountAsync(It.IsAny<CancellationToken>()), Times.Once);
+                this.contextService.Verify(service => service.GetOrganizationContextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            }
+        }
+
+        [Test]
+        public void VerifyInstallationRoleIsReadWithAnOrganization()
+        {
+            this.SetUpOrganization("orbital-systems");
+            this.contextService.Setup(service => service.GetIsInstallationAdministratorAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+            this.viewModel.Location = OrganizationLocation.ForOrganization("orbital-systems", OrganizationSection.Overview);
+
+            Assert.That(this.viewModel.IsInstallationAdministrator, Is.True);
+        }
+
+        [Test]
+        public void VerifyLeavingTheAccountPageForTheInstallationIsRefusedWithoutTheRole()
+        {
+            this.viewModel.Location = OrganizationLocation.Account;
+            var accountErrors = this.viewModel.Errors;
+
+            this.viewModel.Location = OrganizationLocation.ForInstallation(InstallationSection.Users);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(accountErrors, Is.Empty);
+                Assert.That(this.viewModel.Errors.Single().Type, Is.EqualTo(ErrorType.NotFound));
+                Assert.That(this.viewModel.Account, Is.Null);
+            }
+        }
+
+        [TestCase(OrganizationLocationKind.Organization, false)]
+        [TestCase(OrganizationLocationKind.Organization, true)]
+        [TestCase(OrganizationLocationKind.Installation, false)]
+        [TestCase(OrganizationLocationKind.Installation, true)]
+        public void VerifyUnreadableRoleRefusesTheInstallationPagesOnly(OrganizationLocationKind kind, bool throws)
+        {
+            this.SetUpOrganization("orbital-systems");
+            var role = this.contextService.Setup(service => service.GetIsInstallationAdministratorAsync(It.IsAny<CancellationToken>()));
+
+            if (throws)
+            {
+                role.ThrowsAsync(new InvalidOperationException("Broken."));
+            }
+            else
+            {
+                role.ReturnsAsync(Error.Unexpected(ErrorCodes.Unavailable, "Down."));
+            }
+
+            var isInstallation = kind == OrganizationLocationKind.Installation;
+            var organizationPage = OrganizationLocation.ForOrganization("orbital-systems", OrganizationSection.Overview);
+
+            this.viewModel.Location = isInstallation ? OrganizationLocation.ForInstallation(InstallationSection.Users) : organizationPage;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(this.viewModel.Errors, Has.Count.EqualTo(isInstallation ? 1 : 0));
+                Assert.That(this.viewModel.Errors.Select(error => error.Type), Has.All.EqualTo(ErrorType.Unexpected));
+                Assert.That(this.viewModel.IsInstallationAdministrator, Is.False);
+                Assert.That(this.viewModel.Account, isInstallation ? Is.Null : Is.EqualTo(this.account));
+            }
         }
 
         [Test]

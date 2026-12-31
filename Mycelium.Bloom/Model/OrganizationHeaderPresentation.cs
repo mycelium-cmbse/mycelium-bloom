@@ -13,7 +13,8 @@ namespace Mycelium.Bloom.Model
     using Mycelium.SDK.POCO;
 
     /// <summary>
-    /// Describes what the header of the account and organization pages displays. The default value displays nothing.
+    /// Describes what the header of the account, organization and installation administration pages displays. The default
+    /// value displays nothing.
     /// </summary>
     public sealed record OrganizationHeaderPresentation
     {
@@ -23,7 +24,8 @@ namespace Mycelium.Bloom.Model
         public static OrganizationHeaderPresentation Empty { get; } = new();
 
         /// <summary>
-        /// Gets what the header displays: the account page segment, the organization segments, or nothing.
+        /// Gets what the header displays: the account page segment, the segments of an organization or of the installation
+        /// administration, or nothing.
         /// </summary>
         public OrganizationLocationKind Kind { get; init; } = OrganizationLocationKind.None;
 
@@ -33,27 +35,33 @@ namespace Mycelium.Bloom.Model
         public bool HasAccount => this.Kind != OrganizationLocationKind.None;
 
         /// <summary>
-        /// Gets the name of the resolved organization, or an empty string.
+        /// Gets the name of the icon of the first segment: an organization, or the installation administration.
         /// </summary>
-        public string OrganizationName { get; init; } = string.Empty;
+        public string ScopeIcon { get; init; } = string.Empty;
 
         /// <summary>
-        /// Gets the route of the overview of the resolved organization, or an empty string.
+        /// Gets the name of the first segment: the resolved organization or the installation, or an empty string.
         /// </summary>
-        public string OrganizationPath { get; init; } = string.Empty;
+        public string ScopeName { get; init; } = string.Empty;
 
         /// <summary>
-        /// Gets the label of the current page of the organization, or an empty string.
+        /// Gets the route of the first segment: the overview of the organization or the organizations of the installation, or an
+        /// empty string.
+        /// </summary>
+        public string ScopePath { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets the label of the current page, or an empty string.
         /// </summary>
         public string SectionLabel { get; init; } = string.Empty;
 
         /// <summary>
-        /// Gets the name of the icon of the current page of the organization, or an empty string.
+        /// Gets the name of the icon of the current page, or an empty string.
         /// </summary>
         public string SectionIcon { get; init; } = string.Empty;
 
         /// <summary>
-        /// Gets the pages of the organization that the current account may open.
+        /// Gets the pages of the organization or of the installation administration that the current account may open.
         /// </summary>
         public IReadOnlyList<ActionMenuItem> SectionItems { get; init; } = [];
 
@@ -67,5 +75,11 @@ namespace Mycelium.Bloom.Model
         /// Gets the entries of the account menu.
         /// </summary>
         public IReadOnlyList<ActionMenuItem> AccountItems { get; init; } = [];
+
+        /// <summary>
+        /// Gets the entries of the account menu that lead to the installation administration, empty for an account that is not an
+        /// Installation Administrator.
+        /// </summary>
+        public IReadOnlyList<ActionMenuItem> InstallationItems { get; init; } = [];
     }
 }

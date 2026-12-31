@@ -71,6 +71,19 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
         }
 
         /// <summary>
+        /// Tells whether the mocked account holds the Installation Administrator role, which the options give it.
+        /// </summary>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>The configured answer.</returns>
+        /// <exception cref="OperationCanceledException">Thrown when the request is cancelled.</exception>
+        public Task<ErrorOr<bool>> GetIsInstallationAdministratorAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return Task.FromResult<ErrorOr<bool>>(this.options.Value.PlaceholderInstallationAdministrator);
+        }
+
+        /// <summary>
         /// Gets the mocked account, the mocked organization designated by a slug and the capabilities of the account.
         /// </summary>
         /// <param name="slug">The canonical slug of the organization, which is lower case.</param>

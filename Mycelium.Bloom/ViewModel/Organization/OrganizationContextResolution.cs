@@ -27,8 +27,8 @@ namespace Mycelium.Bloom.ViewModel.Organization
     /// <param name="Organization">The designated organization, when it is known.</param>
     /// <param name="Capabilities">The capabilities of the account, when they are known.</param>
     /// <param name="Errors">The errors that prevented the resolution, or an empty list.</param>
-    internal sealed record OrganizationContextResolution(OrganizationLocation Location, bool IsLoading, User Account, Organization Organization,
-        OrganizationCapabilities Capabilities, IReadOnlyList<Error> Errors)
+    /// <param name="IsInstallationAdministrator">A value indicating whether the current account holds the Installation Administrator role.</param>
+    internal sealed record OrganizationContextResolution(OrganizationLocation Location, bool IsLoading, User Account, Organization Organization, OrganizationCapabilities Capabilities, IReadOnlyList<Error> Errors, bool IsInstallationAdministrator)
     {
         /// <summary>
         /// Creates the resolution of a location that is being resolved.
@@ -37,7 +37,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <returns>The loading resolution.</returns>
         public static OrganizationContextResolution CreateLoading(OrganizationLocation location)
         {
-            return new OrganizationContextResolution(location, true, null, null, null, []);
+            return new OrganizationContextResolution(location, true, null, null, null, [], false);
         }
 
         /// <summary>
@@ -45,13 +45,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// </summary>
         /// <param name="location">The resolved location.</param>
         /// <param name="account">The current account.</param>
-        /// <param name="organization">The designated organization, or <see langword="null" /> on the account page.</param>
-        /// <param name="capabilities">The capabilities of the account, or <see langword="null" /> on the account page.</param>
+        /// <param name="organization">The designated organization, or <see langword="null" /> outside the organization pages.</param>
+        /// <param name="capabilities">The capabilities of the account, or <see langword="null" /> outside the organization pages.</param>
+        /// <param name="isInstallationAdministrator">A value indicating whether the current account holds the Installation Administrator role.</param>
         /// <returns>The ready resolution.</returns>
-        public static OrganizationContextResolution CreateReady(OrganizationLocation location, User account, Organization organization,
-            OrganizationCapabilities capabilities)
+        public static OrganizationContextResolution CreateReady(OrganizationLocation location, User account, Organization organization, OrganizationCapabilities capabilities, bool isInstallationAdministrator)
         {
-            return new OrganizationContextResolution(location, false, account, organization, capabilities, []);
+            return new OrganizationContextResolution(location, false, account, organization, capabilities, [], isInstallationAdministrator);
         }
 
         /// <summary>
@@ -62,7 +62,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// <returns>The refused resolution.</returns>
         public static OrganizationContextResolution CreateRefused(OrganizationLocation location, IReadOnlyList<Error> errors)
         {
-            return new OrganizationContextResolution(location, false, null, null, null, errors);
+            return new OrganizationContextResolution(location, false, null, null, null, errors, false);
         }
 
         /// <summary>

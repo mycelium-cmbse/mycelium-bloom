@@ -15,7 +15,7 @@ namespace Mycelium.Bloom.Core.Organization
     using Mycelium.SDK.POCO;
 
     /// <summary>
-    /// Provides what the layout of the account and organization pages needs, in one request per context. A page
+    /// Provides what the layout of the account, organization and installation administration pages needs. A page
     /// loads only its own content afterwards, so that opening a page costs few queries.
     /// </summary>
     public interface IOrganizationContextService
@@ -26,6 +26,14 @@ namespace Mycelium.Bloom.Core.Organization
         /// <param name="cancellationToken">The token that cancels the request.</param>
         /// <returns>The current account, or an <see cref="ErrorCodes.Unavailable" /> error when it cannot be retrieved.</returns>
         Task<ErrorOr<User>> GetAccountAsync(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Tells whether the account that is using Bloom holds the Installation Administrator role, the only one to whom the
+        /// installation administration is presented (SSS-IA-SEC-P5G). The SDK user carries no role, so the answer has its own request.
+        /// </summary>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>Whether the account is an Installation Administrator, or an <see cref="ErrorCodes.Unavailable" /> error when it cannot be retrieved.</returns>
+        Task<ErrorOr<bool>> GetIsInstallationAdministratorAsync(CancellationToken cancellationToken);
 
         /// <summary>
         /// Gets the current account, the organization designated by a slug and what the account may do in it.

@@ -40,13 +40,13 @@ namespace Mycelium.Bloom.ViewModel.Organization
         User Account { get; }
 
         /// <summary>
-        /// Gets the designated organization, <see langword="null" /> until it is resolved or on the account page.
+        /// Gets the designated organization, <see langword="null" /> until it is resolved or outside the organization pages.
         /// </summary>
         Organization Organization { get; }
 
         /// <summary>
         /// Gets what the current account may do in the designated organization, <see langword="null" /> until it is
-        /// resolved or on the account page.
+        /// resolved or outside the organization pages.
         /// </summary>
         OrganizationCapabilities Capabilities { get; }
 
@@ -54,5 +54,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
         /// Gets the errors that prevented the resolution, empty while it loads and once it succeeded.
         /// </summary>
         IReadOnlyList<Error> Errors { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the current account holds the Installation Administrator role. It is read with every
+        /// location, so that the account menu offers the installation administration on every page.
+        /// </summary>
+        bool IsInstallationAdministrator { get; }
     }
 }
