@@ -16,6 +16,7 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.MockedData;
     using Mycelium.Bloom.Model;
+    using Mycelium.SDK.POCO;
 
     /// <summary>
     /// Answers with the mocked organizations that the mocked current user belongs to, until the Fabric client provides the real
@@ -73,6 +74,32 @@ namespace Mycelium.Bloom.Core.Organization.Placeholder
             ];
 
             return await ErrorOrFactory.FromAsync(organizations);
+        }
+
+        /// <summary>
+        /// Answers with the organization of the request, administered by the current account, without keeping it; the slug of a
+        /// mocked organization is refused.
+        /// </summary>
+        /// <param name="request">The organization to create.</param>
+        /// <param name="cancellationToken">The token that cancels the request.</param>
+        /// <returns>The organization, or <see cref="OrganizationErrors.SlugTaken" />.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="request" /> is <see langword="null" />.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the request is cancelled.</exception>
+        public async Task<ErrorOr<AccountOrganization>> CreateOrganizationAsync(CreateOrganizationRequest request, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (this.mockedDataService.Organizations.Keys.Contains(request.Slug, StringComparer.OrdinalIgnoreCase))
+            {
+                return OrganizationErrors.SlugTaken;
+            }
+
+            var organization = new Organization { Id = Guid.NewGuid(), Name = request.Name, Description = request.Description };
+            var membership = new OrganizationMember { Id = Guid.NewGuid(), OwningOrganization = organization, Role = OrganizationMembershipRole.Administrator, User = this.mockedDataService.CurrentUser };
+            organization.InvolvedUser.Add(membership);
+
+            return await ErrorOrFactory.FromAsync(new AccountOrganization(organization, request.Slug, membership.Role));
         }
     }
 }

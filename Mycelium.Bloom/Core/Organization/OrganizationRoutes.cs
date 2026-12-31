@@ -30,7 +30,7 @@ namespace Mycelium.Bloom.Core.Organization
         /// <summary>
         /// The longest slug that is read from a location. A longer one cannot designate an organization.
         /// </summary>
-        private const int MaxSlugLength = 64;
+        public const int MaxSlugLength = 64;
 
         /// <summary>
         /// The segment that follows the organization slug, by page. The overview has none.

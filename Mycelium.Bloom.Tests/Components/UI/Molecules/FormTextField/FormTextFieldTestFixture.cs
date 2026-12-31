@@ -41,6 +41,24 @@ namespace Mycelium.Bloom.Tests.Components.UI.Molecules.FormTextField
             await this.context.DisposeAsync();
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VerifyTheHelpTextDescribesTheInputAndThePrefixGoesBeforeIt(bool isSet)
+        {
+            var component = this.context.Render<FormTextField>(parameters => parameters
+                .Add(field => field.Id, "slug")
+                .Add(field => field.Label, "URL")
+                .Add(field => field.HelpText, isSet ? "The address." : string.Empty)
+                .Add(field => field.Prefix, isSet ? "mycelium.bloom/" : string.Empty));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(component.Find("input").GetAttribute("aria-describedby"), Is.EqualTo(isSet ? "slug-prefix slug-help" : null));
+                Assert.That(component.FindAll("#slug-help"), Has.Count.EqualTo(isSet ? 1 : 0));
+                Assert.That(component.FindAll("#slug-prefix"), Has.Count.EqualTo(isSet ? 1 : 0));
+            }
+        }
+
         [TestCase(0, false, "input")]
         [TestCase(3, true, "textarea")]
         public async Task VerifyTheFieldReportsItsValueAndShowsTheErrorThatNamesIt(int rows, bool hasError, string element)

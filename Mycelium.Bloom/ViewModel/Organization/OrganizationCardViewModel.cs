@@ -28,6 +28,7 @@ namespace Mycelium.Bloom.ViewModel.Organization
         {
             ArgumentNullException.ThrowIfNull(organization);
 
+            this.Id = organization.Organization.Id;
             this.Name = organization.Organization.Name ?? string.Empty;
             this.IsAdministrator = organization.Role.IsAdministrator;
             this.RoleLabel = this.IsAdministrator ? "Organization Administrator" : "Organization Member";
@@ -38,6 +39,11 @@ namespace Mycelium.Bloom.ViewModel.Organization
             this.Initial = trimmedName.Length == 0 ? string.Empty : char.ToUpperInvariant(trimmedName[0]).ToString();
             this.TileColor = this.Name.GetCollaboratorColor();
         }
+
+        /// <summary>
+        /// Gets the identifier of the organization.
+        /// </summary>
+        public Guid Id { get; }
 
         /// <summary>
         /// Gets the first letter of the name in upper case, leading spaces skipped, shown on the tile.

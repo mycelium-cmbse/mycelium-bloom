@@ -26,6 +26,12 @@
     else
     {
         <BbInputGroup>
+            @if (!string.IsNullOrEmpty(this.Prefix))
+            {
+                <BbInputGroupAddon Align="BlazorBlueprint.Components.InputGroupAlign.InlineStart">
+                    <span id="@(this.PrefixId)" class="mb-form-text-field__prefix">@(this.Prefix)</span>
+                </BbInputGroupAddon>
+            }
             <BbInputGroupInput Id="@(this.FieldId)"
                                Value="@(this.Value)"
                                ValueChanged="this.ValueChanged"
@@ -34,8 +40,12 @@
                                Disabled="@(this.Disabled)"
                                Required="@(this.Required)"
                                AriaInvalid="@(this.HasError)"
-                               AriaDescribedBy="@(this.DescribedBy)" />
+                               AriaDescribedBy="@(this.InputDescribedBy)" />
         </BbInputGroup>
+    }
+    @if (this.HasHelpText)
+    {
+        <BbFieldDescription AdditionalAttributes="@(this.HelpTextId.AsIdAttributes())">@(this.HelpText)</BbFieldDescription>
     }
     @if (this.HasError)
     {
