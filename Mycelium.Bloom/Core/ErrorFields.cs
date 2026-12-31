@@ -24,5 +24,10 @@ namespace Mycelium.Bloom.Core
         /// The field that holds the email address or the username of a person.
         /// </summary>
         public const string Identity = "identity";
+
+        /// <summary>
+        /// The field that holds the slug of an organization.
+        /// </summary>
+        public const string Slug = "slug";
     }
 }

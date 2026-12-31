@@ -1,0 +1,8 @@
+.mb-create-organization-dialog__note {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-8);
+    margin: 0;
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-sm);
+}

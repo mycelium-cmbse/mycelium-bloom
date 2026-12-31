@@ -12,6 +12,12 @@
 <section class="@(this.BuildRootCssClass("mb-account-organizations"))" aria-labelledby="account-organizations-title" @attributes="this.AdditionalAttributes">
     <div class="mb-account-organizations__header">
         <h2 id="account-organizations-title" class="mb-account-organizations__title">Your organizations</h2>
+        <BbButton Variant="BlazorBlueprint.Components.ButtonVariant.Outline" Disabled="@(!this.ViewModel.CanCreateOrganization)" OnClick="this.HandleCreateClickedAsync">
+            <Icon>
+                <LucideIcon Name="plus" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+            </Icon>
+            <ChildContent>Create organization</ChildContent>
+        </BbButton>
     </div>
 
     @if (this.ViewModel.Errors.Count > 0)
@@ -57,4 +63,6 @@
             }
         </ul>
     }
+
+    <CreateOrganizationDialog ViewModel="this.ViewModel.CreateOrganization" />
 </section>

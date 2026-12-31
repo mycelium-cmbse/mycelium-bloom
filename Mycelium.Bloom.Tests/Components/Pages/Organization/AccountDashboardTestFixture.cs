@@ -57,6 +57,7 @@ namespace Mycelium.Bloom.Tests.Components.Pages.Organization
             this.organizations = new Mock<IAccountOrganizationsViewModel>();
             this.organizations.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<OrganizationCardViewModel>([card]));
             this.organizations.SetupGet(model => model.Errors).Returns([]);
+            this.organizations.SetupGet(model => model.CreateOrganization).Returns(Mock.Of<ICreateOrganizationDialogViewModel>());
             this.context.Services.AddSingleton<Func<IAccountOrganizationsViewModel>>(() => this.organizations.Object);
         }
 

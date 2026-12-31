@@ -1,0 +1,4 @@
+.mb-form-text-field__prefix {
+    color: var(--muted-foreground);
+    font: var(--typography-typography-body-md);
+}

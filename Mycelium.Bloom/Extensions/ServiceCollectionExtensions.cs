@@ -307,6 +307,7 @@ namespace Mycelium.Bloom.Extensions
                 services.AddScoped<Func<IChangeMemberRoleDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<ChangeMemberRoleDialogViewModel>(serviceProvider));
                 services.AddScoped<Func<ICancelInvitationDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<CancelInvitationDialogViewModel>(serviceProvider));
                 services.AddScoped<IAccountOrganizationService, PlaceholderAccountOrganizationService>();
+                services.AddScoped<Func<ICreateOrganizationDialogViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<CreateOrganizationDialogViewModel>(serviceProvider));
                 services.AddScoped<Func<IAccountOrganizationsViewModel>>(serviceProvider => () => ActivatorUtilities.CreateInstance<AccountOrganizationsViewModel>(serviceProvider));
                 services.TryAddSingleton(TimeProvider.System);
 

@@ -12,6 +12,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reactive.Subjects;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -34,6 +35,10 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
     {
         private Mock<IAccountOrganizationService> service;
 
+        private Mock<ICreateOrganizationDialogViewModel> dialog;
+
+        private Subject<AccountOrganization> created;
+
         private Mock<ILogger<AccountOrganizationsViewModel>> logger;
 
         private SynchronizationContext testContext;
@@ -44,12 +49,16 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             this.testContext = SynchronizationContext.Current;
             SynchronizationContext.SetSynchronizationContext(null);
             this.service = new Mock<IAccountOrganizationService>(MockBehavior.Strict);
+            this.created = new Subject<AccountOrganization>();
+            this.dialog = new Mock<ICreateOrganizationDialogViewModel>();
+            this.dialog.SetupGet(model => model.Results).Returns(this.created);
             this.logger = new Mock<ILogger<AccountOrganizationsViewModel>>();
         }
 
         [TearDown]
         public void TearDown()
         {
+            this.created.Dispose();
             SynchronizationContext.SetSynchronizationContext(this.testContext);
         }
 
@@ -65,7 +74,7 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             IReadOnlyList<AccountOrganization> organizations = [new(payload, "payload-lab", OrganizationMembershipRole.Member), new(orbital, "orbital-systems", OrganizationMembershipRole.Administrator)];
             this.service.Setup(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ErrorOrFactory.From(organizations));
 
-            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, this.logger.Object);
+            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, () => this.dialog.Object, this.logger.Object);
 
             using (Assert.EnterMultipleScope())
             {
@@ -87,16 +96,32 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
             var answer = new TaskCompletionSource<ErrorOr<IReadOnlyList<AccountOrganization>>>();
             this.service.Setup(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>())).Returns(answer.Task);
 
-            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, this.logger.Object);
-            var busy = (viewModel.IsBusy, viewModel.Rows.Count);
+            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, () => this.dialog.Object, this.logger.Object);
+            var busy = (viewModel.IsBusy, viewModel.Rows.Count, viewModel.CanCreateOrganization);
             answer.SetResult(ErrorOrFactory.From<IReadOnlyList<AccountOrganization>>([new AccountOrganization(new Organization { Name = null }, "nameless", OrganizationMembershipRole.Owner), new AccountOrganization(new Organization { Name = "  orbital" }, "orbital", (OrganizationMembershipRole)99)]));
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(busy, Is.EqualTo((true, 0)));
-                Assert.That(viewModel.IsBusy, Is.False);
+                Assert.That(busy, Is.EqualTo((true, 0, false)));
+                Assert.That((viewModel.IsBusy, viewModel.CanCreateOrganization), Is.EqualTo((false, true)));
                 Assert.That((viewModel.Rows[0].Initial, viewModel.Rows[0].IsAdministrator), Is.EqualTo((string.Empty, true)));
                 Assert.That((viewModel.Rows[1].Initial, viewModel.Rows[1].IsAdministrator), Is.EqualTo(("O", false)));
+            }
+        }
+
+        [Test]
+        public void VerifyACreatedOrganizationIsAddedWithoutANewLoad()
+        {
+            this.service.Setup(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ErrorOrFactory.From<IReadOnlyList<AccountOrganization>>(Array.Empty<AccountOrganization>()));
+
+            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, () => this.dialog.Object, this.logger.Object);
+            this.created.OnNext(new AccountOrganization(new Organization { Id = Guid.NewGuid(), Name = "Deep Space Lab" }, "deep-space-lab", OrganizationMembershipRole.Administrator));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.CreateOrganization, Is.SameAs(this.dialog.Object));
+                Assert.That((viewModel.Rows.Single().Name, viewModel.Rows.Single().IsAdministrator), Is.EqualTo(("Deep Space Lab", true)));
+                this.service.Verify(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>()), Times.Once);
             }
         }
 
@@ -105,11 +130,11 @@ namespace Mycelium.Bloom.Tests.ViewModel.Organization
         {
             this.service.Setup(service => service.GetAccountOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Error.Unexpected("Bloom.Unavailable", "Down"));
 
-            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, this.logger.Object);
+            using var viewModel = new AccountOrganizationsViewModel(this.service.Object, () => this.dialog.Object, this.logger.Object);
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(viewModel.IsBusy, Is.False);
+                Assert.That((viewModel.IsBusy, viewModel.CanCreateOrganization), Is.EqualTo((false, false)));
                 Assert.That(viewModel.Rows, Is.Empty);
                 Assert.That(viewModel.Errors.Single().Description, Is.EqualTo("Down"));
             }

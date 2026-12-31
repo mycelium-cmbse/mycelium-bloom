@@ -28,6 +28,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
     using Mycelium.Bloom.ViewModel.Organization;
     using Mycelium.SDK;
 
+    using ReactiveUI;
+
     using Organization = Mycelium.SDK.POCO.Organization;
 
     [TestFixture]
@@ -37,6 +39,8 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
 
         private BunitContext context;
 
+        private Mock<ICreateOrganizationDialogViewModel> dialog;
+
         private Mock<IAccountOrganizationsViewModel> viewModel;
 
         [SetUp]
@@ -44,13 +48,31 @@ namespace Mycelium.Bloom.Tests.Components.UI.Organisms.AccountOrganizationsList
         {
             this.context = new BunitContext();
             BlueprintTestSetup.Configure(this.context);
+            this.dialog = new Mock<ICreateOrganizationDialogViewModel>();
             this.viewModel = new Mock<IAccountOrganizationsViewModel>();
+            this.viewModel.SetupGet(model => model.CreateOrganization).Returns(this.dialog.Object);
         }
 
         [TearDown]
         public async Task TearDown()
         {
             await this.context.DisposeAsync();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task VerifyCreateOrganizationOpensTheDialogOnceTheListIsLoaded(bool canCreate)
+        {
+            this.viewModel.SetupGet(model => model.CanCreateOrganization).Returns(canCreate);
+            var opened = 0;
+            this.dialog.SetupGet(model => model.OpenCommand).Returns(ReactiveCommand.Create(() => { opened++; }));
+            this.viewModel.SetupGet(model => model.Rows).Returns(new ReadOnlyObservableCollection<OrganizationCardViewModel>([]));
+            this.viewModel.SetupGet(model => model.Errors).Returns([]);
+
+            var list = this.context.Render<AccountOrganizationsList>(parameters => parameters.Add(component => component.ViewModel, this.viewModel.Object));
+            await list.Find("button").ClickAsync();
+
+            Assert.That(opened, Is.EqualTo(canCreate ? 1 : 0));
         }
 
         [TestCase(3, false, false)]

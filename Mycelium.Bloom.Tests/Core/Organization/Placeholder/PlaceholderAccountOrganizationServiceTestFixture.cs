@@ -19,7 +19,9 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
 
     using Mycelium.Bloom.Core.Configuration;
     using Mycelium.Bloom.Core.MockedData;
+    using Mycelium.Bloom.Core.Organization;
     using Mycelium.Bloom.Core.Organization.Placeholder;
+    using Mycelium.Bloom.Model;
     using Mycelium.SDK;
 
     [TestFixture]
@@ -65,6 +67,22 @@ namespace Mycelium.Bloom.Tests.Core.Organization.Placeholder
             var organizations = await this.service.GetAccountOrganizationsAsync(CancellationToken.None);
 
             Assert.That(organizations.Value, Is.Empty);
+        }
+
+        [Test]
+        public async Task VerifyACreatedOrganizationIsAdministeredByTheCurrentUserAndATakenSlugIsRefused()
+        {
+            var created = await this.service.CreateOrganizationAsync(new CreateOrganizationRequest("Deep Space Lab", "deep-space-lab", "Mission studies"), CancellationToken.None);
+            var refused = await this.service.CreateOrganizationAsync(new CreateOrganizationRequest("Orbital", "Orbital-Systems", string.Empty), CancellationToken.None);
+            var organizations = await this.service.GetAccountOrganizationsAsync(CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((created.Value.Organization.Name, created.Value.Organization.Description, created.Value.Slug, created.Value.Role), Is.EqualTo(("Deep Space Lab", "Mission studies", "deep-space-lab", OrganizationMembershipRole.Administrator)));
+                Assert.That(created.Value.Organization.InvolvedUser.Single().User, Is.SameAs(this.mockedData.CurrentUser));
+                Assert.That(refused.FirstError, Is.EqualTo(OrganizationErrors.SlugTaken));
+                Assert.That(organizations.Value.Select(organization => organization.Slug), Has.None.EqualTo("deep-space-lab"));
+            }
         }
     }
 }

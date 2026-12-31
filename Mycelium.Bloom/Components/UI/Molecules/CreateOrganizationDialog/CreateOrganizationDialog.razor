@@ -1,0 +1,45 @@
+@* ------------------------------------------------------------------------------------------------
+<copyright file="CreateOrganizationDialog.razor" company="Starion Group S.A.">
+
+  Copyright 2026 Starion Group S.A.
+  SPDX-License-Identifier: Apache-2.0
+
+</copyright>
+------------------------------------------------------------------------------------------------ *@
+
+@inherits BloomReactiveComponentBase<ICreateOrganizationDialogViewModel>
+
+<FormDialog ViewModel="this.ViewModel"
+            Title="Create organization"
+            SubmitText="Create organization"
+            Class="@(this.Class)"
+            AdditionalAttributes="this.AdditionalAttributes">
+    <Description>Set up a new organization for your team.</Description>
+    <ChildContent>
+        <FormTextField Label="Organization name"
+                       Value="@(this.ViewModel.Name)"
+                       ValueChanged="@(value => this.ViewModel.Name = value)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <FormTextField Label="URL"
+                       Prefix="mycelium.bloom/"
+                       HelpText="This is the address of your organization."
+                       Value="@(this.ViewModel.Slug)"
+                       ValueChanged="@(value => this.ViewModel.Slug = value)"
+                       Error="@(this.ViewModel.SlugError)"
+                       Disabled="@(this.ViewModel.IsBusy)"
+                       Required="true" />
+
+        <FormTextField Label="Description (optional)"
+                       Value="@(this.ViewModel.Description)"
+                       ValueChanged="@(value => this.ViewModel.Description = value)"
+                       Rows="3"
+                       Disabled="@(this.ViewModel.IsBusy)" />
+
+        <p class="mb-create-organization-dialog__note">
+            <LucideIcon Name="info" Size="14" StrokeWidth="1.75" role="presentation" aria-hidden="true" focusable="false" />
+            You will become the Organization Administrator of this organization.
+        </p>
+    </ChildContent>
+</FormDialog>
